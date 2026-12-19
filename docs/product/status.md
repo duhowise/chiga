@@ -262,3 +262,18 @@ sh scripts/ci.sh all
 | workerd pricing guardrail smoke | PASS — out-of-bounds price refused until another actor approves override (`PricingGuardrailTests`) |
 | workerd management reporting smoke | PASS — cost trend, route margin, open variance dashboard and P&L/BS/CF documents tie (`ManagementReportingTests`; 169 tests green) |
 | workerd security smoke | PASS — login lockout and platform tenant suspend/edit refusal gates (`SecurityTests`; runbook in `docs/product/production-runbook.md`) |
+
+## Go-live queue (2026-12-19)
+
+Opened from the full-system go-live review; job sheets in
+`docs/product/build-plan.md` (R-37–R-55).
+
+| Row | State | Evidence |
+| --- | --- | --- |
+| R-37 · Source control baseline | **done** | `git init` and baseline commit `7adfd5f` (466 files); `.gitignore` excludes `bin/`, `obj/`, `build/`, `node_modules/`, `.wrangler/`. |
+| R-38 · Fixture gate and Dispatch caption | **done** | `Worker.FixtureOnlyAsync` gates `/fixture/load`, `/dispatch/summary`, `/settlement/trips` on `CHIGA_FIXTURE_LOAD=true` (`404 Fixture · not available` otherwise); `wrangler.jsonc` / `wrangler.container.jsonc` set the var for local dev; `screens.js` derives `Cash short · N trip(s)` from the rows; copy audit holds; 169 xUnit tests green. |
+| R-39 · Scheduled daily backup | **code done, smoke pending** | `Worker.ScheduledAsync` fans `ops.backup.daily` per registered tenant; `Worker.QueueAsync` routes it to the tenant DO `POST /internal/ops/backup` → `BackupAsync` (format 2 to R2, backup check recorded); `scripts/smoke-ops.mjs` asserts the overview row `· format 2`. |
+| R-40 · Deploy preflight and runbook | **done** | `scripts/preflight-deploy.py` checks KV ids, fixture flag, bindings and gzip size against `--limit-mb`; `production-runbook.md` has provisioning, preflight, deploy (`--var CHIGA_FIXTURE_LOAD:false`) and scheduled-backup steps. Run against the local config it reports 4 real blockers (2 placeholder KV ids, fixture var, 17.01 MiB gzip vs 10 MiB). |
+| R-41 · NetWasm.Sdk 0.17.1 security bump | **pending** | build attempt after the R-38/R-39 bundle rebuild; outcome goes to the decision log. |
+| R-42 · Docs and gate drift | **done** | `ci-gates.md` (169 tests, payroll gate row), `worker-contract.md` (fixture gate, backup envelope), `production-runbook.md`, `decision-log.md` CHIGA-D-092. |
+| R-43–R-55 · Operator UI + frames for 11 API-only modules, workerd smokes, final gate | **queued** | job sheets in `build-plan.md`. |

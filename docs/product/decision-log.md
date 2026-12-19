@@ -4216,3 +4216,20 @@ remaining CLI/API until those routes are auth-gated.
   platform suspension refuses tenant APIs with `403 Tenant · suspended` and
   deletes no tenant data.
 - **Revisit trigger:** when per-IP rate limiting is added at the edge.
+
+## CHIGA-D-092 · Go-live hardening: fixture gate, scheduled backup, preflight
+- **Evidence:** `Worker.cs` `FixtureOnlyAsync` (`CHIGA_FIXTURE_LOAD=true`),
+  `ops.backup.daily` envelope + `TenantDurableObject` `/internal/ops/backup`,
+  `scripts/preflight-deploy.py`, local `vars` in `wrangler.jsonc` and
+  `wrangler.container.jsonc`, `scripts/smoke-ops.mjs` backup assertion,
+  baseline git commit `7adfd5f`.
+- **Decision:** the demo fixture routes (`/fixture/load`, `/dispatch/summary`,
+  `/settlement/trips`) answer `404 Fixture · not available` unless the
+  deployment sets `CHIGA_FIXTURE_LOAD=true`; the local dev/test configs set
+  it, production deploys with `--var CHIGA_FIXTURE_LOAD:false` after
+  `scripts/preflight-deploy.py` passes. The daily 06:00 UTC cron fans
+  `ops.backup.daily` per registered tenant so each tenant DO writes the
+  format 2 package to R2 and records the backup check. The Dispatch variance
+  note is derived from the rows (`Cash short · N trip(s)`).
+- **Revisit trigger:** when a real staging deploy confirms the Worker
+  script-size limit and the placeholder KV ids are replaced.

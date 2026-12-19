@@ -68,6 +68,7 @@ public sealed class Worker : WorkerEntrypoint
     private const string OpsBinding = "OPS";
     private const string OpsTenantPrefix = "ops:tenant:";
     private const string OpsReminderKind = "ops.reminder.sweep";
+    private const string OpsBackupKind = "ops.backup.daily";
     private const string TelemetryKind = "production.telemetry";
     private const string PlatformCookieName = "__Host-chiga_platform_session";
     private const string PlatformSessionPrefix = "platform:session:";
@@ -219,7 +220,7 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/tenants/:tenant/dispatch/rider/stops/:stopId", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/dispatch/devices", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/dispatch/devices/:deviceId/revoke", ctx => ForwardToTenantAsync(ctx))
-        .Post("/api/v1/tenants/:tenant/fixture/load", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/fixture/load", ctx => FixtureOnlyAsync(ctx))
         .Get("/api/v1/tenants/:tenant/close/day-close", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/close/day-close/:date", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/close/day-close/:date/proof", ctx => ForwardToTenantAsync(ctx))
@@ -242,7 +243,7 @@ public sealed class Worker : WorkerEntrypoint
         .Get("/api/v1/tenants/:tenant/audit", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/audit/trail", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/audit/export", ctx => ForwardToTenantAsync(ctx))
-        .Get("/api/v1/tenants/:tenant/dispatch/summary", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/summary", ctx => FixtureOnlyAsync(ctx))
         .Get("/api/v1/tenants/:tenant/production/film-norm", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/production/batches", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/production/batches/:batchCode", ctx => ForwardToTenantAsync(ctx))
@@ -308,7 +309,7 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/tenants/:tenant/production/runs/:runNo/sealed", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/production/runs/:runNo/packed", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/production/runs/:runNo/submit", ctx => ForwardToTenantAsync(ctx))
-        .Get("/api/v1/tenants/:tenant/settlement/trips", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/settlement/trips", ctx => FixtureOnlyAsync(ctx))
         .Get("/api/v1/tenants/:tenant/settlement/trips/:tripNo", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/settlement/trips/:tripNo/post", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/sales/documents", ctx => ForwardToTenantAsync(ctx))
@@ -541,6 +542,24 @@ public sealed class Worker : WorkerEntrypoint
     }
 
     /// <summary>
+    /// The demo fixture routes (load, dispatch summary, settlement trips) write
+    /// or read fixture rows. They are available only when the deployment sets
+    /// CHIGA_FIXTURE_LOAD=true (local dev/test); production leaves it unset.
+    /// </summary>
+    private static async Task<CfResponse> FixtureOnlyAsync(CfRouteContext ctx)
+    {
+        var flag = ctx.Env.TryGetVar("CHIGA_FIXTURE_LOAD");
+        if (!string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return CfResponse.Json(
+                new ApiError("Fixture · not available"),
+                WorkerJsonContext.Default.ApiError,
+                404);
+        }
+        return await ForwardToTenantAsync(ctx);
+    }
+
+    /// <summary>
     /// The public batch passport. KV serves the cached projection when it
     /// exists; a miss asks the tenant DO and stores the same JSON. QA release
     /// and recall raise delete the key, so a recall shows on the next read.
@@ -698,6 +717,14 @@ public sealed class Worker : WorkerEntrypoint
             await queue.SendJsonAsync(
                 envelope,
                 TenantJsonContext.Default.TenantEventEnvelope);
+            var backup = new TenantEventEnvelope(
+                tenant,
+                OpsBackupKind,
+                OpsWatchdog.ReminderSchedule,
+                now.ToString("O"));
+            await queue.SendJsonAsync(
+                backup,
+                TenantJsonContext.Default.TenantEventEnvelope);
         }
     }
 
@@ -729,11 +756,17 @@ public sealed class Worker : WorkerEntrypoint
                     envelope.Kind,
                     TelemetryKind,
                     StringComparison.Ordinal);
-                var target = isReminder
-                    ? "https://tenant.internal/internal/ops/sweep"
-                    : isTelemetry
-                        ? "https://tenant.internal/internal/telemetry/events"
-                        : "https://tenant.internal/internal/events";
+                var isBackup = string.Equals(
+                    envelope.Kind,
+                    OpsBackupKind,
+                    StringComparison.Ordinal);
+                var target = isBackup
+                    ? "https://tenant.internal/internal/ops/backup"
+                    : isReminder
+                        ? "https://tenant.internal/internal/ops/sweep"
+                        : isTelemetry
+                            ? "https://tenant.internal/internal/telemetry/events"
+                            : "https://tenant.internal/internal/events";
                 var payload = isReminder
                     ? JsonSerializer.Serialize(
                         new OpsSweepRequest
@@ -742,9 +775,11 @@ public sealed class Worker : WorkerEntrypoint
                             At = envelope.At,
                         },
                         OpsJsonContext.Default.OpsSweepRequest)
-                    : isTelemetry
-                        ? envelope.Payload
-                        : body;
+                    : isBackup
+                        ? "{}"
+                        : isTelemetry
+                            ? envelope.Payload
+                            : body;
                 var headers = new CfHeaders();
                 headers.Set("content-type", "application/json");
                 using var stub = env.GetDurableObject(TenantBinding).GetByName(envelope.Tenant);

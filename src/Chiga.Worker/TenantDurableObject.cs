@@ -321,6 +321,12 @@ public sealed class TenantDurableObject : DurableObjectBase
         {
             return await SweepOpsAsync(request);
         }
+        // The daily backup runs in the tenant's own DO from the queue; it
+        // writes the same full format 2 package as the operator backup route.
+        if (EndsWith(path, "/internal/ops/backup") && Is(method, "POST"))
+        {
+            return await BackupAsync(store);
+        }
         if (EndsWith(path, "/internal/ops/alerts") && Is(method, "GET"))
         {
             return CfResponse.Json(

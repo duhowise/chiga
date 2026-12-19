@@ -216,6 +216,22 @@ async function waitForAlerts(base, session, predicate, label, timeoutMs = 30000)
   throw new Error(`${label}: timed out waiting for alerts; last ${JSON.stringify(last)}\n${logs.join('')}`);
 }
 
+async function waitForBackupOverview(base, session, predicate, label, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    const response = await call(base, '/api/v1/ops/backup', { session });
+    if (response.status === 200) {
+      last = response.body;
+      if (predicate(last)) {
+        return last;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`${label}: timed out waiting for backup overview; last ${JSON.stringify(last)}\n${logs.join('')}`);
+}
+
 let child = null;
 let persistDir = null;
 const logs = [];
@@ -675,6 +691,18 @@ async function main() {
   assertEqual(revocationRow.subject, 'dev-ops-01', 'revocation subject');
   assertEqual(revocationRow.basis, `Wipe pending · ${formatDay(today)}`, 'revocation basis');
   console.log('PASS first sweep raised due bill, recall follow-up and revocation expiry');
+
+  const backupOverview = await waitForBackupOverview(
+    base,
+    platform,
+    (body) => (body.rows ?? []).some((row) => row.tenant === `tenant:${SHOP_CODE}`
+      && String(row.backupLabel ?? '').endsWith(' · format 2')),
+    'daily cron writes a tenant backup',
+  );
+  const backupRow = backupOverview.rows.find((row) => row.tenant === `tenant:${SHOP_CODE}`);
+  assert(backupRow, 'scheduled backup row present');
+  assert(String(backupRow.backupLabel).endsWith(' · format 2'), 'scheduled backup label');
+  console.log('PASS daily cron writes a format 2 tenant backup to R2');
 
   const anonymousHealth = await call(base, '/api/v1/ops/health');
   assertState(anonymousHealth, 401, 'Platform · signed out', 'anonymous platform health');

@@ -1,20 +1,59 @@
 # Production runbook · deploy · secrets · rollback · monitoring
 
+## Provisioning (first deploy)
+
+The config expects these Cloudflare resources (create once, put the real ids in
+`wrangler.production.jsonc`; `wrangler.jsonc` keeps local placeholder ids for
+`wrangler dev`):
+
+1. `npx wrangler kv namespace create PASSPORTS` and
+   `npx wrangler kv namespace create OPS` — copy each 32-hex id into the
+   matching `kv_namespaces[].id`.
+2. `npx wrangler r2 bucket create chiga-backups`.
+3. `npx wrangler queues create chiga-events`.
+4. `npx wrangler secret put PLATFORM_OPERATOR_LOGIN`,
+   `PLATFORM_OPERATOR_PASSWORD`, `PLATFORM_OPERATOR_NAME` (values are never
+   committed and never logged).
+5. `wrangler.production.jsonc` is a copy of `wrangler.jsonc` with the local
+   `vars` block removed and the real KV ids filled in. Do not deploy the local
+   `wrangler.jsonc` unchanged: its `CHIGA_FIXTURE_LOAD: "true"` enables the
+   demo fixture routes (`/fixture/load`, `/dispatch/summary`,
+   `/settlement/trips`).
+
+## Preflight
+
+`python3 scripts/preflight-deploy.py --config wrangler.production.jsonc`
+checks the production config (real 32-hex KV ids, fixture flag absent,
+bindings present) and the bundle (raw and gzipped size against `--limit-mb`,
+default 10). It exits non-zero on any blocker; never deploy while it reports
+one. The local Worker wasm has been 158 MB raw / ~18 MB gzipped — confirm the
+current Cloudflare Workers script-size limit before the first upload.
+
 ## Deploy
 
 1. Build the Worker and client from a clean checkout with the pinned toolchain:
    `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` and the PWA build used by
    the CI pipeline.
-2. Apply tenant schema migrations by opening the Worker once for each tenant
+2. Run `sh scripts/ci.sh all` and `python3 scripts/preflight-deploy.py --config
+   wrangler.production.jsonc`.
+3. Deploy the production config with `npx wrangler deploy --config
+   wrangler.production.jsonc --var CHIGA_FIXTURE_LOAD:false`. The deployment
+   plan is: build → upload Worker → verify `/health` → sign in as platform
+   operator → check `GET /api/v1/ops/health` and `GET /api/v1/ops/alerts`.
+4. Apply tenant schema migrations by opening the Worker once for each tenant
    (`TenantMigrations.ApplyPending` runs on the first durable-object request).
    Schema 28 owns 96 tables; verify `/api/v1/tenants/:tenant/health` reports
    `Schema.Current = true`, `Pending = 0` and `Tables = 96`.
-3. Deploy the Worker with `wrangler deploy` only after the CI gates in
-   `scripts/ci.sh all` are green. The deployment plan is: build → upload
-   Worker → verify `/health` → sign in as platform operator → check
-   `GET /api/v1/ops/health` and `GET /api/v1/ops/alerts`.
-4. Record the deployed version and the backup key from `GET /api/v1/ops/backup`
+5. Record the deployed version and the backup key from `GET /api/v1/ops/backup`
    before announcing the release.
+
+## Scheduled backup
+
+The daily 06:00 UTC cron fans one `ops.backup.daily` queue message per
+registered tenant alongside the reminder sweep; the tenant's own DO writes the
+full format 2 package to R2 (`tenants/<tenant>/backup.json`) and records the
+backup check. Verify with `GET /api/v1/ops/backup` after the first cron day —
+the row's backup label ends `· format 2`. No ledger row is written by the cron.
 
 ## Secrets
 

@@ -3578,6 +3578,13 @@
         const cashTotal = data.cashMinor ?? 0;
         const momoTotal = data.momoMinor ?? 0;
         const collected = cashTotal + momoTotal;
+        const varianceRows = (data.rows ?? []).filter((row) => Number(row.varianceMinor ?? 0) !== 0);
+        const shortRows = varianceRows.filter((row) => Number(row.varianceMinor ?? 0) < 0);
+        const varianceNote = varianceRows.length === 0
+            ? '—'
+            : shortRows.length === varianceRows.length
+                ? `Cash short · ${varianceRows.length} ${varianceRows.length === 1 ? 'trip' : 'trips'}`
+                : `Variance · ${varianceRows.length} ${varianceRows.length === 1 ? 'trip' : 'trips'}`;
         screen.append(stats([
             { label: 'Trips', value: qty(data.trips), note: `${data.vehiclesActive ?? 0} vehicles` },
             {
@@ -3591,7 +3598,7 @@
             {
                 label: 'Variance',
                 value: signedMoney(data.varianceMinor ?? 0),
-                note: data.varianceMinor ? 'Cash short · 1 trip' : '—',
+                note: varianceNote,
                 tone: data.varianceMinor ? 'warning' : 'neutral',
             },
         ]));

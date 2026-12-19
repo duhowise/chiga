@@ -183,7 +183,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `GET /api/v1/tenants/:tenant/events` | lists the tenant's `audit_events` (the queue consumer writes them) |
 | `GET /api/v1/tenants/:tenant/connect` | WebSocket upgrade handled by the tenant DO; text frames echo as `tenant:<tenant>:<text>` |
 | `GET /api/v1/tenants/:tenant/branding` | anonymous branding `{tenant, name}`; `name` is `tenant_meta.name` or `NsuoSika` when unset |
-| `POST /api/v1/tenants/:tenant/fixture/load` | loads the canonical Ashaiman Tuesday fixture body into the tenant DO; validates both day identities, debtors tie, cost denominators and dispatch sums before writing; `200 FixtureLoadResponse`; `400 Fixture · unreadable` / `Fixture · not recognised`; `422 Fixture · does not tie`; idempotent per business date; sets `tenant_meta.name` from the fixture organisation and appends a `fixture` audit event |
+| `POST /api/v1/tenants/:tenant/fixture/load` | loads the canonical Ashaiman Tuesday fixture body into the tenant DO; validates both day identities, debtors tie, cost denominators and dispatch sums before writing; `200 FixtureLoadResponse`; `400 Fixture · unreadable` / `Fixture · not recognised`; `422 Fixture · does not tie`; gated at the Worker by `CHIGA_FIXTURE_LOAD=true` (`404 Fixture · not available`); idempotent per business date; sets `tenant_meta.name` from the fixture organisation and appends a `fixture` audit event |
 | `GET /api/v1/tenants/:tenant/close/day-close/:date` | Legacy fixture day-close read (`404 Fixture · not loaded` without fixture); the strict live route is `GET /api/v1/tenants/:tenant/close/day/:date` |
 | `GET /api/v1/tenants/:tenant/dispatch/summary?date=` | `DispatchSummaryResponse` — trips, vehiclesActive, stops planned/served/skipped, bags loaded/delivered/returned, per-trip rows; `404 Fixture · not loaded` |
 | `GET /api/v1/tenants/:tenant/production/runs[?date=&status=]` | `Production.Runs.Read` for live runs; returns `ProductionRunListResponse` (`items`, `total`, `produced`, `rejected`, `goodBags`, `totalCostMinor`) with computed CPGB/film fields. When no live runs exist and the W0-05 fixture day is loaded, returns the legacy `ProductionRunsResponse` so the acceptance fixture route stays readable |
@@ -396,7 +396,12 @@ tenant provisioning; local W0-03 exposes it to prove first-run setup.
 `meta`, `events`, `connect`) and the W0-05 fixture/acceptance routes
 (`fixture/load`, `close/day-close`, `dispatch/summary`, the fixture fallback on
 `production/runs`, `settlement/trips`, `owner/money-view`) stay on the foundation contract and are
-not yet behind a shop session. The W6-02/W6-03/W6-04 platform ops routes
+not yet behind a shop session. The three routes that write or serve the demo
+fixture (`POST .../fixture/load`, `GET .../dispatch/summary`, `GET
+.../settlement/trips`) are additionally gated at the Worker by
+`CHIGA_FIXTURE_LOAD=true` and answer `404 Fixture · not available` otherwise;
+the local `wrangler.jsonc` sets the variable, the production deploy leaves it
+unset (`--var CHIGA_FIXTURE_LOAD:false`). The W6-02/W6-03/W6-04 platform ops routes
 (`GET /api/v1/ops/health`, `GET /api/v1/ops/alerts`, `GET /api/v1/ops/telemetry`,
 `GET /api/v1/ops/backup`, `POST /api/v1/ops/backup/:tenant/import`) and the
 tenant `POST /backup` / `POST /restore` routes are gated by the W6-10 platform
@@ -489,13 +494,19 @@ never caches it.
 `wrangler.jsonc` schedules `0 6 * * *`. `Worker.ScheduledAsync` writes
 `ops/cron-heartbeat.json` to `BACKUPS` (`CronHeartbeat { cron, scheduledAt,
 ranAt }`) on every trigger, then on the reminder schedule lists the `OPS` KV
-prefix `ops:tenant:` and sends one `TenantEventEnvelope { tenant, kind:
-"ops.reminder.sweep", payload: "0 6 * * *", at }` per registered tenant to
-`EVENTS`. The cron writes no tenant row; `RegisterTenantAsync` writes the
-registry key after onboarding commits and never fails the onboarding response.
+prefix `ops:tenant:` and sends two `TenantEventEnvelope`s per registered
+tenant to `EVENTS`: `kind: "ops.reminder.sweep"` and `kind:
+"ops.backup.daily"`. The cron writes no tenant row; `RegisterTenantAsync`
+writes the registry key after onboarding commits and never fails the
+onboarding response.
 
 `Worker.QueueAsync` routes `ops.reminder.sweep` to the tenant DO's
-`POST /internal/ops/sweep` with `OpsSweepRequest { schedule, at }`. The DO's
+`POST /internal/ops/sweep` with `OpsSweepRequest { schedule, at }`, and
+`ops.backup.daily` to the tenant DO's `POST /internal/ops/backup`, which runs
+the same full format 2 export as the operator backup route, writes
+`tenants/<tenant>/backup.json` to R2 and records the backup check (no ledger
+row is written). The platform `GET /api/v1/ops/backup` row then shows a
+backup label ending `· format 2`. The DO's
 `OpsStore.Sweep` reads only the tenant's own facts:
 
 - **Bill due** — an open supplier bill (`total_minor` net of `payables_payouts`
