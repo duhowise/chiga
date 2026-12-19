@@ -1,0 +1,680 @@
+#!/usr/bin/env node
+// Local workerd smoke for W0-03: bootstrap, cookie sessions, CSRF, the
+// 401/403 permission matrix, roles, grants, members, sign-out and revocation.
+//
+// Usage:
+//   node scripts/smoke-access.mjs
+//   CHIGA_SMOKE_URL=http://127.0.0.1:8799 node scripts/smoke-access.mjs
+
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
+const COOKIE_NAME = '__Host-chiga_session';
+const CSRF_HEADER = 'x-csrf-token';
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+function assertEqual(actual, expected, label) {
+  if (actual !== expected) {
+    throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function tenantPath(tenant, suffix) {
+  return `/api/v1/tenants/${encodeURIComponent(tenant)}${suffix}`;
+}
+
+function setCookiesFrom(response) {
+  if (typeof response.headers.getSetCookie === 'function') {
+    const list = response.headers.getSetCookie();
+    if (list && list.length > 0) {
+      return list;
+    }
+  }
+  const single = response.headers.get('set-cookie');
+  return single ? [single] : [];
+}
+
+async function call(base, route, options = {}) {
+  const { method = 'GET', session = null, csrf = null, body, headers = {} } = options;
+  const finalHeaders = { ...headers };
+  if (session) {
+    finalHeaders.cookie = session.cookieHeader;
+  }
+  if (csrf) {
+    finalHeaders[CSRF_HEADER] = csrf;
+  }
+
+  let payload;
+  if (body !== undefined) {
+    finalHeaders['content-type'] = finalHeaders['content-type'] ?? 'application/json';
+    payload = typeof body === 'string' ? body : JSON.stringify(body);
+  }
+
+  const response = await fetch(base + route, {
+    method,
+    headers: finalHeaders,
+    body: payload,
+    redirect: 'manual',
+  });
+  const text = await response.text();
+  let parsed = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+  return {
+    status: response.status,
+    ok: response.ok,
+    body: parsed,
+    text,
+    setCookies: setCookiesFrom(response),
+  };
+}
+
+function assertState(response, expectedStatus, expectedState, label) {
+  assertEqual(response.status, expectedStatus, `${label} status`);
+  assertEqual(response.body?.error, expectedState, `${label} state`);
+}
+
+function toSession(response, label) {
+  const raw = response.setCookies.find((cookie) => cookie.startsWith(`${COOKIE_NAME}=`));
+  assert(raw, `${label}: missing ${COOKIE_NAME} Set-Cookie`);
+  const cookieHeader = raw.split(';')[0];
+  const token = cookieHeader.slice(COOKIE_NAME.length + 1);
+  return {
+    rawSetCookie: raw,
+    cookieHeader,
+    token,
+    csrf: response.body.csrfToken,
+    body: response.body,
+  };
+}
+
+async function signIn(base, tenant, login, password, extra = {}) {
+  return call(base, tenantPath(tenant, '/access/sessions'), {
+    method: 'POST',
+    body: { login, password, ...extra },
+  });
+}
+
+async function waitForHealth(base, child, logs, timeoutMs = 240000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    if (child && child.exitCode !== null) {
+      throw new Error(`wrangler dev exited early (${child.exitCode})\n${logs.join('')}`);
+    }
+    try {
+      const response = await fetch(base + '/health');
+      if (response.ok) {
+        return;
+      }
+      lastError = new Error(`health returned ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`worker did not become ready: ${lastError?.message}\n${logs.join('')}`);
+}
+
+let child = null;
+let persistDir = null;
+const logs = [];
+
+async function stopWorker() {
+  if (child) {
+    const proc = child;
+    child = null;
+    if (proc.exitCode === null) {
+      proc.kill('SIGTERM');
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+          resolve();
+        }, 3000);
+        proc.once('exit', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  }
+  if (persistDir) {
+    const dir = persistDir;
+    persistDir = null;
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function main() {
+  let base = process.env.CHIGA_SMOKE_URL?.replace(/\/$/, '') ?? null;
+
+  if (!base) {
+    const port = await freePort();
+    persistDir = await mkdtemp(path.join(tmpdir(), 'chiga-access-wrangler-'));
+    base = `http://127.0.0.1:${port}`;
+    const args = [
+      '--yes', 'wrangler', 'dev',
+      '--config', 'wrangler.jsonc',
+      '--ip', '127.0.0.1',
+      '--port', String(port),
+      '--test-scheduled',
+      '--log-level', 'error',
+      '--show-interactive-dev-session=false',
+      '--persist-to', persistDir,
+    ];
+    child = spawn('npx', args, {
+      cwd: WORKER_DIR,
+      env: {
+        ...process.env,
+        WRANGLER_SEND_METRICS: 'false',
+        WRANGLER_HIDE_BANNER: 'true',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout.on('data', (chunk) => logs.push(chunk.toString()));
+    child.stderr.on('data', (chunk) => logs.push(chunk.toString()));
+    await waitForHealth(base, child, logs);
+    console.log(`workerd ready on ${base}`);
+  } else {
+    await waitForHealth(base, null, logs);
+    console.log(`using running workerd on ${base}`);
+  }
+
+  const tenant = 'ashaiman';
+  const ownerLogin = 'owner@nsuosika.local';
+  const ownerPassword = 'owner-pass-1';
+  const tenantRoute = (suffix) => tenantPath(tenant, suffix);
+
+  // 1. Branding read is anonymous and falls back to NsuoSika without a name.
+  const defaultBranding = await call(base, tenantPath('tema', '/branding'));
+  assertEqual(defaultBranding.status, 200, 'default branding status');
+  assertEqual(defaultBranding.body.name, 'NsuoSika', 'default branding name');
+  await call(base, tenantPath(tenant, '/meta/name'), { method: 'PUT', body: 'Ashaiman Pure Water' });
+  const branding = await call(base, tenantRoute('/branding'));
+  assertEqual(branding.status, 200, 'branding status');
+  assertEqual(branding.body.tenant, tenant, 'branding tenant');
+  assertEqual(branding.body.name, 'Ashaiman Pure Water', 'branding name');
+  console.log('PASS anonymous branding');
+
+  // 2. Bootstrap the first owner once; a second bootstrap is refused.
+  const bootstrap = await call(base, tenantRoute('/access/bootstrap'), {
+    method: 'POST',
+    body: { name: 'Auntie Akos', login: ownerLogin, password: ownerPassword },
+  });
+  assertEqual(bootstrap.status, 201, 'bootstrap status');
+  assertEqual(bootstrap.body.name, 'Auntie Akos', 'bootstrap name');
+  assertEqual(bootstrap.body.login, ownerLogin, 'bootstrap login');
+  assertEqual(bootstrap.body.roles.length, 1, 'bootstrap roles count');
+  assertEqual(bootstrap.body.roles[0], 'owner', 'bootstrap role');
+
+  const secondBootstrap = await call(base, tenantRoute('/access/bootstrap'), {
+    method: 'POST',
+    body: { name: 'Second Owner', login: 'second@nsuosika.local', password: 'second-pass-1' },
+  });
+  assertState(secondBootstrap, 409, 'Access · already set up', 'second bootstrap');
+  console.log('PASS bootstrap first owner');
+
+  // 3. Failed sign-in states never set a cookie and share one state word.
+  const wrongPassword = await signIn(base, tenant, ownerLogin, 'not-the-password');
+  assertState(wrongPassword, 401, 'Credentials · invalid', 'wrong password');
+  assertEqual(wrongPassword.setCookies.length, 0, 'wrong password set-cookie');
+
+  const unknownLogin = await signIn(base, tenant, 'nobody@nsuosika.local', ownerPassword);
+  assertState(unknownLogin, 401, 'Credentials · invalid', 'unknown login');
+  assertEqual(unknownLogin.setCookies.length, 0, 'unknown login set-cookie');
+  console.log('PASS invalid credentials refusal');
+
+  // 4. Sign-in issues the same-origin, HttpOnly, Secure, SameSite=Lax cookie.
+  const ownerSignIn = await signIn(base, tenant, ownerLogin, ownerPassword);
+  assertEqual(ownerSignIn.status, 200, 'owner sign-in status');
+  const owner = toSession(ownerSignIn, 'owner sign-in');
+  assertEqual(owner.token.length, 64, 'session token length');
+  assertEqual(owner.csrf.length, 64, 'csrf token length');
+  assert(owner.body.csrfToken !== owner.token, 'csrf token must differ from session token');
+  assert(!ownerSignIn.text.includes(owner.token), 'session token must not appear in body');
+  assertEqual(owner.body.user.name, 'Auntie Akos', 'session user name');
+  assertEqual(owner.body.user.login, ownerLogin, 'session user login');
+  assertEqual(owner.body.user.roles[0], 'owner', 'session user role');
+  assertEqual(owner.body.permissions.length, 53, 'owner permissions count');
+  assertEqual(owner.body.permissions.includes('Configuration.Products.Write'), true, 'owner configures products');
+  assertEqual(owner.body.permissions.includes('Configuration.CreditTerms.Write'), true, 'owner configures credit terms');
+  assertEqual(owner.body.permissions.includes('Production.Runs.Write'), false, 'supervisor posts production runs');
+  assertEqual(owner.body.permissions.includes('Production.Releases.Manage'), false, 'owner has no QA release grant');
+  assertEqual(owner.body.permissions.includes('Reporting.Ledger.Read'), false, 'owner has no ledger grant');
+  const expiresAtMs = Date.parse(owner.body.expiresAt);
+  assert(Number.isFinite(expiresAtMs), 'session expiresAt must be a timestamp');
+  assert(expiresAtMs > Date.now() + 11 * 3600 * 1000, 'session expiry should be about 12 hours ahead');
+  assert(expiresAtMs < Date.now() + 13 * 3600 * 1000, 'session expiry should not exceed 12 hours');
+
+  const setCookieLower = owner.rawSetCookie.toLowerCase();
+  assert(setCookieLower.startsWith(`${COOKIE_NAME.toLowerCase()}=`), 'cookie name is __Host-chiga_session');
+  for (const attribute of ['httponly', 'secure', 'samesite=lax', 'path=/', 'max-age=43200']) {
+    assert(setCookieLower.includes(attribute), `session cookie missing ${attribute}: ${owner.rawSetCookie}`);
+  }
+  assert(!setCookieLower.includes('domain='), 'session cookie must not set Domain');
+
+  const signedOutProbe = await call(base, tenantRoute('/access/session'));
+  assertState(signedOutProbe, 401, 'Session · signed out', 'no session probe');
+
+  const ownerSessionRead = await call(base, tenantRoute('/access/session'), { session: owner });
+  assertEqual(ownerSessionRead.status, 200, 'owner session read status');
+  assertEqual(ownerSessionRead.body.csrfToken, owner.csrf, 'owner session csrf');
+  assertEqual(ownerSessionRead.body.permissions.length, 53, 'owner session permissions');
+
+  const crossTenant = await call(base, tenantPath('tema', '/access/session'), { session: owner });
+  assertState(crossTenant, 401, 'Session · signed out', 'cross-tenant session');
+  console.log('PASS cookie session flags and tenant scoping');
+
+  // 5. Owner creates users, assigns default bundles and reads the catalog.
+  async function createUser(name, login, password) {
+    const response = await call(base, tenantRoute('/access/users'), {
+      method: 'POST',
+      session: owner,
+      csrf: owner.csrf,
+      body: { name, login, password },
+    });
+    assertEqual(response.status, 201, `create user ${login} status`);
+    return response.body;
+  }
+
+  const supervisorUser = await createUser('Yaw Mensah', 'supervisor@nsuosika.local', 'supervisor-pass-1');
+  const qaUser = await createUser('Ama Owusu', 'qa@nsuosika.local', 'qa-pass-1');
+  const accountantUser = await createUser('Comfort Boateng', 'accountant@nsuosika.local', 'accountant-pass-1');
+  const riderUser = await createUser('Musah Ibrahim', 'rider@nsuosika.local', 'rider-pass-1');
+  const batchUser = await createUser('Kofi Batch', 'batch@nsuosika.local', 'batch-pass-1');
+
+  const duplicateUser = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+    body: { name: 'Duplicate', login: 'SUPERVISOR@nsuosika.local', password: 'duplicate-pass-1' },
+  });
+  assertState(duplicateUser, 409, 'User · exists', 'duplicate user');
+
+  async function assign(role, userId) {
+    const response = await call(base, tenantRoute(`/access/roles/${role}/members/${userId}`), {
+      method: 'PUT',
+      session: owner,
+      csrf: owner.csrf,
+    });
+    assertEqual(response.status, 200, `assign ${role} status`);
+    return response.body;
+  }
+
+  await assign('supervisor', supervisorUser.id);
+  await assign('qa', qaUser.id);
+  await assign('accountant', accountantUser.id);
+  await assign('rider', riderUser.id);
+
+  const missingMember = await call(base, tenantRoute('/access/roles/rider/members/99999'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+  });
+  assert(missingMember.status === 404, `missing member status: ${missingMember.status}`);
+
+  const initialRoles = await call(base, tenantRoute('/access/roles'), { session: owner });
+  assertEqual(initialRoles.status, 200, 'owner roles status');
+  assertEqual(initialRoles.body.defaultCount, 5, 'default roles count');
+  assertEqual(initialRoles.body.customCount, 0, 'custom roles count');
+  assertEqual(initialRoles.body.catalog.length, 75, 'catalog count');
+  assertEqual(initialRoles.body.roles.length, 5, 'role list count');
+  assertEqual(
+    initialRoles.body.roles.map((role) => role.name).join(','),
+    'owner,supervisor,qa,accountant,rider',
+    'default role order',
+  );
+  assertEqual(
+    initialRoles.body.roles.map((role) => role.grantCount).join(','),
+    '53,12,3,12,3',
+    'default grant counts',
+  );
+  assertEqual(
+    initialRoles.body.roles.map((role) => role.memberCount).join(','),
+    '1,1,1,1,1',
+    'default member counts after assignment',
+  );
+  assert(
+    initialRoles.body.catalog.some((permission) => permission.label === 'Production · Runs · read'),
+    'catalog labels must use the frame words',
+  );
+  console.log('PASS owner users, default bundles and catalog');
+
+  // 6. Custom role, grant refusal and member assignment.
+  const createRole = await call(base, tenantRoute('/access/roles'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+    body: { name: 'batch-reader', description: 'Reads batches only' },
+  });
+  assertEqual(createRole.status, 201, 'create custom role status');
+  assertEqual(createRole.body.name, 'batch-reader', 'custom role name');
+  assertEqual(createRole.body.system, false, 'custom role system flag');
+  assertEqual(createRole.body.grantCount, 0, 'custom role initial grants');
+
+  const duplicateRole = await call(base, tenantRoute('/access/roles'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+    body: { name: 'Batch-Reader', description: 'duplicate' },
+  });
+  assertState(duplicateRole, 409, 'Role · exists', 'duplicate custom role');
+
+  const badRole = await call(base, tenantRoute('/access/roles'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+    body: { name: 'bad role!', description: 'invalid' },
+  });
+  assertState(badRole, 400, 'Role · refused', 'invalid custom role');
+
+  const grant = await call(base, tenantRoute('/access/roles/batch-reader/grants/Production.Batches.Read'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+  });
+  assertEqual(grant.status, 200, 'grant batch read status');
+  assertEqual(grant.body.grantCount, 1, 'grant batch read count');
+  assertEqual(grant.body.grants[0], 'Production.Batches.Read', 'grant batch read value');
+
+  const unheldGrant = await call(base, tenantRoute('/access/roles/batch-reader/grants/Reporting.Ledger.Read'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+  });
+  assertState(unheldGrant, 403, 'Access · not permitted', 'owner cannot grant unheld permission');
+
+  const unknownPermission = await call(
+    base,
+    tenantRoute('/access/roles/batch-reader/grants/Production.NotARealPermission'),
+    { method: 'PUT', session: owner, csrf: owner.csrf },
+  );
+  assertState(unknownPermission, 400, 'Permission · not found', 'unknown permission grant');
+
+  const missingRole = await call(base, tenantRoute('/access/roles/missing-role/grants/Production.Runs.Read'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+  });
+  assertState(missingRole, 404, 'Role · not found', 'grant to missing role');
+
+  const revokeGrant = await call(base, tenantRoute('/access/roles/batch-reader/grants/Production.Batches.Read'), {
+    method: 'DELETE',
+    session: owner,
+    csrf: owner.csrf,
+  });
+  assertEqual(revokeGrant.status, 200, 'revoke grant status');
+  assertEqual(revokeGrant.body.grantCount, 0, 'revoke grant count');
+
+  const regrant = await call(base, tenantRoute('/access/roles/batch-reader/grants/Production.Batches.Read'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+  });
+  assertEqual(regrant.status, 200, 'regrant status');
+  assertEqual(regrant.body.grantCount, 1, 'regrant count');
+
+  const batchAssignment = await assign('batch-reader', batchUser.id);
+  assertEqual(batchAssignment.memberCount, 1, 'batch-reader member count');
+  assertEqual(batchAssignment.members[0].name, 'Kofi Batch', 'batch-reader member name');
+
+  const finalRoles = await call(base, tenantRoute('/access/roles'), { session: owner });
+  assertEqual(finalRoles.status, 200, 'roles after custom status');
+  assertEqual(finalRoles.body.defaultCount, 5, 'roles after custom defaults');
+  assertEqual(finalRoles.body.customCount, 1, 'roles after custom count');
+  assertEqual(finalRoles.body.roles.length, 6, 'roles after custom length');
+  const batchRole = finalRoles.body.roles.find((role) => role.name === 'batch-reader');
+  assertEqual(batchRole.system, false, 'batch role system');
+  assertEqual(batchRole.grantCount, 1, 'batch role grant count');
+  assertEqual(batchRole.memberCount, 1, 'batch role member count');
+  assertEqual(finalRoles.body.roles.find((role) => role.name === 'owner').grantCount, 53, 'owner count final');
+  console.log('PASS custom role, grant refusal and member assignment');
+
+  // 7. Sign in each role and prove the 401/403 permission matrix.
+  const supervisorSignIn = await signIn(base, tenant, 'supervisor@nsuosika.local', 'supervisor-pass-1');
+  assertEqual(supervisorSignIn.status, 200, 'supervisor sign-in');
+  const supervisor = toSession(supervisorSignIn, 'supervisor');
+  assertEqual(supervisor.body.user.roles[0], 'supervisor', 'supervisor role');
+  assertEqual(supervisor.body.permissions.length, 12, 'supervisor permission count');
+  assert(supervisor.body.permissions.includes('Production.Runs.Write'), 'supervisor runs write');
+  assert(!supervisor.body.permissions.includes('Reporting.Ledger.Read'), 'supervisor no ledger');
+
+  const qaSignIn = await signIn(base, tenant, 'qa@nsuosika.local', 'qa-pass-1');
+  assertEqual(qaSignIn.status, 200, 'qa sign-in');
+  const qa = toSession(qaSignIn, 'qa');
+  assertEqual(qa.body.user.roles[0], 'qa', 'qa role');
+  assertEqual(qa.body.permissions.length, 3, 'qa permission count');
+  assert(qa.body.permissions.includes('Production.Releases.Manage'), 'qa release manage');
+
+  const accountantSignIn = await signIn(base, tenant, 'accountant@nsuosika.local', 'accountant-pass-1');
+  assertEqual(accountantSignIn.status, 200, 'accountant sign-in');
+  const accountant = toSession(accountantSignIn, 'accountant');
+  assertEqual(accountant.body.user.roles[0], 'accountant', 'accountant role');
+  assertEqual(accountant.body.permissions.length, 12, 'accountant permission count');
+  assert(accountant.body.permissions.includes('Reporting.Ledger.Read'), 'accountant ledger read');
+
+  const riderSignIn = await signIn(base, tenant, 'rider@nsuosika.local', 'rider-pass-1', { role: 'owner' });
+  assertEqual(riderSignIn.status, 200, 'rider sign-in');
+  const rider = toSession(riderSignIn, 'rider');
+  assertEqual(rider.body.user.roles[0], 'rider', 'rider role ignores role picker field');
+  assertEqual(rider.body.user.roles.length, 1, 'rider has one role');
+  assertEqual(rider.body.permissions.length, 3, 'rider permission count');
+  assert(rider.body.permissions.includes('Rider.Today.Read'), 'rider today read');
+  assert(!rider.body.permissions.includes('Settlement.Trips.Write'), 'rider no settlement write');
+  assert(!rider.body.permissions.includes('Production.Runs.Write'), 'rider cannot select owner bundle');
+
+  const batchSignIn = await signIn(base, tenant, 'batch@nsuosika.local', 'batch-pass-1');
+  assertEqual(batchSignIn.status, 200, 'batch sign-in');
+  const batch = toSession(batchSignIn, 'batch');
+  assertEqual(batch.body.user.roles[0], 'batch-reader', 'batch role');
+  assertEqual(batch.body.permissions.length, 1, 'batch permission count');
+  assertEqual(batch.body.permissions[0], 'Production.Batches.Read', 'batch permission');
+
+  const nonOwners = [
+    ['supervisor', supervisor],
+    ['qa', qa],
+    ['accountant', accountant],
+    ['rider', rider],
+    ['batch-reader', batch],
+  ];
+
+  for (const [label, session] of nonOwners) {
+    const rolesProbe = await call(base, tenantRoute('/access/roles'), { session });
+    assertState(rolesProbe, 403, 'Access · not permitted', `${label} reads roles`);
+
+    const usersProbe = await call(base, tenantRoute('/access/users'), { session });
+    assertState(usersProbe, 403, 'Access · not permitted', `${label} reads users`);
+
+    const catalogProbe = await call(base, tenantRoute('/access/catalog'), { session });
+    assertState(catalogProbe, 403, 'Access · not permitted', `${label} reads catalog`);
+
+    const createRoleProbe = await call(base, tenantRoute('/access/roles'), {
+      method: 'POST',
+      session,
+      csrf: session.csrf,
+      body: { name: `probe-${label}`, description: 'should not create' },
+    });
+    assertState(createRoleProbe, 403, 'Access · not permitted', `${label} creates role`);
+
+    const sessionProbe = await call(base, tenantRoute('/access/session'), { session });
+    assertEqual(sessionProbe.status, 200, `${label} reads own session`);
+  }
+
+  const supervisorGrantAttempt = await call(
+    base,
+    tenantRoute('/access/roles/batch-reader/grants/Production.Runs.Read'),
+    { method: 'PUT', session: supervisor, csrf: supervisor.csrf },
+  );
+  assertState(supervisorGrantAttempt, 403, 'Access · not permitted', 'supervisor cannot edit grants');
+
+  const qaGrantAttempt = await call(
+    base,
+    tenantRoute('/access/roles/batch-reader/grants/Production.Releases.Manage'),
+    { method: 'PUT', session: qa, csrf: qa.csrf },
+  );
+  assertState(qaGrantAttempt, 403, 'Access · not permitted', 'qa cannot edit grants');
+
+  const accountantCreateUser = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    session: accountant,
+    csrf: accountant.csrf,
+    body: { name: 'Not Allowed', login: 'nope@nsuosika.local', password: 'nope-pass-1' },
+  });
+  assertState(accountantCreateUser, 403, 'Access · not permitted', 'accountant cannot create user');
+
+  const anonymousRoles = await call(base, tenantRoute('/access/roles'));
+  assertState(anonymousRoles, 401, 'Session · signed out', 'anonymous roles read');
+
+  const anonymousCreate = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    body: { name: 'Anonymous', login: 'anon@nsuosika.local', password: 'anon-pass-1' },
+  });
+  assertState(anonymousCreate, 401, 'Session · signed out', 'anonymous mutation');
+  console.log('PASS 401/403 permission matrix and no role picker');
+
+  // 8. CSRF is required on authenticated mutations.
+  const noCsrf = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    session: owner,
+    body: { name: 'No CSRF', login: 'nocsrf@nsuosika.local', password: 'nocsrf-pass-1' },
+  });
+  assertState(noCsrf, 403, 'Access · not permitted', 'mutation without csrf');
+
+  const wrongCsrf = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    session: owner,
+    csrf: '0'.repeat(64),
+    body: { name: 'Wrong CSRF', login: 'wrongcsrf@nsuosika.local', password: 'wrongcsrf-pass-1' },
+  });
+  assertState(wrongCsrf, 403, 'Access · not permitted', 'mutation with wrong csrf');
+
+  const withCsrf = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+    body: { name: 'Extra User', login: 'extra@nsuosika.local', password: 'extra-pass-1' },
+  });
+  assertEqual(withCsrf.status, 201, 'mutation with csrf');
+
+  const readWithoutCsrf = await call(base, tenantRoute('/access/users'), { session: owner });
+  assertEqual(readWithoutCsrf.status, 200, 'GET does not require csrf');
+  assertEqual(readWithoutCsrf.body.users.length, 7, 'users count after csrf test');
+
+  const signOutNoCsrf = await call(base, tenantRoute('/access/sign-out'), {
+    method: 'POST',
+    session: owner,
+  });
+  assertState(signOutNoCsrf, 403, 'Access · not permitted', 'sign-out without csrf');
+
+  const stillValid = await call(base, tenantRoute('/access/session'), { session: owner });
+  assertEqual(stillValid.status, 200, 'session survives refused sign-out');
+  console.log('PASS csrf on authenticated mutations');
+
+  // 9. Sign-out clears the cookie and revokes the session.
+  const signOut = await call(base, tenantRoute('/access/sign-out'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+  });
+  assertEqual(signOut.status, 204, 'sign-out status');
+  const cleared = signOut.setCookies.find((cookie) => cookie.startsWith(`${COOKIE_NAME}=`));
+  assert(cleared, 'sign-out must clear the session cookie');
+  assert(cleared.toLowerCase().includes('max-age=0'), `sign-out clear header: ${cleared}`);
+
+  const afterSignOut = await call(base, tenantRoute('/access/session'), { session: owner });
+  assertState(afterSignOut, 401, 'Session · expired', 'session after sign-out');
+  console.log('PASS sign-out clears cookie and expires session');
+
+  // 10. Revoking a user's sessions invalidates existing cookies immediately.
+  const ownerAgainResponse = await signIn(base, tenant, ownerLogin, ownerPassword);
+  assertEqual(ownerAgainResponse.status, 200, 'owner second sign-in');
+  const ownerAgain = toSession(ownerAgainResponse, 'owner again');
+
+  const revoke = await call(base, tenantRoute(`/access/users/${supervisorUser.id}/revoke`), {
+    method: 'POST',
+    session: ownerAgain,
+    csrf: ownerAgain.csrf,
+  });
+  assertEqual(revoke.status, 200, 'revoke sessions status');
+  assertEqual(revoke.body.revoked, 1, 'revoked session count');
+
+  const revokedProbe = await call(base, tenantRoute('/access/session'), { session: supervisor });
+  assertState(revokedProbe, 401, 'Session · expired', 'revoked supervisor session');
+
+  const revokeAgain = await call(base, tenantRoute(`/access/users/${supervisorUser.id}/revoke`), {
+    method: 'POST',
+    session: ownerAgain,
+    csrf: ownerAgain.csrf,
+  });
+  assertEqual(revokeAgain.status, 200, 'second revoke status');
+  assertEqual(revokeAgain.body.revoked, 0, 'second revoke count');
+
+  const supervisorAgainSignIn = await signIn(base, tenant, 'supervisor@nsuosika.local', 'supervisor-pass-1');
+  assertEqual(supervisorAgainSignIn.status, 200, 'supervisor signs in again');
+  const supervisorAgain = toSession(supervisorAgainSignIn, 'supervisor again');
+  const supervisorAgainRead = await call(base, tenantRoute('/access/session'), { session: supervisorAgain });
+  assertEqual(supervisorAgainRead.status, 200, 'new supervisor session valid');
+
+  const oldSupervisorStillDead = await call(base, tenantRoute('/access/session'), { session: supervisor });
+  assertState(oldSupervisorStillDead, 401, 'Session · expired', 'old supervisor session stays expired');
+
+  const missingRevoke = await call(base, tenantRoute('/access/users/99999/revoke'), {
+    method: 'POST',
+    session: ownerAgain,
+    csrf: ownerAgain.csrf,
+  });
+  assertState(missingRevoke, 404, 'User · not found', 'revoke missing user');
+
+  const forbiddenRevoke = await call(base, tenantRoute(`/access/users/${ownerAgain.body.user.id}/revoke`), {
+    method: 'POST',
+    session: supervisorAgain,
+    csrf: supervisorAgain.csrf,
+  });
+  assertState(forbiddenRevoke, 403, 'Access · not permitted', 'supervisor cannot revoke users');
+  console.log('PASS user session revocation');
+
+  console.log('SMOKE PASS — bootstrap, cookie session, CSRF, 401/403 matrix, roles, grants, members, logout and revoke');
+  return 0;
+}
+
+let exitCode = 0;
+try {
+  exitCode = await main();
+} catch (error) {
+  console.error(`SMOKE FAIL — ${error?.message ?? error}`);
+  if (logs.length > 0) {
+    console.error('--- worker log tail ---');
+    console.error(logs.join('').slice(-3000));
+  }
+  exitCode = 1;
+} finally {
+  await stopWorker();
+}
+process.exit(exitCode);

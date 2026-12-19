@@ -1,0 +1,58 @@
+# Production runbook · deploy · secrets · rollback · monitoring
+
+## Deploy
+
+1. Build the Worker and client from a clean checkout with the pinned toolchain:
+   `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` and the PWA build used by
+   the CI pipeline.
+2. Apply tenant schema migrations by opening the Worker once for each tenant
+   (`TenantMigrations.ApplyPending` runs on the first durable-object request).
+   Schema 28 owns 96 tables; verify `/api/v1/tenants/:tenant/health` reports
+   `Schema.Current = true`, `Pending = 0` and `Tables = 96`.
+3. Deploy the Worker with `wrangler deploy` only after the CI gates in
+   `scripts/ci.sh all` are green. The deployment plan is: build → upload
+   Worker → verify `/health` → sign in as platform operator → check
+   `GET /api/v1/ops/health` and `GET /api/v1/ops/alerts`.
+4. Record the deployed version and the backup key from `GET /api/v1/ops/backup`
+   before announcing the release.
+
+## Secrets
+
+- Production values are set only through Worker secrets / environment
+  bindings (`PLATFORM_OPERATOR_LOGIN`, `PLATFORM_OPERATOR_PASSWORD`,
+  `PLATFORM_OPERATOR_NAME`, D1/KV/R2 bindings); never commit a `.env`, a
+  cookie jar, a connection string or a session token.
+- Passwords are stored as PBKDF2 hashes in `access_users`; session tokens and
+  CSRF tokens are stored hashed and are never logged. Sign-in failures log only
+  the normalized login lockout key; responses are identical for unknown users
+  and wrong passwords (`429 Credentials · locked` once locked).
+- Rotate the platform operator credential by updating the secret, redeploying
+  and signing out existing platform sessions (`POST /api/v1/ops/sign-out`).
+
+## Rollback
+
+1. Client and Worker rollback: redeploy the previous uploaded Worker version
+   and matching static bundle. No schema migration is destructive; the tenant
+   schema is append-only through migration 28.
+2. Data rollback: use the last verified format 2 package.
+   `POST /api/v1/tenants/:tenant/restore` validates tenant, schema, table set,
+   columns, rows and checksum before replacing owned tables in place; preserve
+   the resulting backup check record. If validation fails, stop and do not
+   drop tables.
+3. Confirm rollback with `GET /api/v1/tenants/:tenant/health`,
+   `GET /api/v1/ops/backup` (`Verified`) and the day-close/trial-balance checks.
+
+## Monitoring
+
+- `GET /api/v1/ops/health` must report `Worker:Healthy`, `Cron:Current`,
+  `Health check:Passing`, `SSL certificate:Valid`; `GET /api/v1/ops/alerts`
+  lists bill-due, recall follow-up, revocation expiry, health and TLS rows.
+- `GET /api/v1/tenants/:tenant/ops/alerts` is the shop-level list; the cron
+  sweep must leave each raised alert unchanged on replay and clear it only by
+  the documented resolution action.
+- Telemetry: `GET /api/v1/ops/telemetry` and per-tenant telemetry expose
+  accepted/duplicate counts and derivations; no money or customer token is
+  emitted by alerts or telemetry.
+- Backup: `/api/v1/ops/backup` shows the last package label, restore label and
+  identity checks. Escalate when a tenant row is `blocked` or when the cron
+  heartbeat is stale.

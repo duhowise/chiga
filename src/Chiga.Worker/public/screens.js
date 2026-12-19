@@ -1,0 +1,6790 @@
+/* NsuoSika product screens.
+ *
+ * Renders the rail destinations against the tenant API. Every figure, state
+ * word and empty state comes from the worker contract; no ledger balance is
+ * stored in the browser. The sign-in screen follows frame 58 Access · sign in;
+ * the setup flow follows frames 71–74 New shop.
+ */
+(() => {
+    'use strict';
+
+    const CURRENCY_MARK = 'GH¢';
+
+    function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) {
+            node.className = className;
+        }
+        if (text !== undefined && text !== null) {
+            node.textContent = String(text);
+        }
+        return node;
+    }
+
+    function add(parent, ...children) {
+        for (const child of children) {
+            if (child === null || child === undefined || child === false) {
+                continue;
+            }
+            parent.append(child instanceof Node ? child : document.createTextNode(String(child)));
+        }
+        return parent;
+    }
+
+    function button(label, className, onClick, attrs = {}) {
+        const node = el('button', className, label);
+        node.type = 'button';
+        for (const [key, value] of Object.entries(attrs)) {
+            if (value === true) {
+                node.setAttribute(key, '');
+            } else if (value !== false && value !== null && value !== undefined) {
+                node.setAttribute(key, String(value));
+            }
+        }
+        if (onClick) {
+            node.addEventListener('click', onClick);
+        }
+        return node;
+    }
+
+    function linkButton(label, href, className = 'btn', download = false) {
+        const node = el('a', className, label);
+        node.href = href;
+        if (download) {
+            node.setAttribute('download', '');
+        }
+        return node;
+    }
+
+    function money(minor, mark = CURRENCY_MARK) {
+        if (minor === null || minor === undefined || Number.isNaN(Number(minor))) {
+            return '—';
+        }
+        const value = Number(minor);
+        const sign = value < 0 ? '−' : '';
+        return `${sign}${mark}${plainMoney(Math.abs(value))}`;
+    }
+
+    function plainMoney(minor) {
+        if (minor === null || minor === undefined || Number.isNaN(Number(minor))) {
+            return '—';
+        }
+        const value = Number(minor);
+        const sign = value < 0 ? '−' : '';
+        const text = (Math.abs(value) / 100).toLocaleString('en-GH', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        });
+        return `${sign}${text}`;
+    }
+
+    function signedMoney(minor, mark = CURRENCY_MARK) {
+        if (minor === null || minor === undefined) {
+            return '—';
+        }
+        const value = Number(minor);
+        if (value === 0) {
+            return `${mark}0.00`;
+        }
+        return `${value < 0 ? '−' : '+'}${mark}${plainMoney(Math.abs(value))}`;
+    }
+
+    function qty(value) {
+        if (value === null || value === undefined) {
+            return '—';
+        }
+        return Number(value).toLocaleString('en-GH');
+    }
+
+    function num(value, digits = 0) {
+        if (value === null || value === undefined || Number.isNaN(Number(value))) {
+            return '—';
+        }
+        return Number(value).toLocaleString('en-GH', {
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits,
+        });
+    }
+
+    function percent(value) {
+        if (value === null || value === undefined || Number.isNaN(Number(value))) {
+            return '—';
+        }
+        return `${Number(value).toFixed(1)}%`;
+    }
+
+    function dateLabel(iso) {
+        if (!iso) {
+            return '—';
+        }
+        const date = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+        if (Number.isNaN(date.getTime())) {
+            return String(iso);
+        }
+        return date.toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'UTC',
+        });
+    }
+
+    function stateChip(label, tone = 'neutral') {
+        const chip = el('span', 'state-chip', label);
+        chip.dataset.tone = tone;
+        return chip;
+    }
+
+    function stat(label, value, note, basis, tone = 'neutral') {
+        const card = el('article', 'stat-card');
+        card.append(el('div', 'stat-label', label));
+        const valueLine = el('div', 'stat-value', value);
+        card.append(valueLine);
+        if (note) {
+            card.append(el('div', 'stat-note', note));
+        }
+        if (basis) {
+            card.append(el('div', 'stat-basis', basis));
+        }
+        if (tone !== 'neutral') {
+            card.dataset.tone = tone;
+        }
+        return card;
+    }
+
+    function stats(items) {
+        const grid = el('div', 'stat-grid');
+        for (const item of items) {
+            grid.append(stat(item.label, item.value, item.note, item.basis, item.tone));
+        }
+        return grid;
+    }
+
+    function panel(title, options = {}) {
+        const node = el('article', `panel${options.className ? ` ${options.className}` : ''}`);
+        const head = el('div', 'panel-head');
+        const titles = el('div', 'panel-titles');
+        if (title) {
+            titles.append(el('h2', 'panel-title', title));
+        }
+        if (options.subtitle) {
+            titles.append(el('p', 'panel-sub', options.subtitle));
+        }
+        head.append(titles);
+        if (options.chip) {
+            head.append(options.chip);
+        }
+        if (options.actions) {
+            head.append(options.actions);
+        }
+        if (title || options.subtitle || options.chip || options.actions) {
+            node.append(head);
+        }
+        if (options.note) {
+            node.append(el('p', 'panel-note', options.note));
+        }
+        return node;
+    }
+
+    function kv(rows) {
+        const list = el('div', 'kv');
+        for (const row of rows) {
+            const item = el('div', 'kv-row');
+            const left = el('div', 'kv-label-wrap');
+            left.append(el('span', 'kv-label', row.label));
+            if (row.note) {
+                left.append(el('span', 'kv-note', row.note));
+            }
+            item.append(left);
+            const right = el('span', `kv-value${row.tone ? ` kv-${row.tone}` : ''}`, row.value);
+            item.append(right);
+            list.append(item);
+        }
+        return list;
+    }
+
+    function checks(list, title = 'Checks') {
+        if (!list || list.length === 0) {
+            return null;
+        }
+        const node = panel(title, { className: 'checks-panel' });
+        const rows = el('div', 'checks');
+        for (const check of list) {
+            const row = el('div', `check-row${check.holds === false ? ' check-fail' : ''}`);
+            const label = el('span', 'check-label', check.label ?? check.section ?? check.check ?? '');
+            const value = el('span', 'check-value', check.value ?? check.differenceLabel ?? '');
+            const holds = check.holds ?? check.balanced ?? check.ok;
+            const state = holds === undefined
+                ? null
+                : stateChip(holds ? 'Holds' : 'Open', holds ? 'neutral' : 'warning');
+            add(row, label, value, state);
+            rows.append(row);
+        }
+        node.append(rows);
+        return node;
+    }
+
+    function table(columns, rows, options = {}) {
+        const wrap = el('div', 'table-wrap');
+        wrap.tabIndex = 0;
+        const node = el('table', 'data-table');
+        const head = el('thead');
+        const headRow = el('tr');
+        for (const column of columns) {
+            const th = el('th', column.align === 'num' ? 'num' : '', column.label);
+            th.scope = 'col';
+            headRow.append(th);
+        }
+        head.append(headRow);
+        node.append(head);
+
+        const body = el('tbody');
+        if (!rows || rows.length === 0) {
+            const row = el('tr');
+            const cell = el('td', 'empty-cell', options.empty ?? 'No rows');
+            cell.colSpan = columns.length;
+            row.append(cell);
+            body.append(row);
+        } else {
+            for (const data of rows) {
+                const row = el('tr');
+                for (const column of columns) {
+                    const td = el('td', column.align === 'num' ? 'num' : '');
+                    const content = column.render
+                        ? column.render(data)
+                        : (data[column.key] ?? '—');
+                    if (content instanceof Node) {
+                        td.append(content);
+                    } else {
+                        td.textContent = String(content);
+                    }
+                    row.append(td);
+                }
+                body.append(row);
+            }
+        }
+        node.append(body);
+
+        if (options.footer) {
+            const foot = el('tfoot');
+            const footRow = el('tr');
+            for (const column of columns) {
+                const td = el('td', column.align === 'num' ? 'num' : '');
+                const content = options.footer[column.key] ?? options.footer[column.label] ?? '';
+                if (content instanceof Node) {
+                    td.append(content);
+                } else {
+                    td.textContent = content === null || content === undefined ? '' : String(content);
+                }
+                footRow.append(td);
+            }
+            foot.append(footRow);
+            node.append(foot);
+        }
+        wrap.append(node);
+        return wrap;
+    }
+
+    function emptyState(text) {
+        return el('p', 'empty-state', text);
+    }
+
+    function toolbar(ctx, options = {}) {
+        const bar = el('div', 'toolbar');
+        if (options.date !== false) {
+            const field = el('label', 'date-field');
+            field.append(el('span', 'date-label', 'Business date'));
+            const input = el('input', 'date-input');
+            input.type = 'date';
+            input.value = ctx.businessDate || '';
+            input.addEventListener('change', () => {
+                if (input.value) {
+                    ctx.setBusinessDate(input.value);
+                }
+            });
+            field.append(input);
+            bar.append(field);
+        }
+        if (options.leading) {
+            bar.append(options.leading);
+        }
+        const spacer = el('div', 'toolbar-spacer');
+        bar.append(spacer);
+        if (options.actions) {
+            bar.append(options.actions);
+        }
+        bar.append(button('Refresh', 'btn', () => ctx.refresh()));
+        return bar;
+    }
+
+    function errorMessage(error) {
+        return error?.message ? String(error.message) : 'Request · refused';
+    }
+
+    function actionRunner(target, feedback, run) {
+        return async () => {
+            if (target.disabled) {
+                return;
+            }
+            const original = target.textContent;
+            target.disabled = true;
+            target.textContent = 'Working';
+            if (feedback) {
+                feedback.replaceChildren();
+                feedback.hidden = true;
+            }
+            try {
+                await run();
+            } catch (error) {
+                target.disabled = false;
+                target.textContent = original;
+                if (feedback) {
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+                }
+                return;
+            }
+            target.disabled = false;
+            target.textContent = original;
+        };
+    }
+
+    function feedbackBox() {
+        const box = el('div', 'screen-feedback');
+        box.setAttribute('role', 'alert');
+        box.hidden = true;
+        return box;
+    }
+
+    function loadingNote() {
+        const node = el('div', 'screen-loading');
+        node.append(el('span', 'state-chip', 'Loading'), el('span', 'loading-text', 'Reading ledger'));
+        return node;
+    }
+
+    class ApiError extends Error {
+        constructor(status, message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    async function api(ctx, path, options = {}) {
+        const method = (options.method ?? 'GET').toUpperCase();
+        const headers = { accept: 'application/json' };
+        if (method !== 'GET' && method !== 'HEAD') {
+            headers['content-type'] = 'application/json';
+            if (ctx.csrf) {
+                headers['x-csrf-token'] = ctx.csrf;
+            }
+        }
+        const response = await fetch(`/api/v1/tenants/${encodeURIComponent(ctx.tenant)}${path}`, {
+            method,
+            credentials: 'include',
+            headers,
+            body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        });
+        let data = null;
+        const text = await response.text();
+        if (text) {
+            try {
+                data = JSON.parse(text);
+            } catch {
+                data = null;
+            }
+        }
+        if (response.status === 401) {
+            ctx.onUnauthorized();
+            throw new ApiError(401, data?.error ?? 'Session · signed out');
+        }
+        if (!response.ok) {
+            throw new ApiError(response.status, data?.error ?? `Request · ${response.status}`);
+        }
+        return data;
+    }
+
+    async function platformRequest(url, options = {}) {
+        const headers = { accept: 'application/json' };
+        if (options.csrf) {
+            headers['x-csrf-token'] = options.csrf;
+        }
+        let body;
+        if (options.body !== undefined) {
+            headers['content-type'] = 'application/json';
+            body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+        }
+        const response = await fetch(url, {
+            method: options.method ?? 'GET',
+            credentials: 'include',
+            headers,
+            body,
+        });
+        let data = null;
+        const text = await response.text();
+        if (text) {
+            try {
+                data = JSON.parse(text);
+            } catch {
+                data = null;
+            }
+        }
+        if (!response.ok) {
+            throw new ApiError(response.status, data?.error ?? `Request · ${response.status}`);
+        }
+        return data;
+    }
+
+    async function platformApi(path, options = {}) {
+        return platformRequest(`/api/v1/ops${path}`, options);
+    }
+
+    async function platformTenantApi(ctx, tenant, path, options = {}) {
+        return platformRequest(
+            `/api/v1/tenants/${encodeURIComponent(tenant)}${path}`,
+            { ...options, csrf: ctx.platformCsrf },
+        );
+    }
+
+    function pageSubtitle(text) {
+        return el('p', 'screen-subtitle', text);
+    }
+
+    function dateQuery(ctx) {
+        return ctx.businessDate ? `date=${encodeURIComponent(ctx.businessDate)}` : '';
+    }
+
+    function withQuery(path, params) {
+        const query = new URLSearchParams();
+        for (const [key, value] of Object.entries(params)) {
+            if (value !== null && value !== undefined && value !== '') {
+                query.set(key, String(value));
+            }
+        }
+        const text = query.toString();
+        return text ? `${path}?${text}` : path;
+    }
+
+    function hasGrant(ctx, permission) {
+        return (ctx.session?.permissions ?? []).includes(permission);
+    }
+
+    function localDateTimeInput() {
+        const now = new Date();
+        const pad = (value) => String(value).padStart(2, '0');
+        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+            + `T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    }
+
+    // ---------------------------------------------------------------- Access
+
+    function renderPlatformLogin(root, options) {
+        const shell = el('div', 'access-shell');
+        const header = el('header', 'access-head');
+        const titles = el('div');
+        titles.append(
+            el('h1', 'header-title', 'Platform access'),
+            el('p', 'header-subtitle', 'NsuoSika · platform operators'),
+        );
+        header.append(titles, el('span', 'access-status', 'Session · signed out'));
+        shell.append(header);
+        const layout = el('main', 'access-layout');
+        const shop = el('aside', 'access-shop');
+        add(
+            shop,
+            el('div', 'wordmark', 'NsuoSika'),
+            el('div', 'wordmark-sub', 'nsuo · sika'),
+            el('div', 'access-shop-rule'),
+            el('div', 'access-caption', 'Platform'),
+            el('div', 'access-shop-name', 'Operators'),
+            el('div', 'access-shop-detail', 'Tenants · health · alerts · backup'),
+            el('div', 'access-shop-detail', 'No shop ledger or customer data'),
+        );
+        layout.append(shop);
+        const card = el('form', 'access-card');
+        card.noValidate = true;
+        add(
+            card,
+            el('h2', 'access-title', 'Platform access'),
+            el('div', 'access-card-shop', 'Operator sign-in'),
+        );
+        const loginField = el('label', 'access-field');
+        loginField.append(el('span', 'access-label', 'Login'));
+        const loginInput = el('input', 'access-input');
+        loginInput.type = 'text';
+        loginInput.name = 'login';
+        loginInput.autocomplete = 'username';
+        loginInput.required = true;
+        loginField.append(loginInput);
+        card.append(loginField);
+        const passwordField = el('label', 'access-field');
+        passwordField.append(el('span', 'access-label', 'Password'));
+        const passwordInput = el('input', 'access-input');
+        passwordInput.type = 'password';
+        passwordInput.name = 'password';
+        passwordInput.autocomplete = 'current-password';
+        passwordInput.required = true;
+        passwordField.append(passwordInput);
+        card.append(passwordField);
+        const feedback = feedbackBox();
+        feedback.classList.add('access-error');
+        const submit = el('button', 'access-submit', 'Sign in');
+        submit.type = 'submit';
+        add(card, feedback, submit);
+        layout.append(card);
+        shell.append(layout);
+        root.replaceChildren(shell);
+        card.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const login = loginInput.value.trim();
+            const password = passwordInput.value;
+            if (!login || !password) {
+                feedback.hidden = false;
+                feedback.replaceChildren(el('span', 'message-text', 'Platform · login and password required'));
+                return;
+            }
+            submit.disabled = true;
+            submit.textContent = 'Signing in';
+            feedback.hidden = true;
+            try {
+                const response = await fetch('/api/v1/ops/sessions', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { accept: 'application/json', 'content-type': 'application/json' },
+                    body: JSON.stringify({ login, password }),
+                });
+                let data = null;
+                const text = await response.text();
+                if (text) {
+                    try {
+                        data = JSON.parse(text);
+                    } catch {
+                        data = null;
+                    }
+                }
+                if (!response.ok) {
+                    throw new ApiError(response.status, data?.error ?? 'Platform · refused');
+                }
+                options.onSignedIn(data);
+            } catch (error) {
+                submit.disabled = false;
+                submit.textContent = 'Sign in';
+                feedback.hidden = false;
+                feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+            }
+        });
+    }
+
+    function renderLogin(root, options) {
+        const shell = el('div', 'access-shell');
+        const header = el('header', 'access-head');
+        const titles = el('div');
+        titles.append(
+            el('h1', 'header-title', 'Access'),
+            el('p', 'header-subtitle', `${options.shopName} · factory operations`),
+        );
+        const status = el('span', 'access-status', 'Session · signed out');
+        header.append(titles, status);
+        shell.append(header);
+
+        const layout = el('main', 'access-layout');
+        const shop = el('aside', 'access-shop');
+        add(
+            shop,
+            el('div', 'wordmark', 'NsuoSika'),
+            el('div', 'wordmark-sub', 'nsuo · sika'),
+            el('div', 'access-shop-rule'),
+            el('div', 'access-caption', 'Shop'),
+            el('div', 'access-shop-name', options.shopName),
+            el('div', 'access-shop-detail', `${options.tenantLabel} · sachet water`),
+            el('div', 'access-shop-rule'),
+            el('div', 'access-shop-detail', 'Runs · Stock · Routes · Cash'),
+            el('div', 'access-shop-detail', 'Access is issued by the owner'),
+        );
+        const setup = button('New shop · Set up', 'btn access-setup', () => options.onNavigate('/setup'));
+        shop.append(setup);
+        layout.append(shop);
+
+        const card = el('form', 'access-card');
+        card.noValidate = true;
+        add(
+            card,
+            el('h2', 'access-title', 'Access'),
+            el('div', 'access-card-shop', options.shopName),
+        );
+        if (options.notice) {
+            card.append(el('div', 'access-notice', options.notice));
+        }
+
+        const loginField = el('label', 'access-field');
+        loginField.append(el('span', 'access-label', 'Phone or email'));
+        const loginInput = el('input', 'access-input');
+        loginInput.type = 'text';
+        loginInput.name = 'login';
+        loginInput.autocomplete = 'username';
+        loginInput.placeholder = options.ownerLogin || 'owner@nsuosika.local';
+        loginInput.required = true;
+        loginField.append(loginInput);
+        card.append(loginField);
+
+        const passwordField = el('label', 'access-field');
+        passwordField.append(el('span', 'access-label', 'Password'));
+        const passwordRow = el('div', 'access-password-row');
+        const passwordInput = el('input', 'access-input');
+        passwordInput.type = 'password';
+        passwordInput.name = 'password';
+        passwordInput.autocomplete = 'current-password';
+        passwordInput.required = true;
+        const show = button('Show', 'access-show', () => {
+            const showing = passwordInput.type === 'text';
+            passwordInput.type = showing ? 'password' : 'text';
+            show.textContent = showing ? 'Show' : 'Hide';
+            passwordInput.focus();
+        });
+        show.setAttribute('aria-label', 'Show password');
+        add(passwordRow, passwordInput, show);
+        passwordField.append(passwordRow);
+        card.append(passwordField);
+
+        const line = el('div', 'access-session-line', 'Session · signed out');
+        const feedback = feedbackBox();
+        feedback.classList.add('access-error');
+        const submit = el('button', 'access-submit', 'Sign in');
+        submit.type = 'submit';
+        add(card, line, feedback, submit);
+        card.append(el('div', 'access-reset', 'Reset · ask the owner'));
+        card.append(el('div', 'access-version', 'NsuoSika · v1.4.0'));
+        layout.append(card);
+        shell.append(layout);
+        root.replaceChildren(shell);
+
+        card.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const login = loginInput.value.trim();
+            const password = passwordInput.value;
+            if (!login || !password) {
+                feedback.hidden = false;
+                feedback.replaceChildren(el('span', 'message-text', 'Access · login and password required'));
+                return;
+            }
+            submit.disabled = true;
+            submit.textContent = 'Signing in';
+            feedback.hidden = true;
+            try {
+                const response = await fetch(
+                    `/api/v1/tenants/${encodeURIComponent(options.tenant)}/access/sessions`,
+                    {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: { accept: 'application/json', 'content-type': 'application/json' },
+                        body: JSON.stringify({ login, password }),
+                    },
+                );
+                let data = null;
+                const text = await response.text();
+                if (text) {
+                    try {
+                        data = JSON.parse(text);
+                    } catch {
+                        data = null;
+                    }
+                }
+                if (!response.ok) {
+                    throw new ApiError(response.status, data?.error ?? 'Session · refused');
+                }
+                options.onSignedIn(data);
+            } catch (error) {
+                submit.disabled = false;
+                submit.textContent = 'Sign in';
+                feedback.hidden = false;
+                feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+            }
+        });
+    }
+
+    function renderSetup(root, options) {
+        const steps = [
+            { id: 1, label: 'Shop' },
+            { id: 2, label: 'Owner' },
+            { id: 3, label: 'Sachet line' },
+            { id: 4, label: 'Money' },
+        ];
+        const values = {
+            shopName: '',
+            shopCode: '',
+            manifestName: '',
+            paymentInstruction: '',
+            ownerFirstName: '',
+            ownerLastName: '',
+            ownerLogin: '',
+            ownerPassword: '',
+            unitsPerBag: '30',
+            sachetVolumeMl: '500',
+            shelfLifeDays: '30',
+            productSku: 'SACHET-500-30',
+            productName: 'Sachet water 500 ml × 30',
+            bagPrice: '',
+            currency: 'GHS',
+            cashAccountName: 'Cash box',
+            momoWalletName: '',
+            momoMsisdn: '',
+            momoFloatTarget: '200.00',
+        };
+        let step = 1;
+        let feedbackMessage = '';
+
+        function field(label, key, options2 = {}) {
+            const wrap = el(options2.reveal ? 'div' : 'label', 'access-field');
+            wrap.append(el('span', 'access-label', label));
+            const input = el('input', 'access-input');
+            input.type = options2.type ?? 'text';
+            input.value = values[key] ?? '';
+            if (options2.placeholder) {
+                input.placeholder = options2.placeholder;
+            }
+            if (options2.min !== undefined) {
+                input.min = String(options2.min);
+            }
+            if (options2.step) {
+                input.step = options2.step;
+            }
+            input.addEventListener('input', () => {
+                values[key] = input.value;
+            });
+            if (options2.reveal) {
+                input.setAttribute('aria-label', label);
+                const row = el('div', 'access-password-row');
+                const show = button('Show', 'access-show', () => {
+                    const showing = input.type === 'text';
+                    input.type = showing ? 'password' : 'text';
+                    show.textContent = showing ? 'Show' : 'Hide';
+                    input.focus();
+                });
+                show.setAttribute('aria-label', 'Show password');
+                add(row, input, show);
+                wrap.append(row);
+            } else {
+                wrap.append(input);
+            }
+            return wrap;
+        }
+
+        function renderStep() {
+            const shell = el('div', 'access-shell setup-shell');
+            const header = el('header', 'access-head');
+            const titles = el('div');
+            titles.append(
+                el('h1', 'header-title', 'Setup'),
+                el('p', 'header-subtitle', `New shop · step ${step} of 4`),
+            );
+            header.append(titles, el('span', 'access-status', `Step ${step} of 4`));
+            shell.append(header);
+
+            const layout = el('main', 'access-layout');
+            const aside = el('aside', 'access-shop');
+            add(
+                aside,
+                el('div', 'wordmark', 'NsuoSika'),
+                el('div', 'wordmark-sub', 'nsuo · sika'),
+                el('div', 'access-shop-rule'),
+                el('div', 'access-caption', 'Setup'),
+                el('div', 'access-shop-name', 'New shop'),
+                el('div', 'access-shop-detail', 'Shop · owner · sachet line · money'),
+                el('div', 'access-shop-rule'),
+                el('div', 'access-caption', 'Steps'),
+            );
+            const stepList = el('ol', 'setup-steps');
+            for (const item of steps) {
+                const li = el('li', `setup-step${item.id === step ? ' setup-step-current' : ''}`);
+                li.append(el('span', 'setup-step-no', String(item.id)));
+                li.append(el('span', 'setup-step-label', item.label));
+                if (item.id === step) {
+                    li.setAttribute('aria-current', 'step');
+                }
+                stepList.append(li);
+            }
+            aside.append(stepList);
+            aside.append(el('div', 'access-shop-rule'));
+            add(
+                aside,
+                el('div', 'access-shop-detail', 'Runs · Stock · Routes · Cash'),
+                el('div', 'access-shop-detail', 'Access is issued by the owner'),
+            );
+            layout.append(aside);
+
+            const card = el('form', 'access-card');
+            card.noValidate = true;
+            const stepTitle = steps.find((item) => item.id === step).label;
+            card.append(el('h2', 'access-title', stepTitle));
+            if (step === 1) {
+                card.append(el('p', 'access-card-shop', 'Trading name · manifest name'));
+                card.append(field('Trading name', 'shopName', { placeholder: 'Adom Nsuo Pure Water' }));
+                card.append(field('Shop code', 'shopCode', { placeholder: 'adom-nsuo' }));
+                card.append(field('Manifest name', 'manifestName', { placeholder: 'Adom Nsuo' }));
+                card.append(field('Payment instruction', 'paymentInstruction', {
+                    placeholder: 'Pay MTN MoMo · 024 400 0001',
+                }));
+            } else if (step === 2) {
+                card.append(el('p', 'access-card-shop', 'Owner account · sign-in'));
+                card.append(field('First name', 'ownerFirstName', { placeholder: 'Auntie' }));
+                card.append(field('Last name', 'ownerLastName', { placeholder: 'Akos' }));
+                card.append(field('Phone or email', 'ownerLogin', { placeholder: 'owner@adomnsuo.gh' }));
+                card.append(field('Password', 'ownerPassword', { type: 'password', reveal: true }));
+            } else if (step === 3) {
+                card.append(el('p', 'access-card-shop', 'Sachet line · units · price'));
+                card.append(field('Units per bag', 'unitsPerBag', { type: 'number', min: 1 }));
+                card.append(field('ml per sachet', 'sachetVolumeMl', { type: 'number', min: 1 }));
+                card.append(field('Shelf life · days', 'shelfLifeDays', { type: 'number', min: 1 }));
+                card.append(field('Product name', 'productName', { placeholder: 'Sachet water · bag' }));
+                card.append(field('SKU', 'productSku', { placeholder: 'SACHET-BAG' }));
+                card.append(field('Bag price · GH¢', 'bagPrice', { type: 'number', min: 0, step: '0.01', placeholder: '12.00' }));
+            } else {
+                card.append(el('p', 'access-card-shop', 'Cash accounts · currency'));
+                card.append(field('Currency', 'currency'));
+                card.append(field('Cash box', 'cashAccountName'));
+                card.append(field('MoMo wallet · optional', 'momoWalletName', { placeholder: 'MTN MoMo' }));
+                card.append(field('Wallet number', 'momoMsisdn', { placeholder: '024 400 0001' }));
+                card.append(field('Float target · GH¢', 'momoFloatTarget', { type: 'number', step: '0.01' }));
+                card.append(el('p', 'access-note', 'Leave the wallet fields blank if the shop has none'));
+            }
+
+            if (feedbackMessage) {
+                const feedback = feedbackBox();
+                feedback.hidden = false;
+                feedback.replaceChildren(el('span', 'message-text', feedbackMessage));
+                card.append(feedback);
+            }
+
+            const actions = el('div', 'access-actions');
+            if (step === 1) {
+                actions.append(button('Access', 'btn', () => options.onNavigate('/login')));
+            } else {
+                actions.append(button('Back', 'btn', () => {
+                    step -= 1;
+                    feedbackMessage = '';
+                    renderStep();
+                }));
+            }
+            const continueButton = el('button', 'access-continue', step === 4 ? 'Open the shop' : 'Continue');
+            continueButton.type = 'submit';
+            actions.append(continueButton);
+            card.append(actions);
+            layout.append(card);
+            shell.append(layout);
+            root.replaceChildren(shell);
+
+            card.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                feedbackMessage = '';
+                if (step < 4) {
+                    step += 1;
+                    renderStep();
+                    return;
+                }
+                const bagPriceMinor = Math.round(Number(values.bagPrice || 0) * 100);
+                const floatMinor = Math.round(Number(values.momoFloatTarget || 0) * 100);
+                const payload = {
+                    shopName: values.shopName,
+                    shopCode: values.shopCode,
+                    manifestName: values.manifestName,
+                    paymentInstruction: values.paymentInstruction,
+                    ownerFirstName: values.ownerFirstName,
+                    ownerLastName: values.ownerLastName,
+                    ownerLogin: values.ownerLogin,
+                    ownerPassword: values.ownerPassword,
+                    unitsPerBag: Number(values.unitsPerBag),
+                    sachetVolumeMl: Number(values.sachetVolumeMl),
+                    shelfLifeDays: Number(values.shelfLifeDays),
+                    productSku: values.productSku,
+                    productName: values.productName,
+                    bagPriceMinor,
+                    currency: values.currency,
+                    cashAccountName: values.cashAccountName,
+                    momoWalletName: values.momoWalletName || null,
+                    momoMsisdn: values.momoMsisdn || null,
+                    momoFloatTargetMinor: floatMinor,
+                };
+                continueButton.disabled = true;
+                continueButton.textContent = 'Opening the shop';
+                try {
+                    const response = await fetch('/api/v1/public/onboarding', {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: { accept: 'application/json', 'content-type': 'application/json' },
+                        body: JSON.stringify(payload),
+                    });
+                    let data = null;
+                    const text = await response.text();
+                    if (text) {
+                        try {
+                            data = JSON.parse(text);
+                        } catch {
+                            data = null;
+                        }
+                    }
+                    if (!response.ok) {
+                        throw new ApiError(response.status, data?.error ?? 'Setup · refused');
+                    }
+                    options.onCreated(data);
+                } catch (error) {
+                    continueButton.disabled = false;
+                    continueButton.textContent = 'Open the shop';
+                    feedbackMessage = errorMessage(error);
+                    renderStep();
+                }
+            });
+        }
+
+        renderStep();
+    }
+
+    // ---------------------------------------------------------------- screens
+
+    async function renderOverview(ctx) {
+        let data;
+        try {
+            data = await api(ctx, `/overview?${dateQuery(ctx)}`);
+        } catch (error) {
+            if (error.status === 404 && /day not found/i.test(error.message)) {
+                data = emptyOverview(ctx);
+            } else {
+                throw error;
+            }
+        }
+        const screen = el('div', 'screen');
+        screen.append(toolbar(ctx));
+        const production = data.production ?? {};
+        const moneyIn = data.moneyIn ?? {};
+        const positionList = Array.isArray(data.positions)
+            ? data.positions
+            : [
+                {
+                    label: 'In stock',
+                    valueMinor: data.positions?.inStockMinor,
+                    basis: 'Valued at each batch\'s own cost, never a blended average',
+                },
+                {
+                    label: 'In cash',
+                    valueMinor: data.positions?.inCashMinor,
+                    basis: 'Cash + MoMo + bank account balances',
+                },
+                {
+                    label: 'In debt',
+                    valueMinor: data.positions?.inDebtMinor,
+                    basis: 'Equals the debtors list total',
+                },
+            ];
+
+        if (data.bannerTitle || data.statusChip) {
+            const statusLine = el('div', 'status-line');
+            if (data.bannerTitle) {
+                statusLine.append(stateChip(
+                    data.identitiesBalance ? 'Balanced' : 'Open',
+                    data.identitiesBalance ? 'neutral' : 'warning',
+                ));
+            }
+            if (data.bannerTitle) {
+                statusLine.append(el('span', 'status-line-text', data.bannerTitle));
+            }
+            if (data.bannerDetail) {
+                statusLine.append(el('span', 'status-line-text', data.bannerDetail));
+            }
+            if (data.statusChip) {
+                statusLine.append(el('span', 'status-line-text', data.statusChip));
+            }
+            if (data.bannerTitle || data.statusChip) {
+                screen.append(statusLine);
+            }
+        }
+
+        screen.append(stats(positionList.map((position) => ({
+            label: position.label ?? '—',
+            value: position.valueLabel ?? money(position.valueMinor),
+            note: position.detail ?? position.note ?? '',
+            basis: position.basis ?? '',
+        }))));
+
+        const navActions = el('div', 'action-row');
+        navActions.append(
+            button('Stock position', 'btn', () => ctx.navigate('Stock')),
+            button('Cash book', 'btn', () => ctx.navigate('Cash book')),
+            button('Debtors', 'btn', () => ctx.navigate('Debtors')),
+        );
+        screen.append(navActions);
+
+        const columns = el('div', 'two-col');
+        const productionPanel = panel('Production', {
+            subtitle: 'Runs · good bags · cost per good bag',
+        });
+        productionPanel.append(stats([
+            { label: 'Produced', value: qty(production.produced) },
+            { label: 'Rejected', value: qty(production.rejected) },
+            { label: 'Good bags', value: qty(production.goodBags) },
+        ]));
+        productionPanel.append(table(
+            [
+                { label: 'Run', key: 'runNo' },
+                { label: 'Batch', key: 'batch' },
+                { label: 'Good bags', key: 'goodBags', align: 'num', render: (row) => qty(row.goodBags) },
+                {
+                    label: 'Cost per good bag · GH¢',
+                    align: 'num',
+                    render: (row) => row.costLabel ?? plainMoney(row.costPerGoodBagMinor),
+                },
+            ],
+            production.runs ?? [],
+            { empty: 'No production runs' },
+        ));
+        if (production.blendedLabel) {
+            productionPanel.append(el('p', 'panel-note', production.blendedLabel));
+        } else if (production.blendedCostPerGoodBagMinor !== undefined && !production.blendedWithheld) {
+            productionPanel.append(el(
+                'p',
+                'panel-note',
+                `Cost per good bag · blended ${plainMoney(production.blendedCostPerGoodBagMinor)} reporting only`,
+            ));
+        }
+        columns.append(productionPanel);
+
+        const moneyPanel = panel('Money in today', { subtitle: `Value loaded out · ${plainMoney(moneyIn.valueLoadedMinor)}` });
+        moneyPanel.append(kv([
+            { label: 'Value loaded out', value: plainMoney(moneyIn.valueLoadedMinor) },
+            { label: 'Cash collected', value: plainMoney(moneyIn.cashMinor) },
+            { label: 'MoMo confirmed', value: plainMoney(moneyIn.momoConfirmedMinor) },
+            { label: 'Credit invoiced', value: plainMoney(moneyIn.creditInvoicedMinor) },
+            { label: 'Unsold returned', value: plainMoney(moneyIn.unsoldValueMinor) },
+            { label: 'Variance', value: plainMoney(moneyIn.varianceMinor) },
+            {
+                label: 'Gross profit',
+                value: plainMoney(moneyIn.grossMinor),
+                note: `${plainMoney(moneyIn.revenueMinor)} sold − ${plainMoney(moneyIn.cogsMinor)} cost of bags sold`,
+            },
+            { label: 'Gross margin', value: percent(moneyIn.grossMarginPercent) },
+            { label: 'Net profit', value: plainMoney(moneyIn.netMinor) },
+        ]));
+        columns.append(moneyPanel);
+        screen.append(columns);
+
+        const blockersPanel = panel('Blockers', {
+            subtitle: data.readyToClose === true ? 'Ready to close' : 'Day close readiness',
+        });
+        const blockerList = Array.isArray(data.blockers)
+            ? data.blockers
+            : [
+                { label: 'Trips settled', value: `${data.blockers?.tripsSettled ?? 0} of ${data.blockers?.tripsTotal ?? 0}`, clear: data.blockers?.tripsSettled === data.blockers?.tripsTotal },
+                { label: 'MoMo wallets reconciled', value: `${data.blockers?.momoWalletsReconciled ?? 0} of ${data.blockers?.momoWalletsTotal ?? 0}`, clear: data.blockers?.momoWalletsReconciled === data.blockers?.momoWalletsTotal },
+                { label: 'Variances approved', value: `${data.blockers?.variancesApproved ?? 0} of ${data.blockers?.variancesTotal ?? 0}`, clear: data.blockers?.variancesApproved === data.blockers?.variancesTotal },
+                { label: 'Cash box counted', value: `${data.blockers?.cashBoxesCounted ?? 0} of ${data.blockers?.cashBoxesTotal ?? 0}`, clear: data.blockers?.cashBoxesCounted === data.blockers?.cashBoxesTotal },
+            ];
+        if (blockerList.length > 0) {
+            blockersPanel.append(table(
+                [
+                    { label: 'Check', key: 'label' },
+                    { label: 'Value', key: 'value' },
+                    {
+                        label: 'State',
+                        render: (row) => stateChip(row.clear ? 'Clear' : 'Open', row.clear ? 'neutral' : 'warning'),
+                    },
+                ],
+                blockerList,
+                { empty: 'No blockers' },
+            ));
+        } else {
+            blockersPanel.append(emptyState('No blockers'));
+        }
+        screen.append(blockersPanel);
+        return screen;
+    }
+
+    function emptyOverview(ctx) {
+        return {
+            businessDate: ctx.businessDate,
+            currencyMark: CURRENCY_MARK,
+            statusChip: `${dateLabel(ctx.businessDate)} · no posted events`,
+            positions: [
+                {
+                    label: 'In stock',
+                    valueMinor: 0,
+                    detail: 'No stock on hand',
+                    basis: 'Valued at each batch\'s own cost, never a blended average',
+                },
+                {
+                    label: 'In cash',
+                    valueMinor: 0,
+                    detail: 'No cash accounts',
+                    basis: 'Cash + MoMo + bank account balances',
+                },
+                {
+                    label: 'In debt',
+                    valueMinor: 0,
+                    detail: 'No customers owe',
+                    basis: 'Equals the debtors list total',
+                },
+            ],
+            production: {
+                produced: 0,
+                rejected: 0,
+                goodBags: 0,
+                runs: [],
+                blendedWithheld: true,
+            },
+            moneyIn: {
+                valueLoadedMinor: 0,
+                cashMinor: 0,
+                momoConfirmedMinor: 0,
+                creditInvoicedMinor: 0,
+                unsoldValueMinor: 0,
+                varianceMinor: 0,
+                revenueMinor: 0,
+                cogsMinor: 0,
+                grossMinor: 0,
+                netMinor: 0,
+                grossMarginPercent: 0,
+            },
+            blockers: [],
+            readyToClose: false,
+        };
+    }
+
+    async function fetchSettlementTrips(ctx) {
+        try {
+            return await api(ctx, `/settlement/trips?${dateQuery(ctx)}`);
+        } catch (error) {
+            if (error.status === 404) {
+                return { businessDate: ctx.businessDate, trips: [] };
+            }
+            throw error;
+        }
+    }
+
+    async function renderApprovals(ctx) {
+        const data = await api(ctx, '/approvals');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(`Owner approvals · ${dateLabel(data.businessDate)}`));
+        screen.append(toolbar(ctx, { date: false }));
+
+        screen.append(stats([
+            { label: 'Waiting', value: qty(data.pending) },
+            { label: 'Held', value: qty(data.held) },
+            { label: 'Approved today', value: qty(data.decidedToday) },
+        ]));
+
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const queue = panel('Requests', { subtitle: 'Credit override · variance', className: 'approvals-panel' });
+        const columns = [
+            { label: 'Request', render: (row) => row.title },
+            { label: 'Detail', render: (row) => row.detail },
+            { label: 'Asked by', key: 'askedBy' },
+            { label: 'State', render: (row) => stateChip(row.state, row.state === 'pending' ? 'warning' : 'neutral') },
+            { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+            { label: 'Decision', render: (row) => approvalActions(ctx, row, feedback) },
+        ];
+        queue.append(table(columns, data.items ?? [], { empty: 'No requests' }));
+        screen.append(queue);
+
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    function approvalActions(ctx, row, feedback) {
+        if (row.state !== 'pending') {
+            return el('span', 'muted-text', row.decidedBy ? `${row.decidedBy} · ${row.reason ?? row.state}` : row.state);
+        }
+        const wrap = el('div', 'action-stack');
+        if (row.kind === 'credit_override') {
+            const approve = button('Approve', 'btn btn-primary', () => {});
+            approve.addEventListener('click', actionRunner(approve, feedback, async () => {
+                await api(ctx, `/approvals/credit/${encodeURIComponent(row.reference)}/decision`, {
+                    method: 'POST',
+                    body: { outcome: 'approve' },
+                });
+                ctx.refresh();
+            }));
+            const reason = el('select', 'inline-select');
+            for (const text of ['Over the limit', 'Unpaid invoice', 'Credit hold', 'Route closed']) {
+                const option = el('option', '', text);
+                option.value = text;
+                reason.append(option);
+            }
+            const decline = button('Decline', 'btn', () => {});
+            decline.addEventListener('click', actionRunner(decline, feedback, async () => {
+                await api(ctx, `/approvals/credit/${encodeURIComponent(row.reference)}/decision`, {
+                    method: 'POST',
+                    body: { outcome: 'decline', reason: reason.value },
+                });
+                ctx.refresh();
+            }));
+            add(wrap, approve, reason, decline);
+        } else if (row.kind === 'variance') {
+            const resolution = el('select', 'inline-select');
+            for (const [value, label] of [['charged', 'Charged to rider'], ['written_off', 'Written off'], ['resolved', 'Resolved']]) {
+                const option = el('option', '', label);
+                option.value = value;
+                resolution.append(option);
+            }
+            const reason = el('input', 'inline-input');
+            reason.type = 'text';
+            reason.value = 'Cash short';
+            reason.setAttribute('aria-label', 'Reason');
+            const submit = button('Resolve', 'btn btn-primary', () => {});
+            submit.addEventListener('click', actionRunner(submit, feedback, async () => {
+                await api(ctx, `/approvals/variance/${encodeURIComponent(row.reference)}/resolve`, {
+                    method: 'POST',
+                    body: { resolution: resolution.value, reason: reason.value.trim() },
+                });
+                ctx.refresh();
+            }));
+            add(wrap, resolution, reason, submit);
+        }
+        return wrap;
+    }
+
+    async function renderDebtors(ctx) {
+        const filter = ctx.query.filter || 'all';
+        const search = ctx.query.search || '';
+        const [data, invoicesData, writeOffsData] = await Promise.all([
+            api(ctx, withQuery('/receivables/debtors', {
+                date: ctx.businessDate,
+                filter,
+                search,
+            })),
+            api(ctx, '/sales/documents?docType=invoice').catch(() => ({ items: [] })),
+            api(ctx, '/receivables/write-offs').catch(() => ({ items: [] })),
+        ]);
+        const invoices = invoicesData.items ?? [];
+        const writeOffs = writeOffsData.items ?? [];
+        const invoiceOptions = invoices.length > 0
+            ? invoices.map((item) => [
+                item.docNo,
+                `${item.docNo} · ${item.customerName} · ${qty(item.bags)} bags · ${plainMoney(item.totalMinor)}`,
+            ])
+            : [['', '—']];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Receivables · aging by due date'));
+
+        const searchForm = el('form', 'toolbar-search');
+        const searchInput = el('input', 'search-input');
+        searchInput.type = 'search';
+        searchInput.placeholder = 'Search customer or phone';
+        searchInput.value = search;
+        searchInput.setAttribute('aria-label', 'Search customer or phone');
+        const searchButton = el('button', 'btn', 'Search');
+        searchButton.type = 'submit';
+        searchForm.append(searchInput, searchButton);
+        searchForm.addEventListener('submit', (event) => {
+            event.preventDefault();
+            ctx.updateQuery({ search: searchInput.value.trim(), filter });
+        });
+        screen.append(toolbar(ctx, { leading: searchForm }));
+
+        const chips = el('div', 'filter-chips');
+        for (const [key, label, count] of [
+            ['all', 'All', data.allCount],
+            ['overdue', 'Overdue', data.overdueCount],
+            ['over_limit', 'Over limit', data.overLimitCount],
+        ]) {
+            const chip = button(`${label} ${count ?? 0}`, `filter-chip${filter === key ? ' filter-chip-active' : ''}`, () => {
+                ctx.updateQuery({ search, filter: key });
+            });
+            chip.setAttribute('aria-pressed', filter === key ? 'true' : 'false');
+            chips.append(chip);
+        }
+        screen.append(chips);
+
+        screen.append(stats([
+            {
+                label: 'Total owed',
+                value: data.totalLabel ?? money(data.balanceMinor),
+                note: data.matchesOwnerView
+                    ? 'Matches the owner view in-debt position'
+                    : 'Debtors register total',
+                basis: data.creditsLabel ?? `Customer credits · ${plainMoney(data.totalCreditMinor)} · never netted into the debt`,
+            },
+        ]));
+
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const statementHost = el('div', 'statement-host');
+        const columns = [
+            { label: 'Customer', render: (row) => row.customerName },
+            { label: 'Balance', align: 'num', render: (row) => plainMoney(row.balanceMinor) },
+            { label: 'Credit', align: 'num', render: (row) => plainMoney(row.creditMinor) },
+            { label: 'Current', align: 'num', render: (row) => plainMoney(row.currentMinor) },
+            { label: '1–30', align: 'num', render: (row) => plainMoney(row.days1To30Minor) },
+            { label: '31–60', align: 'num', render: (row) => plainMoney(row.days31To60Minor) },
+            { label: '61–90', align: 'num', render: (row) => plainMoney(row.days61To90Minor) },
+            { label: '90+', align: 'num', render: (row) => plainMoney(row.over90Minor) },
+            { label: 'Oldest due', render: (row) => row.oldestDueLabel ?? '—' },
+            { label: 'Limit', align: 'num', render: (row) => plainMoney(row.limitMinor) },
+            { label: 'Available', align: 'num', render: (row) => plainMoney(row.availableMinor) },
+            { label: 'Route', render: (row) => row.routeName || row.route || '—' },
+            { label: 'Last payment', render: (row) => row.lastPaymentLabel ?? '—' },
+            {
+                label: 'Actions',
+                render: (row) => {
+                    const wrap = el('div', 'action-row');
+                    const statement = button('Statement', 'btn', () => {});
+                    statement.addEventListener('click', () => openStatement(ctx, row.customerCode, statementHost));
+                    wrap.append(statement);
+                    return wrap;
+                },
+            },
+        ];
+        const debtorsTable = table(columns, data.rows ?? [], {
+            empty: 'No customers match the filter',
+            footer: {
+                Customer: 'Total',
+                Balance: plainMoney(data.balanceMinor),
+                Credit: plainMoney(data.totalCreditMinor),
+                Current: plainMoney(data.currentMinor),
+                '1–30': plainMoney(data.days1To30Minor),
+                '31–60': plainMoney(data.days31To60Minor),
+                '61–90': plainMoney(data.days61To90Minor),
+                '90+': plainMoney(data.over90Minor),
+            },
+        });
+        const debtorsPanel = panel('Debtors', { subtitle: data.asOfLabel ?? `As of ${dateLabel(data.asOf)}` });
+        debtorsPanel.append(debtorsTable);
+        debtorsPanel.append(el('p', 'panel-note', 'Pays the oldest bill first · Aging · from due date · Excludes · consignment, deposits'));
+        debtorsPanel.append(paymentForm(ctx, data.rows ?? [], feedback));
+        if (hasGrant(ctx, 'Receivables.CreditNotes.Write')) {
+            const creditNote = detailsForm('Record a credit note', 'Post the credit note', feedback, async (controls) => {
+                await api(ctx, '/credit-notes', {
+                    method: 'POST',
+                    body: {
+                        invoiceDocNo: controls.invoiceDocNo.value,
+                        bags: Number(controls.bags.value || 0),
+                        businessDate: controls.businessDate.value,
+                        reason: controls.reason.value.trim() || null,
+                        note: controls.note.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            creditNote.field({ key: 'invoiceDocNo', label: 'Invoice', type: 'select', options: invoiceOptions });
+            creditNote.field({ key: 'bags', label: 'Bags', type: 'number', min: 1, required: true });
+            creditNote.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            creditNote.field({ key: 'reason', label: 'Reason', placeholder: 'Torn bags' });
+            creditNote.field({ key: 'note', label: 'Note' });
+            debtorsPanel.append(creditNote.details);
+        }
+        if (hasGrant(ctx, 'Close.DayClose.Write')) {
+            const writeOff = detailsForm('Record a write-off', 'Post the write-off', feedback, async (controls) => {
+                await api(ctx, '/receivables/write-offs', {
+                    method: 'POST',
+                    body: {
+                        invoiceDocNo: controls.invoiceDocNo.value,
+                        amountMinor: moneyInput(controls, 'amount'),
+                        businessDate: controls.businessDate.value,
+                        reason: controls.reason.value.trim(),
+                        note: controls.note.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            writeOff.field({ key: 'invoiceDocNo', label: 'Invoice', type: 'select', options: invoiceOptions });
+            writeOff.field({ key: 'amount', label: 'Amount · GH¢', type: 'number', min: 0.01, step: '0.01', required: true });
+            writeOff.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            writeOff.field({ key: 'reason', label: 'Reason', required: true, placeholder: 'Uncollectible balance' });
+            writeOff.field({ key: 'note', label: 'Note' });
+            debtorsPanel.append(writeOff.details);
+        }
+        screen.append(debtorsPanel);
+        if (writeOffs.length > 0) {
+            const writeOffsPanel = panel('Write-offs', { subtitle: `${writeOffs.length} recorded` });
+            writeOffsPanel.append(table(
+                [
+                    { label: 'Document', key: 'docNo' },
+                    { label: 'Invoice', key: 'invoiceDocNo' },
+                    { label: 'Customer', key: 'customerName' },
+                    { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+                    { label: 'Date', render: (row) => row.businessDateLabel ?? (row.businessDate ? dateLabel(row.businessDate) : '—') },
+                    { label: 'Reason', key: 'reason' },
+                    { label: 'Written off by', key: 'writtenOffBy' },
+                ],
+                writeOffs,
+                { empty: 'No write-offs' },
+            ));
+            screen.append(writeOffsPanel);
+        }
+        screen.append(statementHost);
+
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    function paymentForm(ctx, rows, feedback) {
+        const details = el('details', 'inline-details');
+        const summary = el('summary', 'inline-summary', 'Record payment');
+        details.append(summary);
+        const form = el('form', 'inline-form');
+        const customer = el('select', 'inline-select');
+        for (const row of rows) {
+            const option = el('option', '', `${row.customerName} · ${plainMoney(row.balanceMinor)}`);
+            option.value = row.customerCode;
+            customer.append(option);
+        }
+        const amount = el('input', 'inline-input');
+        amount.type = 'number';
+        amount.min = '0.01';
+        amount.step = '0.01';
+        amount.placeholder = 'Amount · GH¢';
+        amount.setAttribute('aria-label', 'Amount · GH¢');
+        const method = el('select', 'inline-select');
+        for (const value of ['cash', 'momo']) {
+            const option = el('option', '', value === 'cash' ? 'Cash' : 'MoMo');
+            option.value = value;
+            method.append(option);
+        }
+        const reference = el('input', 'inline-input');
+        reference.type = 'text';
+        reference.placeholder = 'Reference';
+        reference.setAttribute('aria-label', 'Reference');
+        const submit = el('button', 'btn btn-primary', 'Post payment');
+        submit.type = 'submit';
+        form.append(customer, amount, method, reference, submit);
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const minor = Math.round(Number(amount.value || 0) * 100);
+            if (minor <= 0) {
+                feedback.hidden = false;
+                feedback.replaceChildren(el('span', 'message-text', 'Payment · amount required'));
+                return;
+            }
+            submit.disabled = true;
+            try {
+                await api(ctx, '/payments', {
+                    method: 'POST',
+                    body: {
+                        customerCode: customer.value,
+                        amountMinor: minor,
+                        method: method.value,
+                        accountCode: method.value === 'momo' ? 'momo' : 'cash',
+                        reference: reference.value.trim() || null,
+                        businessDate: ctx.businessDate,
+                    },
+                });
+                ctx.refresh();
+            } catch (error) {
+                submit.disabled = false;
+                feedback.hidden = false;
+                feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+            }
+        });
+        details.append(form);
+        return details;
+    }
+
+    async function openStatement(ctx, customerCode, host) {
+        host.replaceChildren(loadingNote());
+        try {
+            const data = await api(ctx, withQuery(
+                `/receivables/customers/${encodeURIComponent(customerCode)}/statement`,
+                { from: ctx.businessDate, to: ctx.businessDate },
+            ));
+            const node = panel(`Statement · ${data.customerName}`, {
+                subtitle: data.periodLabel ?? `${dateLabel(data.periodStart)} – ${dateLabel(data.periodEnd)}`,
+                actions: button('Close', 'btn', () => host.replaceChildren()),
+            });
+            node.append(stats([
+                { label: 'Closing', value: money(data.closingMinor) },
+                { label: 'Opening', value: money(data.openingMinor) },
+                { label: 'Limit', value: money(data.limitMinor), note: `Available ${plainMoney(data.availableMinor)}` },
+            ]));
+            node.append(table(
+                [
+                    { label: 'Invoice', key: 'invoice' },
+                    { label: 'Date', render: (row) => row.dateLabel },
+                    { label: 'Due', render: (row) => row.dueLabel },
+                    { label: 'Invoiced', align: 'num', render: (row) => plainMoney(row.invoicedMinor) },
+                    { label: 'Paid', align: 'num', render: (row) => plainMoney(row.paidMinor) },
+                    { label: 'Credited', align: 'num', render: (row) => plainMoney(row.creditedMinor) },
+                    { label: 'Outstanding', align: 'num', render: (row) => plainMoney(row.outstandingMinor) },
+                ],
+                data.invoices ?? [],
+                { empty: 'No invoices' },
+            ));
+            const checkNode = checks(data.checks);
+            if (checkNode) {
+                node.append(checkNode);
+            }
+            host.replaceChildren(node);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+        }
+    }
+
+    function moneyInput(controls, key) {
+        const raw = controls[key]?.value;
+        if (raw === null || raw === undefined || String(raw).trim() === '') {
+            return null;
+        }
+        return Math.round(Number(raw) * 100);
+    }
+
+    async function renderCashBook(ctx) {
+        const [data, accountsData, transfersData, recsData] = await Promise.all([
+            api(ctx, `/cashbook?${dateQuery(ctx)}`),
+            api(ctx, '/money/accounts').catch(() => ({ accounts: [] })),
+            api(ctx, '/money/transfers').catch(() => ({ transfers: [] })),
+            api(ctx, '/money/reconciliations').catch(() => ({ reconciliations: [] })),
+        ]);
+        const accounts = accountsData.accounts ?? [];
+        const transfers = transfersData.transfers ?? [];
+        const reconciliations = recsData.reconciliations ?? [];
+        const writable = hasGrant(ctx, 'Cash.CashBook.Write');
+        const accountOptions = accounts.map((item) => [item.code, item.label ?? item.name ?? item.code]);
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.statusLine ?? 'Cash book · cash · MoMo wallets · bank'));
+        screen.append(toolbar(ctx));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const totals = data.totals ?? {};
+        screen.append(stats([
+            { label: 'Closing', value: money(totals.closingMinor), note: `${data.accountCount ?? 0} accounts` },
+            { label: 'In today', value: money(totals.inMinor), note: data.dateLabel },
+            { label: 'Out today', value: money(totals.outMinor) },
+        ]));
+
+        const accountsPanel = panel(data.title ?? 'Accounts', { subtitle: data.subtitle });
+        accountsPanel.append(table(
+            [
+                { label: 'Account', render: (row) => row.accountLabel || row.accountName },
+                { label: 'Opening', align: 'num', render: (row) => plainMoney(row.openingMinor) },
+                { label: 'In', align: 'num', render: (row) => plainMoney(row.inMinor) },
+                { label: 'Out', align: 'num', render: (row) => plainMoney(row.outMinor) },
+                { label: 'Closing', align: 'num', render: (row) => plainMoney(row.closingMinor) },
+                { label: 'Counted', align: 'num', render: (row) => row.confirmedMinor === null || row.confirmedMinor === undefined ? '—' : plainMoney(row.confirmedMinor) },
+                { label: 'Variance', align: 'num', render: (row) => row.varianceMinor === null || row.varianceMinor === undefined ? '—' : plainMoney(row.varianceMinor) },
+                { label: 'Status', render: (row) => stateChip(row.statusLabel ?? row.status, row.status === 'reconciled' ? 'neutral' : 'warning') },
+                { label: 'Note', render: (row) => row.note || row.reconciledBy || '—' },
+            ],
+            data.accounts ?? [],
+            {
+                empty: 'No accounts',
+                footer: {
+                    Account: 'Total',
+                    Opening: plainMoney(totals.openingMinor),
+                    In: plainMoney(totals.inMinor),
+                    Out: plainMoney(totals.outMinor),
+                    Closing: plainMoney(totals.closingMinor),
+                },
+            },
+        ));
+        if (writable) {
+            const open = detailsForm('Open a money account', 'Open the account', feedback, async (controls) => {
+                await api(ctx, '/money/accounts', {
+                    method: 'POST',
+                    body: {
+                        code: controls.code.value.trim(),
+                        name: controls.name.value.trim(),
+                        kind: controls.kind.value,
+                        msisdn: controls.msisdn.value.trim() || null,
+                        floatTargetMinor: moneyInput(controls, 'floatTarget') ?? 0,
+                        currency: controls.currency.value.trim() || 'GHS',
+                    },
+                });
+                ctx.refresh();
+            });
+            open.field({ key: 'code', label: 'Code', required: true, placeholder: 'BANK-01' });
+            open.field({ key: 'name', label: 'Name', required: true, placeholder: 'GCB 0041' });
+            open.field({
+                key: 'kind',
+                label: 'Kind',
+                type: 'select',
+                options: [['cash', 'Cash'], ['momo', 'MoMo'], ['bank', 'Bank']],
+            });
+            open.field({ key: 'msisdn', label: 'MoMo number', placeholder: '024 400 0001' });
+            open.field({ key: 'floatTarget', label: 'Float target · GH¢', type: 'number', min: 0, step: '0.01' });
+            open.field({ key: 'currency', label: 'Currency', value: 'GHS' });
+            accountsPanel.append(open.details);
+        }
+        screen.append(accountsPanel);
+
+        if (data.float) {
+            const floatPanel = panel('Float', { subtitle: data.float.accountLabel });
+            floatPanel.append(kv([
+                { label: 'Target', value: plainMoney(data.float.floatTargetMinor) },
+                { label: 'Closing float', value: plainMoney(data.float.closingFloatMinor) },
+                { label: 'Difference', value: plainMoney(data.float.differenceMinor) },
+                { label: 'State', value: data.float.stateLabel },
+            ]));
+            screen.append(floatPanel);
+        }
+
+        const movementsPanel = panel('Movements', { subtitle: `${data.movementCount ?? (data.movements ?? []).length} movements` });
+        movementsPanel.append(table(
+            [
+                { label: 'Movement', render: (row) => row.label || row.movementNo },
+                { label: 'Account', render: (row) => row.accountLabel || row.accountCode },
+                { label: 'Reference', render: (row) => row.reference || '—' },
+                { label: 'Posted', render: (row) => row.postedAt ? row.postedAt.slice(0, 16).replace('T', ' ') : '—' },
+                { label: 'Posted by', render: (row) => row.postedBy || '—' },
+                { label: 'Amount', align: 'num', render: (row) => `${row.direction === 'out' ? '−' : ''}${plainMoney(row.amountMinor)}` },
+            ],
+            data.movements ?? [],
+            { empty: 'No movements' },
+        ));
+        if (writable) {
+            const movement = detailsForm('Post a money movement', 'Post the movement', feedback, async (controls) => {
+                await api(ctx, '/money/movements', {
+                    method: 'POST',
+                    body: {
+                        accountCode: controls.accountCode.value,
+                        reason: controls.reason.value.trim(),
+                        direction: controls.direction.value,
+                        businessDate: controls.businessDate.value,
+                        amountMinor: moneyInput(controls, 'amount') ?? 0,
+                        note: controls.note.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            movement.field({
+                key: 'accountCode',
+                label: 'Account',
+                type: 'select',
+                options: accountOptions.length > 0 ? accountOptions : [['cash', 'Cash box']],
+            });
+            movement.field({ key: 'reason', label: 'Reason', required: true, placeholder: 'Float top-up' });
+            movement.field({
+                key: 'direction',
+                label: 'Direction',
+                type: 'select',
+                options: [['in', 'In'], ['out', 'Out']],
+            });
+            movement.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            movement.field({ key: 'amount', label: 'Amount · GH¢', type: 'number', min: 0, step: '0.01', required: true });
+            movement.field({ key: 'note', label: 'Note' });
+            movementsPanel.append(movement.details);
+        }
+        screen.append(movementsPanel);
+
+        const transfersPanel = panel('Transfers', { subtitle: `${transfers.length} ${transfers.length === 1 ? 'transfer' : 'transfers'}` });
+        transfersPanel.append(table(
+            [
+                { label: 'Transfer', key: 'transferNo' },
+                { label: 'From', render: (row) => row.fromAccountLabel ?? row.fromAccountCode },
+                { label: 'To', render: (row) => row.toAccountLabel ?? row.toAccountCode },
+                { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+                { label: 'Date', render: (row) => row.businessDate ? dateLabel(row.businessDate) : '—' },
+                { label: 'Reason', key: 'reason' },
+                { label: 'Posted by', render: (row) => row.postedBy || '—' },
+            ],
+            transfers,
+            { empty: 'No transfers' },
+        ));
+        if (writable) {
+            const transfer = detailsForm('Post a transfer', 'Post the transfer', feedback, async (controls) => {
+                await api(ctx, '/money/transfers', {
+                    method: 'POST',
+                    body: {
+                        fromAccountCode: controls.fromAccountCode.value,
+                        toAccountCode: controls.toAccountCode.value,
+                        amountMinor: moneyInput(controls, 'amount') ?? 0,
+                        reason: controls.reason.value.trim(),
+                        businessDate: controls.businessDate.value,
+                        note: controls.note.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            transfer.field({
+                key: 'fromAccountCode',
+                label: 'From',
+                type: 'select',
+                options: accountOptions.length > 0 ? accountOptions : [['cash', 'Cash box']],
+            });
+            transfer.field({
+                key: 'toAccountCode',
+                label: 'To',
+                type: 'select',
+                options: accountOptions.length > 0 ? accountOptions : [['bank', 'Bank']],
+            });
+            transfer.field({ key: 'amount', label: 'Amount · GH¢', type: 'number', min: 0, step: '0.01', required: true });
+            transfer.field({ key: 'reason', label: 'Reason', required: true, placeholder: 'Banking' });
+            transfer.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            transfer.field({ key: 'note', label: 'Note' });
+            transfersPanel.append(transfer.details);
+        }
+        const transferChecks = checks(transfersData.checks);
+        if (transferChecks) {
+            transfersPanel.append(transferChecks);
+        }
+        screen.append(transfersPanel);
+
+        const recPanel = panel('Reconciliations', { subtitle: `${reconciliations.length} ${reconciliations.length === 1 ? 'reconciliation' : 'reconciliations'}` });
+        recPanel.append(table(
+            [
+                { label: 'Reconciliation', render: (row) => row.reconciliationNo || '—' },
+                { label: 'Account', key: 'accountLabel' },
+                { label: 'Period', key: 'periodLabel' },
+                { label: 'Closing', align: 'num', render: (row) => plainMoney(row.closingMinor) },
+                { label: 'Observed', align: 'num', render: (row) => row.observedClosingMinor === null || row.observedClosingMinor === undefined ? '—' : plainMoney(row.observedClosingMinor) },
+                { label: 'Difference', align: 'num', render: (row) => row.differenceMinor === null || row.differenceMinor === undefined ? '—' : signedMoney(row.differenceMinor) },
+                { label: 'Status', render: (row) => stateChip(row.statusLabel ?? row.status, row.status === 'reconciled' || row.status === 'accepted' ? 'neutral' : 'warning') },
+                { label: 'Locked by', render: (row) => row.lockedBy || '—' },
+                { label: 'Accepted by', render: (row) => row.acceptedBy || '—' },
+                {
+                    label: 'Action',
+                    render: (row) => {
+                        if (!writable || row.lockedBy) {
+                            return el('span', 'muted-text', '—');
+                        }
+                        const lock = button('Lock', 'btn', () => {});
+                        lock.addEventListener('click', actionRunner(lock, feedback, async () => {
+                            await api(ctx, `/money/reconciliations/${encodeURIComponent(row.reconciliationNo)}/lock`, { method: 'POST' });
+                            ctx.refresh();
+                        }));
+                        return lock;
+                    },
+                },
+            ],
+            reconciliations,
+            { empty: 'No reconciliations' },
+        ));
+        if (writable) {
+            const reconcile = detailsForm('Reconcile a wallet', 'Post the reconciliation', feedback, async (controls) => {
+                const body = {
+                    accountCode: controls.accountCode.value,
+                    periodStart: controls.periodStart.value,
+                    periodEnd: controls.periodEnd.value,
+                    statementRef: controls.statementRef.value.trim() || null,
+                    note: controls.note.value.trim() || null,
+                };
+                const counted = moneyInput(controls, 'counted');
+                const statement = moneyInput(controls, 'statement');
+                const device = moneyInput(controls, 'device');
+                if (counted !== null) {
+                    body.countedMinor = counted;
+                }
+                if (statement !== null) {
+                    body.statementClosingMinor = statement;
+                }
+                if (device !== null) {
+                    body.deviceClosingMinor = device;
+                }
+                await api(ctx, '/money/reconciliations', { method: 'POST', body });
+                ctx.refresh();
+            });
+            reconcile.field({
+                key: 'accountCode',
+                label: 'Account',
+                type: 'select',
+                options: accountOptions.length > 0 ? accountOptions : [['cash', 'Cash box']],
+            });
+            reconcile.field({ key: 'periodStart', label: 'Period start', type: 'date', required: true, value: ctx.businessDate });
+            reconcile.field({ key: 'periodEnd', label: 'Period end', type: 'date', required: true, value: ctx.businessDate });
+            reconcile.field({ key: 'counted', label: 'Counted · GH¢', type: 'number', min: 0, step: '0.01' });
+            reconcile.field({ key: 'statement', label: 'Statement closing · GH¢', type: 'number', min: 0, step: '0.01' });
+            reconcile.field({ key: 'device', label: 'Device closing · GH¢', type: 'number', min: 0, step: '0.01' });
+            reconcile.field({ key: 'statementRef', label: 'Statement ref' });
+            reconcile.field({ key: 'note', label: 'Note' });
+            recPanel.append(reconcile.details);
+
+            const acceptable = reconciliations.filter((row) =>
+                row.lockedBy && !row.acceptedBy && Number(row.differenceMinor ?? 0) !== 0);
+            if (acceptable.length > 0 && hasGrant(ctx, 'Cash.Reconciliation.Accept')) {
+                const accept = detailsForm('Accept a difference', 'Accept the difference', feedback, async (controls) => {
+                    await api(ctx, `/money/reconciliations/${encodeURIComponent(controls.reconciliation.value)}/accept`, {
+                        method: 'POST',
+                        body: { reason: controls.reason.value.trim() },
+                    });
+                    ctx.refresh();
+                });
+                accept.field({
+                    key: 'reconciliation',
+                    label: 'Reconciliation',
+                    type: 'select',
+                    options: acceptable.map((row) => [
+                        row.reconciliationNo,
+                        `${row.reconciliationNo} · ${row.accountLabel} · ${signedMoney(row.differenceMinor)}`,
+                    ]),
+                });
+                accept.field({ key: 'reason', label: 'Reason', required: true, placeholder: 'Cash count short' });
+                recPanel.append(accept.details);
+            }
+        }
+        const recChecks = checks(recsData.checks);
+        if (recChecks) {
+            recPanel.append(recChecks);
+        }
+        screen.append(recPanel);
+
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    function identityPanel(title, identity, moneyMode, totalLabel = 'Total') {
+        const node = panel(title, {
+            chip: stateChip(identity.state ?? (identity.balanced ? 'Balanced' : 'Open'), identity.balanced ? 'neutral' : 'warning'),
+        });
+        const rows = el('div', 'identity-rows');
+        const terms = identity.terms ?? [];
+        for (const term of terms) {
+            const row = el('div', 'identity-row');
+            const value = moneyMode ? plainMoney(term.value) : qty(term.value);
+            add(
+                row,
+                el('span', 'identity-term', term.name),
+                el('span', 'identity-operator', term.operator ?? '+'),
+                el('span', 'identity-value', value),
+            );
+            rows.append(row);
+        }
+        node.append(rows);
+        const footer = el('div', 'identity-total');
+        const leftValue = moneyMode ? plainMoney(identity.leftMinorOrQty) : qty(identity.leftMinorOrQty);
+        const rightValue = moneyMode ? plainMoney(identity.rightMinorOrQty) : qty(identity.rightMinorOrQty);
+        add(
+            footer,
+            el('span', 'identity-total-label', totalLabel),
+            el('span', 'identity-total-left', leftValue),
+            el('span', 'identity-total-eq', '='),
+            el('span', 'identity-total-right', rightValue),
+        );
+        node.append(footer);
+        if (identity.differenceLabel !== undefined) {
+            node.append(el('p', 'panel-note', `Difference ${identity.differenceLabel}`));
+        }
+        return node;
+    }
+
+    async function renderDayClose(ctx) {
+        const [data, signatures] = await Promise.all([
+            api(ctx, `/close/day-close/${encodeURIComponent(ctx.businessDate)}`),
+            api(ctx, `/close/day-close/${encodeURIComponent(ctx.businessDate)}/signatures`)
+                .catch(() => null),
+        ]);
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.subtitle ?? 'Production · stock · cash · debt'));
+        screen.append(toolbar(ctx));
+
+        const feedback = feedbackBox();
+        const actions = el('div', 'action-row');
+        const closed = String(data.status ?? '').toLowerCase() === 'closed';
+        const packHref = `/api/v1/tenants/${encodeURIComponent(ctx.tenant)}/reports/day-close-pack/${encodeURIComponent(ctx.businessDate)}?format=pdf`;
+        actions.append(linkButton('Export the pack', packHref, 'btn', true));
+        if (!closed) {
+            const closeButton = button('Close day', 'btn btn-primary', () => {});
+            if (!data.canClose) {
+                closeButton.disabled = true;
+                closeButton.title = data.statusLabel ?? 'Close day';
+            }
+            closeButton.addEventListener('click', actionRunner(closeButton, feedback, async () => {
+                await api(ctx, `/close/day-close/${encodeURIComponent(ctx.businessDate)}/close`, { method: 'POST' });
+                ctx.refresh();
+            }));
+            actions.append(closeButton);
+            if (!data.canClose) {
+                actions.append(button('Cash book', 'btn', () => ctx.navigate('Cash book')));
+            }
+        } else {
+            const reason = el('input', 'inline-input');
+            reason.type = 'text';
+            reason.placeholder = 'Reopen reason';
+            reason.setAttribute('aria-label', 'Reopen reason');
+            const reopen = button('Reopen day', 'btn', () => {});
+            reopen.addEventListener('click', actionRunner(reopen, feedback, async () => {
+                await api(ctx, `/close/day-close/${encodeURIComponent(ctx.businessDate)}/reopen`, {
+                    method: 'POST',
+                    body: { reason: reason.value.trim() },
+                });
+                ctx.refresh();
+            }));
+            add(actions, reason, reopen);
+        }
+        screen.append(actions);
+        screen.append(feedback);
+
+        const statusLine = el('div', 'status-line');
+        add(
+            statusLine,
+            stateChip(data.statusBarLabel ?? data.statusLabel ?? 'Open', data.isBalanced ? 'neutral' : 'warning'),
+            el('span', 'status-line-text', data.statusLabel ?? ''),
+            el('span', 'status-line-text', `Period ${data.periodLabel ?? dateLabel(data.businessDate)}`),
+            el('span', 'status-line-text', `Basis ${data.basis ?? '—'}`),
+        );
+        screen.append(statusLine);
+
+        const identities = el('div', 'two-col');
+        identities.append(identityPanel(data.bags?.label ?? 'Bags · this day', data.bags ?? {}, false, 'Produced'));
+        identities.append(identityPanel(data.money?.label ?? 'Money · GH¢', data.money ?? {}, true, 'Value loaded out'));
+        screen.append(identities);
+
+        const strip = el('div', 'strip-grid');
+        for (const item of [
+            ['Closing depot stock', qty(data.closingDepotBags)],
+            ['Recalled back', qty(data.recalledBackBags ?? 0)],
+            ['Cost per good bag', data.costPerGoodBagLabel ?? '—'],
+            ['Gross profit → Net profit', `${plainMoney(data.grossProfitMinor)} → ${plainMoney(data.netProfitMinor)}`],
+            ['Trips · vehicles', `${data.tripsSettled ?? 0} of ${data.tripsTotal ?? 0} settled`],
+            ['Cash box counted', `${data.cashAccountsCounted ?? 0} of ${data.cashAccountsTotal ?? 0}`],
+        ]) {
+            const cell = el('div', 'strip-cell');
+            cell.append(el('div', 'strip-label', item[0]), el('div', 'strip-value', item[1]));
+            strip.append(cell);
+        }
+        screen.append(strip);
+
+        const positions = data.positions ?? {};
+        screen.append(stats([
+            { label: 'In stock', value: money(positions.inStockMinor) },
+            { label: 'In cash', value: money(positions.inCashMinor) },
+            { label: 'In debt', value: money(positions.inDebtMinor) },
+        ]));
+
+        const runsPanel = panel('Runs · cost per good bag');
+        runsPanel.append(table(
+            [
+                { label: 'Run', key: 'runNo' },
+                { label: 'Batch', key: 'batch' },
+                { label: 'Good bags', align: 'num', render: (row) => qty(row.goodBags) },
+                { label: 'Total run cost', align: 'num', render: (row) => plainMoney(row.totalRunCostMinor) },
+                { label: 'Cost per good bag', align: 'num', render: (row) => row.costPerGoodBagLabel ?? plainMoney(row.costPerGoodBagMinor) },
+            ],
+            data.runs ?? [],
+            { empty: 'No runs' },
+        ));
+        if (data.costBasisLabel) {
+            runsPanel.append(el('p', 'panel-note', data.costBasisLabel));
+        }
+        screen.append(runsPanel);
+
+        const blockersPanel = panel('Blockers', {
+            subtitle: data.debtorsTieLabel ? `Debtors list vs in debt · ${data.debtorsTieLabel}` : undefined,
+        });
+        blockersPanel.append(table(
+            [
+                { label: 'Check', key: 'label' },
+                { label: 'Value', key: 'value' },
+                { label: 'State', render: (row) => stateChip(row.clear ? 'Clear' : 'Blocked', row.clear ? 'neutral' : 'warning') },
+            ],
+            data.rows ?? [],
+            { empty: 'No blockers' },
+        ));
+        if ((data.acceptedDifferences ?? []).length > 0) {
+            blockersPanel.append(table(
+                [
+                    { label: 'Account', key: 'accountLabel' },
+                    { label: 'Counted', align: 'num', render: (row) => plainMoney(row.countedMinor) },
+                    { label: 'Ledger', align: 'num', render: (row) => plainMoney(row.ledgerMinor) },
+                    { label: 'Difference', align: 'num', render: (row) => plainMoney(row.differenceMinor) },
+                    { label: 'Reason', key: 'reason' },
+                    { label: 'Accepted by', key: 'acceptedBy' },
+                ],
+                data.acceptedDifferences,
+                { empty: 'No accepted differences' },
+            ));
+        }
+        screen.append(blockersPanel);
+
+        const debtorsPanel = panel('Debtors', { subtitle: `Total ${plainMoney(data.debtorsRowsTotalMinor)}` });
+        debtorsPanel.append(table(
+            [
+                { label: 'Customer', key: 'customer' },
+                { label: 'Total', align: 'num', render: (row) => plainMoney(row.total) },
+                { label: 'Current', align: 'num', render: (row) => plainMoney(row.current) },
+                { label: '1–30', align: 'num', render: (row) => plainMoney(row.days1To30) },
+                { label: 'Oldest due', render: (row) => row.oldestDueDate ? dateLabel(row.oldestDueDate) : '—' },
+                { label: 'Invoice', render: (row) => row.invoice ?? '—' },
+            ],
+            data.debtors ?? [],
+            { empty: 'No debtors' },
+        ));
+        screen.append(debtorsPanel);
+
+        if (signatures) {
+            const signaturePanel = panel('Sign-off', { subtitle: signatures.statusLabel ?? '' });
+            const signatureFeedback = feedbackBox();
+            signaturePanel.append(signatureFeedback);
+            signaturePanel.append(kv([
+                {
+                    label: 'Prepared',
+                    value: signatures.prepared
+                        ? `${signatures.prepared.actor} · ${signatures.prepared.signedAtLabel ?? ''}`
+                        : '—',
+                },
+                {
+                    label: 'Approved',
+                    value: signatures.approved
+                        ? `${signatures.approved.actor} · ${signatures.approved.signedAtLabel ?? ''}`
+                        : '—',
+                },
+            ]));
+            if ((signatures.history ?? []).length > 0) {
+                signaturePanel.append(table(
+                    [
+                        { label: 'Signature', key: 'signatureNo' },
+                        { label: 'Role', key: 'role' },
+                        { label: 'Actor', key: 'actor' },
+                        { label: 'Signed at', key: 'signedAtLabel' },
+                    ],
+                    signatures.history,
+                ));
+            }
+            if (closed) {
+                const canPrepare = (hasGrant(ctx, 'Reporting.ReportSignatures.Prepare')
+                    || hasGrant(ctx, 'Reporting.TrialBalance.Read')) && !signatures.prepared;
+                const canApprove = hasGrant(ctx, 'Reporting.ReportSignatures.Approve')
+                    && signatures.prepared && !signatures.approved;
+                const actions = el('div', 'action-row');
+                if (canPrepare) {
+                    const prepare = button('Prepare sign-off', 'btn', () => {});
+                    prepare.addEventListener('click', actionRunner(prepare, signatureFeedback, async () => {
+                        await api(ctx, `/close/day-close/${encodeURIComponent(ctx.businessDate)}/signatures/prepare`, {
+                            method: 'POST',
+                        });
+                        ctx.refresh();
+                    }));
+                    actions.append(prepare);
+                }
+                if (canApprove) {
+                    const approve = button('Approve sign-off', 'btn btn-primary', () => {});
+                    approve.addEventListener('click', actionRunner(approve, signatureFeedback, async () => {
+                        await api(ctx, `/close/day-close/${encodeURIComponent(ctx.businessDate)}/signatures/approve`, {
+                            method: 'POST',
+                        });
+                        ctx.refresh();
+                    }));
+                    actions.append(approve);
+                }
+                if (actions.childElementCount > 0) {
+                    signaturePanel.append(actions);
+                }
+            }
+            screen.append(signaturePanel);
+        }
+        return screen;
+    }
+
+    async function renderReports(ctx) {
+        const month = (ctx.businessDate || '').slice(0, 7);
+        const [data, signatures] = await Promise.all([
+            api(ctx, `/reports?${dateQuery(ctx)}`),
+            api(ctx, `/close/signatures?kind=trial_balance&month=${encodeURIComponent(month)}`)
+                .catch(() => null),
+        ]);
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.subtitle ?? 'Report documents · period · context'));
+        screen.append(toolbar(ctx));
+
+        screen.append(stats([
+            { label: 'Report documents', value: qty(data.count ?? (data.reports ?? []).length), note: data.formatsLabel ?? 'PDF · CSV' },
+            { label: 'Business date', value: data.dateLabel ?? dateLabel(data.businessDate) },
+        ]));
+
+        const reportMonth = (data.businessDate ?? ctx.businessDate ?? '').slice(0, 7);
+        for (const item of data.reports ?? []) {
+            const card = panel(item.report, {
+                subtitle: `${item.content} · Period ${item.period} · Context ${item.context}`,
+                chip: stateChip(item.output ?? 'PDF · CSV'),
+            });
+            const actions = el('div', 'action-row');
+            let customer = item.defaultCustomer || (data.customers ?? [])[0] || '';
+            if (item.kind === 'customer_statement') {
+                const select = el('select', 'inline-select');
+                select.setAttribute('aria-label', 'Customer');
+                for (const name of data.customers ?? []) {
+                    const option = el('option', '', name);
+                    option.value = name;
+                    if (name === customer) {
+                        option.selected = true;
+                    }
+                    select.append(option);
+                }
+                const pdf = linkButton('PDF', '', 'btn', true);
+                const csv = linkButton('CSV', '', 'btn', true);
+                const updateHrefs = () => {
+                    const basePath = `/api/v1/tenants/${encodeURIComponent(ctx.tenant)}/reports/customer-statement`;
+                    const query = new URLSearchParams({
+                        customer,
+                        from: data.businessDate ?? ctx.businessDate ?? '',
+                        to: data.businessDate ?? ctx.businessDate ?? '',
+                    });
+                    pdf.href = `${basePath}?${query.toString()}&format=pdf`;
+                    csv.href = `${basePath}?${query.toString()}&format=csv`;
+                };
+                select.addEventListener('change', () => {
+                    customer = select.value;
+                    updateHrefs();
+                });
+                updateHrefs();
+                add(actions, select, pdf, csv);
+            } else {
+                const basePath = item.kind === 'day_close_pack'
+                    ? `/api/v1/tenants/${encodeURIComponent(ctx.tenant)}/reports/day-close-pack/${encodeURIComponent(data.businessDate ?? ctx.businessDate)}`
+                    : item.kind === 'trial_balance'
+                        ? `/api/v1/tenants/${encodeURIComponent(ctx.tenant)}/reports/trial-balance?month=${encodeURIComponent(reportMonth)}`
+                        : `/api/v1/tenants/${encodeURIComponent(ctx.tenant)}/reports/documents/${encodeURIComponent(item.kind)}?date=${encodeURIComponent(data.businessDate ?? ctx.businessDate)}`;
+                const joiner = basePath.includes('?') ? '&' : '?';
+                actions.append(
+                    linkButton('PDF', `${basePath}${joiner}format=pdf`, 'btn', true),
+                    linkButton('CSV', `${basePath}${joiner}format=csv`, 'btn', true),
+                );
+            }
+            card.append(actions);
+            card.append(el('p', 'panel-note', `${item.defaultPeriod ?? ''} · ${item.defaultFormat?.toUpperCase() ?? 'PDF'}`));
+            screen.append(card);
+        }
+        if ((data.reports ?? []).length === 0) {
+            screen.append(emptyState('No report documents'));
+        }
+        if (signatures) {
+            screen.append(signOffPanel(ctx, 'Trial balance sign-off', signatures, month));
+        }
+        return screen;
+    }
+
+    const costKindOptions = [
+        ['electricity', 'Electricity'],
+        ['diesel', 'Generator diesel'],
+        ['labour', 'Labour'],
+        ['raw_water', 'Borehole pumping'],
+        ['transport', 'Transport'],
+        ['spares', 'Spares'],
+        ['periodic_fee', 'Periodic fees'],
+        ['other', 'Other'],
+    ];
+    const rateCardKinds = new Set(['electricity', 'diesel', 'labour', 'raw_water', 'transport', 'spares']);
+    const runStageNext = {
+        planned: ['treated', 'Mark treated', 'Production.Runs.Write'],
+        treated: ['filled', 'Mark filled', 'Production.Runs.Write'],
+        filled: ['sealed', 'Mark sealed', 'Production.Runs.Write'],
+        sealed: ['packed', 'Mark packed', 'Production.Runs.Write'],
+        packed: ['submit', 'Submit for QA', 'Production.Runs.Submit'],
+    };
+    const lockedRunStages = new Set(['qa_hold', 'released', 'held', 'rejected']);
+    const runStageLabels = {
+        planned: 'Planned',
+        treated: 'Treated',
+        filled: 'Filled',
+        sealed: 'Sealed',
+        packed: 'Packed',
+        qa_hold: 'QA hold',
+        held: 'Held',
+        released: 'Released',
+        rejected: 'Rejected',
+    };
+
+    function runStageLabel(status) {
+        return runStageLabels[String(status ?? '')] ?? (status ? String(status) : '—');
+    }
+
+    async function renderProduction(ctx) {
+        const data = await api(ctx, `/production/runs?${dateQuery(ctx)}`);
+        const runs = data.items ?? [];
+        let products = [];
+        try {
+            products = (await api(ctx, '/configuration/products')).items ?? [];
+        } catch {
+            products = [];
+        }
+        let reasons = [];
+        try {
+            reasons = (await api(ctx, '/production/reject-reasons')).items ?? [];
+        } catch {
+            reasons = [];
+        }
+        let rateCards = [];
+        if (hasGrant(ctx, 'Configuration.RateCards.Read')) {
+            try {
+                rateCards = (await api(ctx, '/configuration/rate-cards')).items ?? [];
+            } catch {
+                rateCards = [];
+            }
+        }
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Runs · batches · film · cost per good bag'));
+        screen.append(toolbar(ctx));
+
+        let produced = 0;
+        let rejected = 0;
+        let good = 0;
+        for (const run of runs) {
+            produced += Number(run.produced ?? run.bagsProduced ?? 0);
+            rejected += Number(run.rejected ?? run.bagsRejected ?? 0);
+            good += Number(run.goodBags ?? 0);
+        }
+        screen.append(stats([
+            { label: 'Produced', value: qty(produced) },
+            { label: 'Rejected', value: qty(rejected) },
+            { label: 'Good bags', value: qty(good) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const detailHost = el('div', 'statement-host');
+
+        const productionPanel = panel('Production runs', { subtitle: 'Planned vs actual · film · cost per good bag' });
+        productionPanel.append(table(
+            [
+                { label: 'Run', render: (row) => row.runNo ?? row.run ?? '—' },
+                { label: 'Batch', render: (row) => row.batch ?? row.batchCode ?? '—' },
+                { label: 'Machine · shift', render: (row) => `${row.machine ?? '—'} · ${row.shift ?? '—'}` },
+                { label: 'Produced', align: 'num', render: (row) => qty(row.produced ?? row.bagsProduced) },
+                { label: 'Rejected', align: 'num', render: (row) => qty(row.rejected ?? row.bagsRejected) },
+                { label: 'Good bags', align: 'num', render: (row) => qty(row.goodBags) },
+                { label: 'Film · g/bag', align: 'num', render: (row) => row.filmGramsPerBag !== undefined ? num(row.filmGramsPerBag, 1) : '—' },
+                {
+                    label: 'Cost per good bag · GH¢',
+                    align: 'num',
+                    render: (row) => row.costPerGoodBagMinor !== undefined ? plainMoney(row.costPerGoodBagMinor) : '—',
+                },
+                { label: 'Expiry', render: (row) => row.expiryDate ? dateLabel(row.expiryDate) : '—' },
+                {
+                    label: 'Status',
+                    render: (row) => row.status ? stateChip(runStageLabel(row.status), row.status === 'released' ? 'neutral' : 'warning') : '—',
+                },
+                {
+                    label: 'Detail',
+                    render: (row) => row.status
+                        ? button('Open', 'btn', () => { void openProductionRun(ctx, row.runNo ?? row.run, detailHost, products, reasons); })
+                        : el('span', 'muted-text', '—'),
+                },
+            ],
+            runs,
+            { empty: 'No production runs' },
+        ));
+
+        if (hasGrant(ctx, 'Production.Runs.Write')) {
+            const productField = products.length > 0
+                ? {
+                    key: 'productSku',
+                    label: 'Product',
+                    type: 'select',
+                    options: products.map((item) => [item.sku, item.name ? `${item.sku} · ${item.name}` : item.sku]),
+                }
+                : { key: 'productSku', label: 'Product', required: true, value: 'SACHET-BAG' };
+            const reasonOptions = reasons.length > 0
+                ? reasons.map((item) => [item.code, item.label])
+                : [['seal_leak', 'Seal leak'], ['underfill', 'Underfill'], ['puncture', 'Puncture'], ['other', 'Other']];
+            productionPanel.append(collapsibleForm(
+                'Record a production run',
+                [
+                    { key: 'runNo', label: 'Run number', required: true, placeholder: 'R-0413' },
+                    { key: 'batchCode', label: 'Batch code', required: true, placeholder: 'B-0413' },
+                    { key: 'machine', label: 'Machine', required: true, value: 'M-01' },
+                    { key: 'shift', label: 'Shift', value: 'A', required: true },
+                    { key: 'operator', label: 'Operator', required: true, value: ctx.session?.user?.name ?? '' },
+                    productField,
+                    { key: 'waterSource', label: 'Water source', value: 'borehole' },
+                    { key: 'bagsProduced', label: 'Bags produced', type: 'number', min: 0, required: true },
+                    { key: 'bagsRejected', label: 'Rejected', type: 'number', min: 0, value: '0' },
+                    { key: 'rejectReason', label: 'Reject reason', type: 'select', options: reasonOptions },
+                    { key: 'waterDrawnLitres', label: 'Water drawn · litres', type: 'number', min: 0 },
+                ],
+                'Create the run',
+                async (controls) => {
+                    const bagsRejected = Number(controls.bagsRejected.value || 0);
+                    const rejects = bagsRejected > 0
+                        ? [{ code: controls.rejectReason.value, bags: bagsRejected }]
+                        : [];
+                    await api(ctx, '/production/runs', {
+                        method: 'POST',
+                        body: {
+                            runNo: controls.runNo.value.trim(),
+                            batchCode: controls.batchCode.value.trim(),
+                            businessDate: ctx.businessDate,
+                            machine: controls.machine.value.trim(),
+                            shift: controls.shift.value.trim() || 'A',
+                            operator: controls.operator.value.trim(),
+                            productSku: controls.productSku.value.trim(),
+                            waterSource: controls.waterSource.value.trim() || null,
+                            waterDrawnLitres: controls.waterDrawnLitres.value
+                                ? Number(controls.waterDrawnLitres.value)
+                                : null,
+                            bagsProduced: Number(controls.bagsProduced.value || 0),
+                            bagsRejected,
+                            rejects,
+                        },
+                    });
+                    ctx.refresh();
+                },
+                feedback,
+            ));
+        }
+        screen.append(productionPanel);
+
+        if (reasons.length > 0 || hasGrant(ctx, 'Production.Runs.Read')) {
+            const reasonsPanel = panel('Reject reasons', { subtitle: `${reasons.length} codes` });
+            const canRelabel = hasGrant(ctx, 'Production.Runs.Write');
+            const reasonRows = reasons.map((reason) => {
+                const labelInput = el('input', 'inline-input');
+                labelInput.type = 'text';
+                labelInput.value = reason.label ?? '';
+                labelInput.setAttribute('aria-label', `Label for ${reason.code}`);
+                const lossInput = el('input');
+                lossInput.type = 'checkbox';
+                lossInput.checked = Boolean(reason.countsAsLoss);
+                lossInput.setAttribute('aria-label', `Counts as loss for ${reason.code}`);
+                const save = button('Save', 'btn', () => {});
+                save.disabled = !canRelabel;
+                if (canRelabel) {
+                    save.addEventListener('click', actionRunner(save, feedback, async () => {
+                        await api(ctx, `/production/reject-reasons/${encodeURIComponent(reason.code)}`, {
+                            method: 'PUT',
+                            body: {
+                                label: labelInput.value.trim(),
+                                countsAsLoss: lossInput.checked,
+                            },
+                        });
+                        ctx.refresh();
+                    }));
+                }
+                return { reason, labelInput, lossInput, save };
+            });
+            const reasonsTable = el('table', 'data-table');
+            const head = el('thead');
+            const headRow = el('tr');
+            for (const heading of ['Code', 'Label', 'Counts as loss', 'Action']) {
+                headRow.append(el('th', '', heading));
+            }
+            head.append(headRow);
+            const body = el('tbody');
+            for (const row of reasonRows) {
+                const tr = el('tr');
+                const codeCell = el('td');
+                codeCell.textContent = row.reason.code;
+                const labelCell = el('td');
+                labelCell.append(row.labelInput);
+                const lossCell = el('td');
+                lossCell.append(row.lossInput);
+                const actionCell = el('td');
+                actionCell.append(row.save);
+                tr.append(codeCell, labelCell, lossCell, actionCell);
+                body.append(tr);
+            }
+            reasonsTable.append(head, body);
+            const tableWrap = el('div', 'table-wrap');
+            tableWrap.tabIndex = 0;
+            tableWrap.append(reasonsTable);
+            reasonsPanel.append(tableWrap);
+            screen.append(reasonsPanel);
+        }
+
+        if (hasGrant(ctx, 'Configuration.RateCards.Read')) {
+            const rateCardsPanel = panel('Rate cards', { subtitle: `${rateCards.length} ${rateCards.length === 1 ? 'card' : 'cards'}` });
+            rateCardsPanel.append(table(
+                [
+                    { label: 'Code', key: 'code' },
+                    { label: 'Unit', key: 'unit' },
+                    { label: 'Rate', align: 'num', render: (row) => plainMoney(row.rateMinor) },
+                    { label: 'Currency', key: 'currency' },
+                    { label: 'Effective from', render: (row) => row.effectiveFrom ? dateLabel(row.effectiveFrom) : '—' },
+                    { label: 'Effective to', render: (row) => row.effectiveTo ? dateLabel(row.effectiveTo) : '—' },
+                ],
+                rateCards,
+                { empty: 'No rate cards' },
+            ));
+            if (hasGrant(ctx, 'Configuration.RateCards.Write')) {
+                const rateCardForm = detailsForm('Record a rate card', 'Record the rate card', feedback, async (controls) => {
+                    await api(ctx, '/configuration/rate-cards', {
+                        method: 'POST',
+                        body: {
+                            code: controls.code.value.trim(),
+                            unit: controls.unit.value.trim(),
+                            rateMinor: moneyInput(controls, 'rate'),
+                            currency: controls.currency.value.trim() || 'GHS',
+                            effectiveFrom: controls.effectiveFrom.value,
+                            effectiveTo: controls.effectiveTo.value || null,
+                        },
+                    });
+                    ctx.refresh();
+                });
+                rateCardForm.field({ key: 'code', label: 'Code', required: true, placeholder: 'ECG-KWH' });
+                rateCardForm.field({ key: 'unit', label: 'Unit', required: true, placeholder: 'kWh' });
+                rateCardForm.field({ key: 'rate', label: 'Rate · GH¢', type: 'number', min: 0, step: '0.01', required: true });
+                rateCardForm.field({ key: 'currency', label: 'Currency', value: 'GHS', required: true });
+                rateCardForm.field({ key: 'effectiveFrom', label: 'Effective from', type: 'date', required: true, value: ctx.businessDate });
+                rateCardForm.field({ key: 'effectiveTo', label: 'Effective to', type: 'date' });
+                rateCardsPanel.append(rateCardForm.details);
+            }
+            screen.append(rateCardsPanel);
+        }
+
+        screen.append(detailHost);
+        return screen;
+    }
+
+    async function openProductionRun(ctx, runNo, host, products, reasons) {
+        host.replaceChildren(loadingNote());
+        let data;
+        try {
+            data = await api(ctx, `/production/runs/${encodeURIComponent(runNo)}`);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+            return;
+        }
+        const locked = lockedRunStages.has(String(data.status ?? ''));
+        const writable = hasGrant(ctx, 'Production.Runs.Write');
+        const feedback = feedbackBox();
+        const actions = el('div', 'action-row');
+        const next = runStageNext[String(data.status ?? '')];
+        if (next && hasGrant(ctx, next[2])) {
+            const advance = button(next[1], 'btn btn-primary', () => {});
+            advance.addEventListener('click', actionRunner(advance, feedback, async () => {
+                await api(ctx, `/production/runs/${encodeURIComponent(data.runNo)}/${next[0]}`, { method: 'POST' });
+                await openProductionRun(ctx, runNo, host, products, reasons);
+            }));
+            actions.append(advance);
+        }
+        if (!locked && writable) {
+            const derive = button('Cost from issues', 'btn', () => {});
+            derive.addEventListener('click', actionRunner(derive, feedback, async () => {
+                await api(ctx, `/production/runs/${encodeURIComponent(data.runNo)}/cost-lines/from-issues`, { method: 'POST' });
+                await openProductionRun(ctx, runNo, host, products, reasons);
+            }));
+            actions.append(derive);
+        }
+
+        const node = panel(`Production run · ${data.runNo}`, {
+            subtitle: `${data.productName ?? data.productSku} · ${data.machine} · shift ${data.shift}`,
+            actions: button('Close', 'btn', () => host.replaceChildren()),
+        });
+        node.append(stats([
+            { label: 'Produced', value: qty(data.bagsProduced) },
+            { label: 'Rejected', value: qty(data.bagsRejected) },
+            { label: 'Good bags', value: qty(data.goodBags) },
+            { label: 'Film · g/bag', value: num(data.filmGramsPerBag, 1), note: data.filmNormGramsPerBag !== null && data.filmNormGramsPerBag !== undefined ? `norm ${num(data.filmNormGramsPerBag, 1)}` : '' },
+            { label: 'Cost per good bag · GH¢', value: data.costPerGoodBagMinor !== null && data.costPerGoodBagMinor !== undefined ? plainMoney(data.costPerGoodBagMinor) : '—', note: `cost ${money(data.totalCostMinor)}` },
+            { label: 'Status', value: runStageLabel(data.status) },
+        ]));
+        node.append(kv([
+            { label: 'Batch', value: data.batchCode },
+            { label: 'Expiry', value: data.expiryDate ? dateLabel(data.expiryDate) : '—' },
+            { label: 'Operator', value: data.operator },
+            { label: 'Water source', value: data.waterSource || '—' },
+            { label: 'Film', value: `${num(data.filmConsumedKg, 1)} kg · ${data.filmFlagged ? 'Flagged' : 'In norm'}` },
+        ]));
+        if (actions.childNodes.length > 0) {
+            node.append(actions);
+        }
+        node.append(feedback);
+
+        if (!locked && writable) {
+            node.append(collapsibleForm(
+                'Issue material',
+                [
+                    { key: 'docNo', label: 'Document', required: true, placeholder: 'MI-1201-3' },
+                    { key: 'material', label: 'Material', required: true, value: 'Film' },
+                    { key: 'lot', label: 'Lot', required: true, placeholder: 'FL-2026-119' },
+                    { key: 'issuedQuantity', label: 'Issued', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'consumedQuantity', label: 'Consumed', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'returnedQuantity', label: 'Returned', type: 'number', min: 0, step: '0.01', value: '0' },
+                    { key: 'unit', label: 'Unit', required: true, value: 'kg' },
+                    { key: 'unitCost', label: 'Unit cost · GH¢', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'fromLocation', label: 'From', required: true, value: 'depot' },
+                    { key: 'toLocation', label: 'To', required: true, value: `production:${data.machine}` },
+                ],
+                'Issue material',
+                async (controls) => {
+                    await api(ctx, `/production/runs/${encodeURIComponent(data.runNo)}/issues`, {
+                        method: 'POST',
+                        body: {
+                            docNo: controls.docNo.value.trim(),
+                            fromLocation: controls.fromLocation.value.trim(),
+                            toLocation: controls.toLocation.value.trim(),
+                            businessDate: data.businessDate ?? ctx.businessDate,
+                            issuedBy: ctx.session?.user?.name ?? data.operator,
+                            lines: [{
+                                material: controls.material.value.trim(),
+                                lot: controls.lot.value.trim(),
+                                unit: controls.unit.value.trim(),
+                                issuedQuantity: Number(controls.issuedQuantity.value || 0),
+                                consumedQuantity: Number(controls.consumedQuantity.value || 0),
+                                returnedQuantity: Number(controls.returnedQuantity.value || 0),
+                                unitCostMinor: Math.round(Number(controls.unitCost.value || 0) * 100),
+                            }],
+                        },
+                    });
+                    await openProductionRun(ctx, runNo, host, products, reasons);
+                },
+                feedback,
+            ));
+            node.append(collapsibleForm(
+                'Add run cost line',
+                [
+                    { key: 'kind', label: 'Cost kind', type: 'select', options: costKindOptions },
+                    { key: 'rateCardCode', label: 'Rate card', placeholder: 'ECG-KWH' },
+                    { key: 'quantity', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'unit', label: 'Unit', placeholder: 'kWh' },
+                    { key: 'rate', label: 'Rate · GH¢', type: 'number', min: 0, step: '0.01' },
+                    { key: 'currency', label: 'Currency', value: 'GHS' },
+                ],
+                'Add the cost line',
+                async (controls) => {
+                    const kind = controls.kind.value;
+                    const quantity = Number(controls.quantity.value || 0);
+                    const body = { kind, quantity };
+                    if (rateCardKinds.has(kind)) {
+                        body.rateCardCode = controls.rateCardCode.value.trim();
+                    } else {
+                        body.unit = controls.unit.value.trim();
+                        body.rateMinor = Math.round(Number(controls.rate.value || 0) * 100);
+                        body.currency = controls.currency.value.trim() || 'GHS';
+                    }
+                    await api(ctx, `/production/runs/${encodeURIComponent(data.runNo)}/cost-lines`, {
+                        method: 'POST',
+                        body,
+                    });
+                    await openProductionRun(ctx, runNo, host, products, reasons);
+                },
+                feedback,
+            ));
+        }
+
+        const issueLines = [];
+        for (const issue of data.materialIssues ?? []) {
+            for (const line of issue.lines ?? []) {
+                issueLines.push({ ...line, docNo: issue.docNo });
+            }
+        }
+        if (issueLines.length > 0) {
+            const issueCount = (data.materialIssues ?? []).length;
+            const issuesPanel = panel('Material issues', { subtitle: `${issueCount} ${issueCount === 1 ? 'document' : 'documents'}` });
+            issuesPanel.append(table(
+                [
+                    { label: 'Document', key: 'docNo' },
+                    { label: 'Material', key: 'material' },
+                    { label: 'Lot', key: 'lot' },
+                    { label: 'Issued', align: 'num', render: (row) => num(row.issuedQuantity, 1) },
+                    { label: 'Consumed', align: 'num', render: (row) => num(row.consumedQuantity, 1) },
+                    { label: 'Returned', align: 'num', render: (row) => num(row.returnedQuantity, 1) },
+                    { label: 'WIP', align: 'num', render: (row) => num(row.wipQuantity, 1) },
+                    { label: 'Value', align: 'num', render: (row) => plainMoney(row.valueMinor) },
+                ],
+                issueLines,
+            ));
+            node.append(issuesPanel);
+        }
+
+        if ((data.costLines ?? []).length > 0) {
+            const costPanel = panel('Run cost lines', { subtitle: `${data.costLines.length} ${data.costLines.length === 1 ? 'line' : 'lines'}` });
+            costPanel.append(table(
+                [
+                    { label: 'Seq', align: 'num', key: 'sequence' },
+                    { label: 'Kind', render: (row) => row.label ?? row.kind },
+                    { label: 'Quantity', align: 'num', render: (row) => num(row.quantity, 2) },
+                    { label: 'Unit', key: 'unit' },
+                    { label: 'Rate', align: 'num', render: (row) => plainMoney(row.rateMinor) },
+                    { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+                    { label: 'Source', key: 'source' },
+                ],
+                data.costLines,
+            ));
+            node.append(costPanel);
+        }
+
+        if ((data.rejects ?? []).length > 0) {
+            const rejectPanel = panel('Reject reasons · bags');
+            rejectPanel.append(table(
+                [
+                    { label: 'Code', key: 'code' },
+                    { label: 'Label', key: 'label' },
+                    { label: 'Bags', align: 'num', render: (row) => qty(row.bags) },
+                    { label: 'Note', render: (row) => row.note || '—' },
+                ],
+                data.rejects,
+            ));
+            node.append(rejectPanel);
+        }
+
+        if ((data.transitions ?? []).length > 0) {
+            const stagePanel = panel('Stages', { subtitle: `${data.transitions.length} transitions` });
+            stagePanel.append(table(
+                [
+                    { label: 'Seq', align: 'num', key: 'sequence' },
+                    { label: 'From', render: (row) => row.fromStatus || '—' },
+                    { label: 'To', key: 'toStatus' },
+                    { label: 'Moved by', key: 'movedBy' },
+                    { label: 'Moved at', render: (row) => row.movedAt ? row.movedAt.slice(0, 16).replace('T', ' ') : '—' },
+                ],
+                data.transitions,
+            ));
+            node.append(stagePanel);
+        }
+        host.replaceChildren(node);
+    }
+
+    async function renderReleaseQueue(ctx) {
+        const [data, specsData, reasonsData] = await Promise.all([
+            api(ctx, `/production/runs?${dateQuery(ctx)}`),
+            api(ctx, '/production/qc-specs').catch(() => ({ items: [] })),
+            api(ctx, '/production/qa-reasons').catch(() => ({ items: [] })),
+        ]);
+        const runs = data.items ?? [];
+        const specs = specsData.items ?? [];
+        const reasons = reasonsData.items ?? [];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('QA release · batch · expiry'));
+        screen.append(toolbar(ctx));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const detailHost = el('div', 'statement-host');
+        const releasePanel = panel('Release queue', { subtitle: `${runs.length} runs on the day` });
+        releasePanel.append(table(
+            [
+                { label: 'Run', render: (row) => row.runNo ?? '—' },
+                { label: 'Batch', render: (row) => row.batch ?? row.batchCode ?? '—' },
+                { label: 'Machine', render: (row) => row.machine ?? '—' },
+                { label: 'Good bags', align: 'num', render: (row) => qty(row.goodBags) },
+                { label: 'Expiry', render: (row) => row.expiryDate ? dateLabel(row.expiryDate) : '—' },
+                { label: 'Status', render: (row) => stateChip(runStageLabel(row.status ?? 'qa_hold'), 'warning') },
+                {
+                    label: 'Detail',
+                    render: (row) => row.status
+                        ? button('Open', 'btn', () => { void openQaRun(ctx, row.runNo, detailHost, reasons); })
+                        : el('span', 'muted-text', '—'),
+                },
+            ],
+            runs,
+            { empty: 'No runs awaiting release' },
+        ));
+        screen.append(releasePanel);
+        screen.append(detailHost);
+
+        const specPanel = panel('QC specs', { subtitle: `${specs.length} ${specs.length === 1 ? 'spec' : 'specs'}` });
+        specPanel.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Product', key: 'productSku' },
+                { label: 'Name', key: 'name' },
+                { label: 'Tests', align: 'num', render: (row) => qty((row.tests ?? []).length) },
+                { label: 'Corrected', render: (row) => row.correctedAt ? String(row.correctedAt).slice(0, 10) : '—' },
+            ],
+            specs,
+            { empty: 'No QC specs' },
+        ));
+        if (hasGrant(ctx, 'Production.Releases.Manage')) {
+            const testColumns = [
+                { key: 'code', label: 'Code', required: true, placeholder: 'fill_volume' },
+                { key: 'name', label: 'Test', required: true, placeholder: 'Fill volume' },
+                { key: 'method', label: 'Method', placeholder: 'gravimetric' },
+                { key: 'limit', label: 'Limit', placeholder: '500 ± 10 ml' },
+                { key: 'block', label: 'Block', type: 'select', options: [['gate', 'gate'], ['micro', 'micro']], value: 'gate' },
+                { key: 'incubationHours', label: 'Hours', type: 'number', min: 0 },
+            ];
+            const readTests = (editor) => editor.rows().map((row) => {
+                const test = {
+                    code: row.code.value.trim(),
+                    name: row.name.value.trim(),
+                    method: row.method.value.trim(),
+                    limit: row.limit.value.trim(),
+                    block: row.block.value,
+                };
+                if (row.incubationHours.value) {
+                    test.incubationHours = Number(row.incubationHours.value);
+                }
+                return test;
+            });
+            const create = detailsForm('Record a QC spec', 'Record the spec', feedback, async (controls) => {
+                await api(ctx, '/production/qc-specs', {
+                    method: 'POST',
+                    body: {
+                        productSku: controls.productSku.value.trim(),
+                        code: controls.code.value.trim(),
+                        name: controls.name.value.trim(),
+                        tests: readTests(createTests),
+                    },
+                });
+                ctx.refresh();
+            });
+            create.field({ key: 'productSku', label: 'Product', required: true, placeholder: 'SACHET-BAG' });
+            create.field({ key: 'code', label: 'Spec code', required: true, placeholder: 'SACHET-01' });
+            create.field({ key: 'name', label: 'Spec name', required: true, placeholder: 'Sachet 500 ml QC spec' });
+            const createTests = rowEditor(testColumns, 'Add test', [{ block: 'gate' }]);
+            create.add(createTests.node);
+            specPanel.append(create.details);
+
+            if (specs.length > 0) {
+                const correct = detailsForm('Correct a QC spec', 'Correct the spec', feedback, async (controls) => {
+                    const chosen = specs.find((item) => String(item.id) === String(controls.spec.value));
+                    await api(ctx, `/production/qc-specs/${encodeURIComponent(chosen.id)}/corrections`, {
+                        method: 'POST',
+                        body: {
+                            tests: readTests(correctTests),
+                            note: controls.note.value.trim(),
+                        },
+                    });
+                    ctx.refresh();
+                });
+                const specSelect = correct.field({
+                    key: 'spec',
+                    label: 'Spec',
+                    type: 'select',
+                    options: specs.map((item) => [item.id, `${item.code} · ${item.productSku}`]),
+                });
+                correct.field({ key: 'note', label: 'Correction note', required: true });
+                const rowsFor = (item) => (item?.tests ?? []).map((test) => ({
+                    ...test,
+                    incubationHours: test.incubationHours ?? '',
+                }));
+                const correctTests = rowEditor(testColumns, 'Add test', rowsFor(specs[0]));
+                correct.add(correctTests.node);
+                specSelect.addEventListener('change', () => {
+                    const chosen = specs.find((item) => String(item.id) === String(specSelect.value));
+                    correctTests.setRows(rowsFor(chosen));
+                });
+                specPanel.append(correct.details);
+            }
+        }
+        screen.append(specPanel);
+
+        if (reasons.length > 0) {
+            const reasonPanel = panel('QA reasons', { subtitle: `${reasons.length} reasons` });
+            reasonPanel.append(table(
+                [
+                    { label: 'Code', key: 'code' },
+                    { label: 'Label', key: 'label' },
+                ],
+                reasons,
+                { empty: 'No QA reasons' },
+            ));
+            screen.append(reasonPanel);
+        }
+        return screen;
+    }
+
+    function qaTestFields(spec) {
+        const fields = [];
+        for (const test of spec.tests ?? []) {
+            const outcomes = test.block === 'micro'
+                ? [['pending', 'pending'], ['pass', 'pass'], ['fail', 'fail']]
+                : [['pass', 'pass'], ['fail', 'fail']];
+            fields.push({
+                key: `outcome_${test.code}`,
+                label: `${test.name} · ${test.block}`,
+                type: 'select',
+                options: outcomes,
+            });
+            fields.push({
+                key: `result_${test.code}`,
+                label: `${test.code} · result`,
+                placeholder: test.limit ?? '',
+            });
+        }
+        return fields;
+    }
+
+    function qaChecks(spec, controls) {
+        return (spec.tests ?? []).map((test) => {
+            const check = {
+                code: test.code,
+                block: test.block,
+                outcome: controls[`outcome_${test.code}`].value,
+            };
+            const result = controls[`result_${test.code}`].value.trim();
+            if (result) {
+                check.result = result;
+            }
+            return check;
+        });
+    }
+
+    async function openQaRun(ctx, runNo, host, reasons) {
+        host.replaceChildren(loadingNote());
+        let data;
+        try {
+            data = await api(ctx, `/production/runs/${encodeURIComponent(runNo)}`);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+            return;
+        }
+        const specs = (await api(ctx, '/production/qc-specs').catch(() => ({ items: [] }))).items ?? [];
+        const spec = specs.find((item) =>
+            String(item.productSku ?? '').toLowerCase() === String(data.productSku ?? '').toLowerCase())
+            ?? specs[0]
+            ?? null;
+        const feedback = feedbackBox();
+        const node = panel(`Release checklist · ${data.batchCode ?? runNo}`, {
+            subtitle: `Run ${data.runNo} · ${data.machine} · shift ${data.shift} · operator ${data.operator}`,
+            actions: button('Close', 'btn', () => host.replaceChildren()),
+        });
+        node.append(stats([
+            { label: 'Good bags', value: qty(data.goodBags), note: `${qty(data.bagsProduced)} produced · ${qty(data.bagsRejected)} rejected` },
+            { label: 'Cost per good bag · GH¢', value: data.costPerGoodBagMinor !== null && data.costPerGoodBagMinor !== undefined ? plainMoney(data.costPerGoodBagMinor) : '—', note: `cost ${money(data.totalCostMinor)}` },
+            { label: 'Expiry', value: data.expiryDate ? dateLabel(data.expiryDate) : '—' },
+            { label: 'Status', value: runStageLabel(data.status) },
+        ]));
+        node.append(kv([
+            { label: 'Batch', value: data.batchCode },
+            { label: 'Product', value: data.productName ?? data.productSku },
+            { label: 'QC spec', value: spec ? `${spec.code} · ${spec.name}` : '—' },
+            { label: 'Operator', value: data.operator },
+        ]));
+        node.append(feedback);
+
+        const decided = data.qaDecision;
+        if (decided) {
+            const lines = [
+                { label: 'Decision', value: runStageLabel(decided.result) },
+                { label: 'Sample', value: decided.sampleRef },
+                { label: 'Decided by', value: decided.decidedBy },
+                { label: 'Decided at', value: decided.decidedAt ? String(decided.decidedAt).slice(0, 16).replace('T', ' ') : '—' },
+            ];
+            if (decided.reasonLabel) {
+                lines.push({ label: 'Reason', value: decided.reasonLabel });
+            }
+            if (decided.note) {
+                lines.push({ label: 'Note', value: decided.note });
+            }
+            node.append(kv(lines));
+            if ((decided.checks ?? []).length > 0) {
+                const checkPanel = panel('Checklist', { subtitle: `${decided.checks.length} ${decided.checks.length === 1 ? 'test' : 'tests'}` });
+                checkPanel.append(table(
+                    [
+                        { label: 'Test', key: 'name' },
+                        { label: 'Block', key: 'block' },
+                        { label: 'Result', render: (row) => row.result ?? '—' },
+                        { label: 'Outcome', render: (row) => stateChip(row.outcome, row.outcome === 'fail' ? 'warning' : 'neutral') },
+                    ],
+                    decided.checks,
+                ));
+                node.append(checkPanel);
+            }
+        }
+
+        const canDecide = ['qa_hold', 'held'].includes(String(data.status)) && hasGrant(ctx, 'Production.Releases.Manage');
+        if (canDecide && !spec) {
+            node.append(el('p', 'panel-note', 'QC spec · none'));
+        } else if (canDecide && spec) {
+            const baseFields = [
+                { key: 'sampleRef', label: 'Sample', required: true, placeholder: 'LAB-2026-1201-01' },
+                { key: 'sampleTakenAt', label: 'Sample taken', type: 'datetime-local', required: true, value: localDateTimeInput() },
+                ...qaTestFields(spec),
+            ];
+            const reasonOptions = reasons.length > 0
+                ? reasons.map((item) => [item.code, item.label])
+                : [['seal_leak', 'Seal leak'], ['underfill', 'Underfill']];
+            const decisionBody = (controls, extra) => ({
+                sampleRef: controls.sampleRef.value.trim(),
+                sampleTakenAt: new Date(controls.sampleTakenAt.value).toISOString(),
+                qcSpecCode: spec.code,
+                checks: qaChecks(spec, controls),
+                ...extra,
+            });
+            node.append(collapsibleForm(
+                `Release ${qty(data.goodBags)} bags`,
+                baseFields,
+                `Release ${qty(data.goodBags)} bags`,
+                async (controls) => {
+                    await api(ctx, `/production/runs/${encodeURIComponent(data.runNo)}/release`, {
+                        method: 'POST',
+                        body: decisionBody(controls, {}),
+                    });
+                    await openQaRun(ctx, runNo, host, reasons);
+                },
+                feedback,
+            ));
+            const reasonFields = [
+                ...baseFields,
+                { key: 'reasonCode', label: 'Hold reason', type: 'select', options: reasonOptions },
+                { key: 'note', label: 'Note' },
+            ];
+            node.append(collapsibleForm(
+                'Hold · choose a reason',
+                reasonFields,
+                'Hold and quarantine',
+                async (controls) => {
+                    await api(ctx, `/production/runs/${encodeURIComponent(data.runNo)}/hold`, {
+                        method: 'POST',
+                        body: decisionBody(controls, {
+                            reasonCode: controls.reasonCode.value,
+                            note: controls.note.value.trim() || null,
+                        }),
+                    });
+                    await openQaRun(ctx, runNo, host, reasons);
+                },
+                feedback,
+            ));
+            node.append(collapsibleForm(
+                'Reject the run',
+                reasonFields,
+                'Reject the run',
+                async (controls) => {
+                    await api(ctx, `/production/runs/${encodeURIComponent(data.runNo)}/reject`, {
+                        method: 'POST',
+                        body: decisionBody(controls, {
+                            reasonCode: controls.reasonCode.value,
+                            note: controls.note.value.trim() || null,
+                        }),
+                    });
+                    await openQaRun(ctx, runNo, host, reasons);
+                },
+                feedback,
+            ));
+        }
+        host.replaceChildren(node);
+    }
+
+    const recallStatusLabels = { open: 'Open', closed: 'Closed' };
+    const noticeStateLabels = {
+        told: 'Told',
+        unreachable: 'Unreachable',
+        returned: 'Returned',
+        'not yet': 'Not yet',
+        'no phone': 'No phone',
+    };
+
+    function recallStatusLabel(status) {
+        return recallStatusLabels[String(status ?? '')] ?? (status ? String(status) : '—');
+    }
+
+    function noticeStateLabel(state) {
+        return noticeStateLabels[String(state ?? '')] ?? (state ? String(state) : '—');
+    }
+
+    async function renderBatches(ctx) {
+        const data = await api(ctx, '/production/batches');
+        const batches = data.items ?? [];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Batch lineage · expiry · recall'));
+        screen.append(toolbar(ctx, { date: false }));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const detailHost = el('div', 'statement-host');
+        const batchesPanel = panel('Batches', { subtitle: `${data.total ?? batches.length} released batches` });
+        batchesPanel.append(table(
+            [
+                { label: 'Batch', render: (row) => row.code ?? '—' },
+                { label: 'Run', render: (row) => row.runNo ?? '—' },
+                { label: 'Product', render: (row) => `${row.productName ?? row.productSku ?? '—'}` },
+                { label: 'Good bags', align: 'num', render: (row) => qty(row.goodBags) },
+                { label: 'Cost per good bag · GH¢', align: 'num', render: (row) => plainMoney(row.costPerGoodBagMinor) },
+                { label: 'Expiry', render: (row) => row.expiryDate ? dateLabel(row.expiryDate) : '—' },
+                { label: 'Released', render: (row) => row.releasedAt ? row.releasedAt.slice(0, 16).replace('T', ' ') : '—' },
+                { label: 'Recall', render: (row) => row.recalled ? stateChip(row.recallNo ?? 'Recalled', 'warning') : '—' },
+                {
+                    label: 'Detail',
+                    render: (row) => row.recallNo
+                        ? button('Open recall', 'btn', () => { void openRecall(ctx, row.recallNo, detailHost, feedback); })
+                        : el('span', 'muted-text', '—'),
+                },
+            ],
+            batches,
+            { empty: 'No batches' },
+        ));
+        const openBatches = batches.filter((row) => !row.recalled && !row.recallNo);
+        if (hasGrant(ctx, 'Production.Releases.Manage') && openBatches.length > 0) {
+            batchesPanel.append(collapsibleForm(
+                'Start recall',
+                [
+                    {
+                        key: 'batch',
+                        label: 'Batch',
+                        type: 'select',
+                        options: openBatches.map((row) => [row.code, `${row.code} · ${row.productName ?? row.productSku ?? ''}`]),
+                    },
+                    { key: 'reason', label: 'Reason', required: true, placeholder: 'Seal integrity check' },
+                ],
+                'Start recall',
+                async (controls) => {
+                    await api(ctx, `/production/batches/${encodeURIComponent(controls.batch.value)}/recalls`, {
+                        method: 'POST',
+                        body: { reason: controls.reason.value.trim() },
+                    });
+                    ctx.refresh();
+                },
+                feedback,
+            ));
+        }
+        if (hasGrant(ctx, 'Production.Runs.Write') && batches.length > 0) {
+            const allocation = detailsForm('Record an allocation', 'Record the allocation', feedback, async (controls) => {
+                await api(ctx, `/production/batches/${encodeURIComponent(controls.batch.value)}/allocations`, {
+                    method: 'POST',
+                    body: {
+                        kind: controls.kind.value,
+                        bags: Number(controls.bags.value || 0),
+                        tripNo: controls.tripNo.value.trim() || null,
+                        stopSeq: controls.stopSeq.value ? Number(controls.stopSeq.value) : null,
+                        customerCode: controls.customerCode.value.trim() || null,
+                        documents: controls.documents.value.trim() || null,
+                        valueMinor: moneyInput(controls, 'value'),
+                        occurredOn: controls.occurredOn.value || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            allocation.field({
+                key: 'batch',
+                label: 'Batch',
+                type: 'select',
+                options: batches.map((item) => [item.code, `${item.code} · ${item.productName ?? item.productSku ?? ''}`]),
+            });
+            allocation.field({
+                key: 'kind',
+                label: 'Kind',
+                type: 'select',
+                options: [
+                    ['delivered', 'delivered'],
+                    ['unsold_return', 'unsold_return'],
+                    ['on_vehicle', 'on_vehicle'],
+                    ['wasted', 'wasted'],
+                ],
+            });
+            allocation.field({ key: 'bags', label: 'Bags', type: 'number', min: 1, required: true });
+            allocation.field({ key: 'tripNo', label: 'Trip', placeholder: 'T-1201-A' });
+            allocation.field({ key: 'stopSeq', label: 'Stop', type: 'number', min: 1 });
+            allocation.field({ key: 'customerCode', label: 'Customer', placeholder: 'C-001' });
+            allocation.field({ key: 'documents', label: 'Documents', placeholder: 'SR-1201-A01' });
+            allocation.field({ key: 'value', label: 'Value · GH¢', type: 'number', min: 0, step: '0.01' });
+            allocation.field({ key: 'occurredOn', label: 'Occurred on', type: 'date', value: ctx.businessDate });
+            batchesPanel.append(allocation.details);
+        }
+        screen.append(batchesPanel);
+        screen.append(detailHost);
+        return screen;
+    }
+
+    async function openRecall(ctx, recallNo, host, feedback) {
+        host.replaceChildren(loadingNote());
+        let data;
+        let notices;
+        try {
+            [data, notices] = await Promise.all([
+                api(ctx, `/production/recalls/${encodeURIComponent(recallNo)}`),
+                api(ctx, `/production/recalls/${encodeURIComponent(recallNo)}/notices`),
+            ]);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+            return;
+        }
+        const closed = String(data.status) === 'closed';
+        const actions = el('div', 'action-row');
+        if (!closed && hasGrant(ctx, 'Production.Releases.Manage')) {
+            const close = button('Close recall', 'btn btn-primary', () => {});
+            close.addEventListener('click', actionRunner(close, feedback, async () => {
+                await api(ctx, `/production/recalls/${encodeURIComponent(data.recallNo)}/close`, { method: 'POST' });
+                await openRecall(ctx, recallNo, host, feedback);
+            }));
+            actions.append(close);
+        }
+        if (closed && hasGrant(ctx, 'Receivables.CreditNotes.Write')) {
+            const credit = button('Credit the recall', 'btn', () => {});
+            credit.addEventListener('click', actionRunner(credit, feedback, async () => {
+                await api(ctx, `/production/recalls/${encodeURIComponent(data.recallNo)}/credit`, { method: 'POST' });
+                await openRecall(ctx, recallNo, host, feedback);
+            }));
+            actions.append(credit);
+        }
+
+        const node = panel(`Recall · ${data.recallNo}`, {
+            subtitle: `${data.batchCode} · ${data.reason || '—'} · ${recallStatusLabel(data.status)}`,
+            actions: button('Close', 'btn', () => host.replaceChildren()),
+        });
+        node.append(stats([
+            { label: 'Good bags', value: qty(data.goodBags) },
+            { label: 'Delivered', value: qty(data.deliveredBags) },
+            { label: 'Depot', value: qty(data.depotBags) },
+            { label: 'Vehicle', value: qty(data.vehicleBags) },
+            { label: 'Quarantine', value: qty(data.quarantinedBags) },
+            { label: 'Status', value: recallStatusLabel(data.status) },
+        ]));
+        node.append(kv([
+            { label: 'Batch', value: data.batchCode },
+            { label: 'Raised by', value: `${data.raisedBy} · ${String(data.raisedAt ?? '').slice(0, 16).replace('T', ' ')}` },
+            { label: 'Cost per good bag · GH¢', value: plainMoney(data.costPerGoodBagMinor) },
+            { label: 'Value · GH¢', value: plainMoney(data.valueMinor) },
+            { label: 'Notices', value: `${notices.told ?? 0} told · ${notices.unreachable ?? 0} unreachable · ${notices.pending ?? 0} pending` },
+        ]));
+        if (actions.childNodes.length > 0) {
+            node.append(actions);
+        }
+        const recallChecks = checks(data.checks);
+        if (recallChecks) {
+            node.append(recallChecks);
+        }
+
+        const noticePanel = panel('Notices', { subtitle: `${notices.stops ?? 0} stops · ${notices.bags ?? 0} bags` });
+        noticePanel.append(table(
+            [
+                { label: 'Stop', align: 'num', render: (row) => qty(row.stopSeq) },
+                { label: 'Customer', key: 'customerName' },
+                { label: 'Bags', align: 'num', render: (row) => qty(row.bags) },
+                { label: 'Told', render: (row) => stateChip(noticeStateLabel(row.state), row.state === 'unreachable' ? 'warning' : 'neutral') },
+                { label: 'Returned', align: 'num', render: (row) => qty(row.returnedBags) },
+                { label: 'Written off', align: 'num', render: (row) => qty(row.writtenOffBags) },
+                { label: 'Action', render: (row) => row.action || '—' },
+                { label: 'Note', render: (row) => row.note || '—' },
+            ],
+            notices.rows ?? [],
+            { empty: 'No stops on this recall' },
+        ));
+        if (!closed && hasGrant(ctx, 'Production.Releases.Manage') && (notices.rows ?? []).length > 0) {
+            noticePanel.append(collapsibleForm(
+                'Record a notice',
+                [
+                    {
+                        key: 'stopId',
+                        label: 'Stop',
+                        type: 'select',
+                        options: notices.rows.map((row) => [
+                            row.stopId,
+                            `${row.stopSeq} · ${row.customerName} · ${row.bags} bags`,
+                        ]),
+                    },
+                    {
+                        key: 'outcome',
+                        label: 'Outcome',
+                        type: 'select',
+                        options: [
+                            ['told', 'Told'],
+                            ['unreachable', 'Unreachable'],
+                            ['returned', 'Returned'],
+                            ['written_off', 'Written off'],
+                        ],
+                    },
+                    { key: 'bags', label: 'Bags', type: 'number', min: 0 },
+                    { key: 'note', label: 'Note' },
+                ],
+                'Record notice',
+                async (controls) => {
+                    await api(ctx, `/production/recalls/${encodeURIComponent(data.recallNo)}/notices`, {
+                        method: 'POST',
+                        body: {
+                            stopId: Number(controls.stopId.value),
+                            outcome: controls.outcome.value,
+                            bags: controls.bags.value ? Number(controls.bags.value) : null,
+                            note: controls.note.value.trim() || null,
+                        },
+                    });
+                    await openRecall(ctx, recallNo, host, feedback);
+                },
+                feedback,
+            ));
+        }
+        const noticeChecks = checks(notices.checks);
+        if (noticeChecks) {
+            noticePanel.append(noticeChecks);
+        }
+        node.append(noticePanel);
+
+        if ((data.custody ?? []).length > 0) {
+            const custodyPanel = panel('Custody', { subtitle: `${data.custody.length} lanes` });
+            custodyPanel.append(table(
+                [
+                    { label: 'Custody', key: 'custody' },
+                    { label: 'Bags', align: 'num', render: (row) => qty(row.bags) },
+                    { label: 'Value', align: 'num', render: (row) => plainMoney(row.valueMinor) },
+                    { label: 'Action', key: 'action' },
+                    { label: 'Stock', key: 'stockMovement' },
+                ],
+                data.custody,
+            ));
+            node.append(custodyPanel);
+        }
+
+        if (data.money) {
+            const moneyPanel = panel('Recall money · GH¢', { subtitle: `${data.money.documents} documents` });
+            moneyPanel.append(stats([
+                { label: 'Gross', value: money(data.money.grossMinor) },
+                { label: 'Tax', value: money(data.money.taxMinor) },
+                { label: 'Refund', value: money(data.money.refundMinor) },
+                { label: 'Loss at cost', value: money(data.money.lossAtCostMinor) },
+            ]));
+            const moneyChecks = checks(data.money.checks);
+            if (moneyChecks) {
+                moneyPanel.append(moneyChecks);
+            }
+            node.append(moneyPanel);
+        }
+        host.replaceChildren(node);
+    }
+
+    async function renderGoodsReceived(ctx) {
+        const [data, suppliersData] = await Promise.all([
+            api(ctx, '/stock/goods-received'),
+            api(ctx, '/payables/suppliers').catch(() => ({ items: [] })),
+        ]);
+        const suppliers = suppliersData.items ?? [];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Goods received · raw materials · lots'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Documents', value: qty(data.total ?? (data.items ?? []).length) },
+            { label: 'Quantity', value: num(data.totalQuantity, 1) },
+            { label: 'Value', value: money(data.totalValueMinor) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const panelNode = panel('Goods received');
+        panelNode.append(table(
+            [
+                { label: 'Document', render: (row) => row.docNo ?? '—' },
+                { label: 'Date', render: (row) => row.businessDate ? dateLabel(row.businessDate) : '—' },
+                { label: 'Supplier', render: (row) => row.supplierName ?? row.supplierCode ?? '—' },
+                { label: 'Delivery note', render: (row) => row.deliveryNote ?? '—' },
+                { label: 'Lines', align: 'num', render: (row) => qty(row.linesCount) },
+                { label: 'Quantity', align: 'num', render: (row) => num(row.totalQuantity, 1) },
+                { label: 'Value', align: 'num', render: (row) => plainMoney(row.totalValueMinor) },
+                { label: 'Status', render: (row) => stateChip(row.status ?? 'Received') },
+            ],
+            data.items ?? [],
+            { empty: 'No goods received' },
+        ));
+
+        if (hasGrant(ctx, 'Stock.GoodsReceived.Write')) {
+            const grn = detailsForm('Record goods received', 'Record the goods', feedback, async (controls) => {
+                const lines = grnLines.rows().map((row) => ({
+                    materialCode: row.materialCode.value.trim(),
+                    description: row.description.value.trim(),
+                    lot: row.lot.value.trim(),
+                    quantity: Number(row.quantity.value || 0),
+                    unit: row.unit.value.trim(),
+                    unitCostMinor: Math.round(Number(row.unitCost.value || 0) * 100),
+                }));
+                await api(ctx, '/stock/goods-received', {
+                    method: 'POST',
+                    body: {
+                        docNo: controls.docNo.value.trim(),
+                        businessDate: controls.businessDate.value,
+                        supplierCode: controls.supplierCode.value || null,
+                        deliveryNote: controls.deliveryNote.value.trim(),
+                        receivedBy: controls.receivedBy.value.trim(),
+                        location: controls.location.value,
+                        currency: 'GHS',
+                        lines,
+                    },
+                });
+                ctx.refresh();
+            });
+            grn.field({ key: 'docNo', label: 'Document', required: true, placeholder: 'GR-0001' });
+            grn.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            grn.field({
+                key: 'supplierCode',
+                label: 'Supplier',
+                type: 'select',
+                options: [['', '—'], ...suppliers.map((item) => [item.code, `${item.code} · ${item.name}`])],
+            });
+            grn.field({ key: 'deliveryNote', label: 'Delivery note', required: true, placeholder: 'DN-2026-118' });
+            grn.field({ key: 'receivedBy', label: 'Received by', required: true, value: ctx.session?.user?.name ?? '' });
+            grn.field({
+                key: 'location',
+                label: 'Location',
+                type: 'select',
+                options: [['depot', 'Depot'], ['quarantine', 'Quarantine']],
+            });
+            const grnLines = rowEditor(
+                [
+                    { key: 'materialCode', label: 'Material', required: true, placeholder: 'Film' },
+                    { key: 'description', label: 'Description', required: true, placeholder: 'BOPP film 30 kg' },
+                    { key: 'lot', label: 'Lot', required: true, placeholder: 'FL-2026-119' },
+                    { key: 'quantity', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'unit', label: 'Unit', required: true, value: 'kg' },
+                    { key: 'unitCost', label: 'Unit cost · GH¢', type: 'number', min: 0, step: '0.01', required: true },
+                ],
+                'Add line',
+                [{ unit: 'kg' }],
+            );
+            grn.add(grnLines.node);
+            panelNode.append(grn.details);
+        }
+        screen.append(panelNode);
+        return screen;
+    }
+
+    const loadOutStatusLabels = {
+        ready: 'Ready',
+        loaded: 'Loaded',
+        pending_approval: 'Pending approval',
+    };
+    const gateStatusLabels = {
+        cash_at_stop: 'Cash at stop',
+        approved: 'Approved',
+        pending_approval: 'Pending approval',
+    };
+
+    function loadOutStatusLabel(status) {
+        return loadOutStatusLabels[String(status ?? '')] ?? (status ? String(status) : '—');
+    }
+
+    function gateStatusLabel(status) {
+        return gateStatusLabels[String(status ?? '')] ?? (status ? String(status) : '—');
+    }
+
+    async function renderLoadOut(ctx) {
+        const [data, routesData] = await Promise.all([
+            api(ctx, '/dispatch/load-outs'),
+            api(ctx, '/dispatch/routes').catch(() => ({ items: [] })),
+        ]);
+        const routes = routesData.items ?? [];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Load-out · custody · credit gate'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Load-outs', value: qty(data.total ?? (data.items ?? []).length) },
+            { label: 'Planned bags', value: qty(data.plannedBags) },
+            { label: 'Credit', value: money(data.creditMinor) },
+            { label: 'Pending approval', value: qty(data.pendingApproval) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const detailHost = el('div', 'statement-host');
+        const panelNode = panel('Load-outs');
+        panelNode.append(table(
+            [
+                { label: 'Trip', render: (row) => row.tripNo ?? '—' },
+                { label: 'Route', render: (row) => `${row.routeName ?? '—'} · v${row.routeVersion ?? '—'}` },
+                { label: 'Rider', render: (row) => row.riderName ?? row.riderCode ?? '—' },
+                { label: 'Vehicle', render: (row) => row.vehiclePlate ?? '—' },
+                { label: 'Planned bags', align: 'num', render: (row) => qty(row.plannedBags) },
+                { label: 'Credit', align: 'num', render: (row) => plainMoney(row.creditMinor) },
+                { label: 'Cash', align: 'num', render: (row) => plainMoney(row.cashMinor) },
+                { label: 'Blocked', align: 'num', render: (row) => qty(row.blockedBags) },
+                { label: 'Value', align: 'num', render: (row) => plainMoney(row.totalValueMinor) },
+                { label: 'Status', render: (row) => stateChip(loadOutStatusLabel(row.status), row.confirmable ? 'warning' : 'neutral') },
+                {
+                    label: 'Action',
+                    render: (row) => {
+                        if (!row.confirmable) {
+                            return el('span', 'muted-text', '—');
+                        }
+                        const confirm = button('Confirm load-out', 'btn', () => {});
+                        confirm.addEventListener('click', actionRunner(confirm, feedback, async () => {
+                            await api(ctx, `/dispatch/load-outs/${encodeURIComponent(row.tripNo)}/confirm`, { method: 'POST' });
+                            ctx.refresh();
+                        }));
+                        return confirm;
+                    },
+                },
+                {
+                    label: 'Detail',
+                    render: (row) => button('Open', 'btn', () => { void openLoadOut(ctx, row.tripNo, detailHost); }),
+                },
+            ],
+            data.items ?? [],
+            { empty: 'No load-outs' },
+        ));
+
+        if (hasGrant(ctx, 'Dispatch.LoadOut.Write') && routes.length > 0) {
+            const form = detailsForm('Record a load-out', 'Record the load-out', feedback, async (controls) => {
+                await api(ctx, '/dispatch/load-outs', {
+                    method: 'POST',
+                    body: {
+                        tripNo: controls.tripNo.value.trim(),
+                        businessDate: ctx.businessDate,
+                        routeName: controls.routeName.value,
+                        productSku: controls.productSku.value.trim(),
+                        stops: stopControls.map((entry) => ({
+                            seq: entry.stop.sequence,
+                            customerCode: entry.stop.customerCode,
+                            plannedBags: Number(entry.planned.value || 0),
+                            creditBags: Number(entry.credit.value || 0),
+                            creditRequestBags: Number(entry.request.value || 0),
+                        })),
+                    },
+                });
+                ctx.refresh();
+            });
+            form.field({ key: 'tripNo', label: 'Trip', required: true, placeholder: 'T-1201-C' });
+            form.field({
+                key: 'routeName',
+                label: 'Route',
+                type: 'select',
+                options: routes.map((route) => [
+                    route.name,
+                    `${route.name} · ${route.weekday ? route.weekday.charAt(0).toUpperCase() + route.weekday.slice(1) : ''}`,
+                ]),
+            });
+            form.field({ key: 'productSku', label: 'Product', required: true, value: 'SACHET-BAG' });
+            const stopBox = el('div', 'inline-rows');
+            const stopControls = [];
+            form.add(stopBox);
+            const renderStops = () => {
+                stopBox.replaceChildren();
+                stopControls.length = 0;
+                const route = routes.find((item) => item.name === form.controls.routeName.value);
+                const version = (route?.versions ?? [])[0];
+                if (!version) {
+                    stopBox.append(el('p', 'panel-note', 'Route · no stops'));
+                    return;
+                }
+                for (const stop of version.stops ?? []) {
+                    const row = el('div', 'inline-row');
+                    const planned = fieldControl({
+                        label: `${stop.customerName} · planned`,
+                        type: 'number',
+                        min: 0,
+                        value: stop.defaultBags,
+                    });
+                    const credit = fieldControl({
+                        label: `${stop.customerName} · credit`,
+                        type: 'number',
+                        min: 0,
+                        value: 0,
+                    });
+                    const request = fieldControl({
+                        label: `${stop.customerName} · credit request`,
+                        type: 'number',
+                        min: 0,
+                        value: 0,
+                    });
+                    row.append(planned.wrap, credit.wrap, request.wrap);
+                    stopControls.push({ stop, planned: planned.control, credit: credit.control, request: request.control });
+                    stopBox.append(row);
+                }
+            };
+            form.controls.routeName.addEventListener('change', renderStops);
+            renderStops();
+            panelNode.append(form.details);
+        }
+        screen.append(panelNode);
+        screen.append(detailHost);
+        return screen;
+    }
+
+    async function openLoadOut(ctx, tripNo, host) {
+        host.replaceChildren(loadingNote());
+        let data;
+        try {
+            data = await api(ctx, `/dispatch/load-outs/${encodeURIComponent(tripNo)}`);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+            return;
+        }
+        const node = panel(`Load-out · ${data.tripNo}`, {
+            subtitle: `${data.riderName} · ${data.vehiclePlate} · ${data.routeName} · ${dateLabel(data.businessDate)}`,
+            actions: button('Close', 'btn', () => host.replaceChildren()),
+        });
+        node.append(stats([
+            { label: 'Planned bags', value: qty(data.plannedBags) },
+            { label: 'Credit', value: money(data.creditMinor), note: `${qty(data.creditBags)} bags` },
+            { label: 'Cash', value: money(data.cashMinor), note: `${qty(data.cashBags)} bags` },
+            { label: 'Blocked', value: qty(data.blockedBags), note: money(data.blockedMinor) },
+            { label: 'Value', value: money(data.totalValueMinor), note: loadOutStatusLabel(data.status) },
+        ]));
+        node.append(kv([
+            { label: 'Route', value: `${data.routeName} · v${data.routeVersion}` },
+            { label: 'Vehicle', value: `${data.vehiclePlate} · ${data.vehicleType}` },
+            { label: 'Rider', value: data.riderName },
+            { label: 'Status', value: loadOutStatusLabel(data.status) },
+        ]));
+        if ((data.stops ?? []).length > 0) {
+            const stopsPanel = panel('Stops', { subtitle: `${data.stops.length} stops` });
+            stopsPanel.append(table(
+                [
+                    { label: 'Stop', align: 'num', render: (row) => qty(row.sequence) },
+                    { label: 'Customer', key: 'customerName' },
+                    { label: 'Planned', align: 'num', render: (row) => qty(row.plannedBags) },
+                    { label: 'Credit', align: 'num', render: (row) => qty(row.creditBags) },
+                    { label: 'Cash', align: 'num', render: (row) => qty(row.cashBags) },
+                    { label: 'Blocked', align: 'num', render: (row) => qty(row.blockedBags) },
+                    { label: 'Gate', render: (row) => stateChip(gateStatusLabel(row.gateStatus), row.blockedBags > 0 ? 'warning' : 'neutral') },
+                ],
+                data.stops,
+            ));
+            node.append(stopsPanel);
+        }
+        if ((data.batches ?? []).length > 0) {
+            const batchCount = data.batches.length;
+            const batchPanel = panel('Batches', { subtitle: `${batchCount} ${batchCount === 1 ? 'batch' : 'batches'}` });
+            batchPanel.append(table(
+                [
+                    { label: 'Batch', key: 'batchCode' },
+                    { label: 'Expiry', render: (row) => dateLabel(row.expiryDate) },
+                    { label: 'Bags', align: 'num', render: (row) => qty(row.bags) },
+                    { label: 'Unit cost', align: 'num', render: (row) => plainMoney(row.unitCostMinor) },
+                ],
+                data.batches,
+            ));
+            node.append(batchPanel);
+        }
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            node.append(checkNode);
+        }
+        host.replaceChildren(node);
+    }
+
+    const varianceReasons = {
+        cash_short: 'Cash short',
+        cash_over: 'Cash over',
+        short_delivery: 'Short delivery',
+        unsold: 'Unsold',
+    };
+
+    function varianceReasonLabel(code) {
+        if (!code) {
+            return '—';
+        }
+        return varianceReasons[code] ?? code;
+    }
+
+    function actorLabel(value) {
+        if (!value) {
+            return '—';
+        }
+        const names = {
+            'u-owner': 'Auntie Akos',
+            'u-qa': 'Auntie Akos',
+            'u-sup': 'Yaw Mensah',
+            'u-acct': 'Comfort Boateng',
+        };
+        return names[value] ?? value;
+    }
+
+    function tripStatusLabel(row) {
+        if (Number(row.varianceMinor ?? 0) !== 0 && row.ownerApprovedBy) {
+            return 'variance approved';
+        }
+        return row.status ?? '—';
+    }
+
+    async function fetchDispatchData(ctx) {
+        const live = await api(ctx, `/dispatch/daily?${dateQuery(ctx)}`);
+        if ((live.rows ?? []).length > 0) {
+            return { data: live, live: true };
+        }
+        try {
+            const legacy = await api(ctx, `/dispatch/summary?${dateQuery(ctx)}`);
+            if ((legacy.rows ?? []).length > 0) {
+                const rows = legacy.rows.map((row) => ({
+                    ...row,
+                    status: row.varianceMinor !== 0 ? 'variance' : 'settled',
+                }));
+                const cashMinor = rows.reduce((sum, row) => sum + Number(row.cashMinor ?? 0), 0);
+                const momoMinor = rows.reduce((sum, row) => sum + Number(row.momoMinor ?? 0), 0);
+                const creditMinor = rows.reduce((sum, row) => sum + Number(row.creditMinor ?? 0), 0);
+                const varianceMinor = rows.reduce((sum, row) => sum + Number(row.varianceMinor ?? 0), 0);
+                return {
+                    data: { ...legacy, rows, cashMinor, momoMinor, creditMinor, varianceMinor, checks: [] },
+                    live: false,
+                };
+            }
+        } catch {
+            // The live view is the primary contract; the fixture summary is additive.
+        }
+        return { data: live, live: true };
+    }
+
+    async function renderDispatch(ctx) {
+        const { data, live } = await fetchDispatchData(ctx);
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(`${dateLabel(data.businessDate)} · ${data.trips ?? 0} trips`));
+        screen.append(toolbar(ctx));
+
+        const cashTotal = data.cashMinor ?? 0;
+        const momoTotal = data.momoMinor ?? 0;
+        const collected = cashTotal + momoTotal;
+        screen.append(stats([
+            { label: 'Trips', value: qty(data.trips), note: `${data.vehiclesActive ?? 0} vehicles` },
+            {
+                label: 'Stops served',
+                value: `${data.stopsServed ?? 0} of ${data.stopsPlanned ?? 0}`,
+                note: `${data.stopsSkipped ?? 0} skipped`,
+            },
+            { label: 'Bags delivered', value: qty(data.bagsDelivered), note: `of ${qty(data.bagsLoaded)} loaded` },
+            { label: 'Returned', value: qty(data.bagsReturned), note: 'unsold' },
+            { label: 'Collected', value: money(collected), note: 'cash + confirmed MoMo' },
+            {
+                label: 'Variance',
+                value: signedMoney(data.varianceMinor ?? 0),
+                note: data.varianceMinor ? 'Cash short · 1 trip' : '—',
+                tone: data.varianceMinor ? 'warning' : 'neutral',
+            },
+        ]));
+
+        const dispatchPanel = panel('Trips', {
+            subtitle: live ? 'Daily dispatch' : 'Fixture day · dispatch summary',
+        });
+        dispatchPanel.append(table(
+            [
+                { label: 'Vehicle', render: (row) => row.vehicle ?? '—' },
+                { label: 'Rider', render: (row) => row.rider ?? '—' },
+                { label: 'Route', render: (row) => row.routeName ?? '—' },
+                { label: 'Stops', render: (row) => `${row.stopsServed ?? 0} of ${row.stopsPlanned ?? 0}` },
+                { label: 'Bags', render: (row) => `${row.delivered ?? row.bagsDelivered ?? 0} of ${row.loaded ?? row.bagsLoaded ?? 0}` },
+                { label: 'Cash', align: 'num', render: (row) => plainMoney(row.cashMinor) },
+                { label: 'MoMo', align: 'num', render: (row) => plainMoney(row.momoMinor) },
+                { label: 'Credit', align: 'num', render: (row) => plainMoney(row.creditMinor) },
+                { label: 'Variance', align: 'num', render: (row) => plainMoney(row.varianceMinor) },
+                { label: 'Status', render: (row) => stateChip(row.status ?? '—', row.varianceMinor ? 'warning' : 'neutral') },
+            ],
+            data.rows ?? [],
+            {
+                empty: 'No trips dispatched',
+                footer: {
+                    Vehicle: 'Total',
+                    Rider: `${data.trips ?? 0} trips`,
+                    Route: `${data.rows?.length ?? 0} routes`,
+                    Stops: `${data.stopsServed ?? 0} of ${data.stopsPlanned ?? 0}`,
+                    Bags: `${data.bagsDelivered ?? 0} of ${data.bagsLoaded ?? 0}`,
+                    Cash: plainMoney(cashTotal),
+                    MoMo: plainMoney(momoTotal),
+                    Credit: plainMoney(data.creditMinor ?? 0),
+                    Variance: plainMoney(data.varianceMinor ?? 0),
+                },
+            },
+        ));
+        dispatchPanel.append(el('p', 'panel-note', `Skipped stops · ${data.stopsSkipped ?? 0} · not deliveries`));
+        screen.append(dispatchPanel);
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    function liveSettlementRow(loadOut, posted) {
+        const stops = loadOut.stops ?? [];
+        return {
+            tripNo: loadOut.tripNo,
+            rider: loadOut.riderName ?? loadOut.riderCode ?? '—',
+            vehicle: loadOut.vehiclePlate ?? '—',
+            vehicleType: loadOut.vehicleType ?? '—',
+            routeName: loadOut.routeName,
+            routeVersion: loadOut.routeVersion,
+            stopsServed: posted ? (posted.stops ?? []).filter((stop) => stop.outcome !== 'skipped').length : 0,
+            stopsPlanned: stops.length,
+            sold: posted ? posted.soldBags : 0,
+            loaded: loadOut.plannedBags,
+            valueLoadedMinor: loadOut.totalValueMinor,
+            cashMinor: posted ? posted.cashMinor : 0,
+            momoMinor: posted ? posted.momoMinor : 0,
+            creditMinor: posted ? posted.creditMinor : 0,
+            unsoldValueMinor: posted ? posted.unsoldMinor : 0,
+            accountedMinor: posted ? posted.accountedMinor : 0,
+            varianceMinor: posted ? posted.varianceMinor : 0,
+            varianceReason: posted ? posted.varianceReason : null,
+            status: posted ? (Number(posted.varianceMinor ?? 0) !== 0 ? 'variance pending' : 'settled') : 'loaded',
+            live: true,
+            posted: Boolean(posted),
+        };
+    }
+
+    async function renderSettlement(ctx) {
+        const [data, loadOutsData] = await Promise.all([
+            fetchSettlementTrips(ctx),
+            api(ctx, '/dispatch/load-outs').catch(() => ({ items: [] })),
+        ]);
+        const fixtureTrips = (data.trips ?? []).map((row) => ({ ...row, live: false, posted: true }));
+        const loaded = (loadOutsData.items ?? []).filter((row) => row.status === 'loaded');
+        const postedDocs = await Promise.all(loaded.map(async (row) => {
+            try {
+                return await api(ctx, `/settlement/trips/${encodeURIComponent(row.tripNo)}`);
+            } catch {
+                return null;
+            }
+        }));
+        const known = new Set(fixtureTrips.map((row) => String(row.tripNo).toUpperCase()));
+        const liveTrips = loaded
+            .map((row, index) => liveSettlementRow(row, postedDocs[index]))
+            .filter((row) => !known.has(String(row.tripNo).toUpperCase()));
+        const trips = [...fixtureTrips, ...liveTrips];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(`${dateLabel(data.businessDate)} · route settlement`));
+        screen.append(toolbar(ctx));
+
+        const detailHost = el('div', 'statement-host');
+        const settlementPanel = panel('Trips', { subtitle: `${trips.length} trips` });
+        settlementPanel.append(table(
+            [
+                { label: 'Trip', key: 'tripNo' },
+                { label: 'Rider', key: 'rider' },
+                { label: 'Vehicle', render: (row) => `${row.vehicle ?? '—'} · ${row.vehicleType ?? '—'}` },
+                { label: 'Route', render: (row) => `${row.routeName ?? '—'} · v${row.routeVersion ?? '—'}` },
+                { label: 'Stops', render: (row) => `${row.stopsServed ?? 0} of ${row.stopsPlanned ?? 0}` },
+                { label: 'Bags', render: (row) => `${row.sold ?? 0} of ${row.loaded ?? 0}` },
+                { label: 'Value loaded', align: 'num', render: (row) => plainMoney(row.valueLoadedMinor) },
+                { label: 'Cash', align: 'num', render: (row) => plainMoney(row.cashMinor) },
+                { label: 'MoMo', align: 'num', render: (row) => plainMoney(row.momoMinor) },
+                { label: 'Credit', align: 'num', render: (row) => plainMoney(row.creditMinor) },
+                { label: 'Unsold', align: 'num', render: (row) => plainMoney(row.unsoldValueMinor) },
+                { label: 'Accounted', align: 'num', render: (row) => plainMoney(row.accountedMinor) },
+                { label: 'Variance', align: 'num', render: (row) => signedMoney(row.varianceMinor) },
+                { label: 'Reason', render: (row) => varianceReasonLabel(row.varianceReason) },
+                { label: 'Status', render: (row) => stateChip(tripStatusLabel(row), row.varianceMinor ? 'warning' : 'neutral') },
+                {
+                    label: 'Detail',
+                    render: (row) => button('Open', 'btn', () => {
+                        if (row.live) {
+                            void openLiveSettlement(ctx, row.tripNo, detailHost);
+                        } else {
+                            void openTripDetail(ctx, row.tripNo, detailHost);
+                        }
+                    }),
+                },
+            ],
+            trips,
+            {
+                empty: 'No trips',
+                footer: {
+                    Trip: 'Total',
+                    Rider: `${trips.length} trips`,
+                    'Value loaded': plainMoney(trips.reduce((sum, row) => sum + Number(row.valueLoadedMinor ?? 0), 0)),
+                    Cash: plainMoney(trips.reduce((sum, row) => sum + Number(row.cashMinor ?? 0), 0)),
+                    MoMo: plainMoney(trips.reduce((sum, row) => sum + Number(row.momoMinor ?? 0), 0)),
+                    Credit: plainMoney(trips.reduce((sum, row) => sum + Number(row.creditMinor ?? 0), 0)),
+                    Accounted: plainMoney(trips.reduce((sum, row) => sum + Number(row.accountedMinor ?? 0), 0)),
+                    Variance: signedMoney(trips.reduce((sum, row) => sum + Number(row.varianceMinor ?? 0), 0)),
+                },
+            },
+        ));
+        screen.append(settlementPanel);
+        screen.append(detailHost);
+        return screen;
+    }
+
+    function settlementDetailPanel(ctx, data, host) {
+        const node = panel(`Settlement · ${data.tripNo}`, {
+            subtitle: `${data.riderName ?? data.rider ?? ''} · ${data.vehiclePlate ?? ''} · ${data.routeName ?? ''}`.trim(),
+            actions: button('Close', 'btn', () => host.replaceChildren()),
+        });
+        node.append(stats([
+            { label: 'Loaded', value: qty(data.loadedBags) },
+            { label: 'Sold', value: qty(data.soldBags) },
+            { label: 'Returned', value: qty(data.returnedBags) },
+            { label: 'Value loaded', value: money(data.valueLoadedMinor) },
+            { label: 'Accounted', value: money(data.accountedMinor) },
+            { label: 'Variance', value: signedMoney(data.varianceMinor), tone: data.varianceMinor ? 'warning' : 'neutral' },
+        ]));
+        node.append(kv([
+            { label: 'Status', value: tripStatusLabel(data) },
+            { label: 'Route', value: `${data.routeName ?? '—'} · v${data.routeVersion ?? '—'}` },
+            { label: 'Rider', value: data.riderName ?? '—' },
+            { label: 'Vehicle', value: `${data.vehiclePlate ?? '—'} · ${data.vehicleType ?? '—'}` },
+            { label: 'Variance reason', value: varianceReasonLabel(data.varianceReason) },
+        ]));
+        if (data.varianceNote) {
+            node.append(el('p', 'panel-note', data.varianceNote));
+        }
+        if ((data.stops ?? []).length > 0) {
+            const stopsPanel = panel('Stops', { subtitle: `${data.stops.length} stops` });
+            stopsPanel.append(table(
+                [
+                    { label: 'Stop', align: 'num', render: (row) => qty(row.sequence) },
+                    { label: 'Customer', key: 'customerName' },
+                    { label: 'Outcome', render: (row) => stateChip(row.outcome, row.outcome === 'skipped' ? 'warning' : 'neutral') },
+                    { label: 'Delivered', align: 'num', render: (row) => qty(row.deliveredBags) },
+                    { label: 'Returned', align: 'num', render: (row) => qty(row.returnedBags) },
+                    { label: 'Cash', align: 'num', render: (row) => plainMoney(row.cashMinor) },
+                    { label: 'MoMo', align: 'num', render: (row) => plainMoney(row.momoMinor) },
+                    { label: 'Credit', align: 'num', render: (row) => plainMoney(row.creditMinor) },
+                    { label: 'Unsold', align: 'num', render: (row) => plainMoney(row.unsoldMinor) },
+                    { label: 'Shortfall', align: 'num', render: (row) => signedMoney(row.shortfallMinor) },
+                ],
+                data.stops,
+            ));
+            node.append(stopsPanel);
+        }
+        const checksNode = checks(data.checks);
+        if (checksNode) {
+            node.append(checksNode);
+        }
+        return node;
+    }
+
+    async function openTripDetail(ctx, tripNo, host) {
+        host.replaceChildren(loadingNote());
+        try {
+            const data = await api(ctx, `/settlement/trips/${encodeURIComponent(tripNo)}`);
+            host.replaceChildren(settlementDetailPanel(ctx, data, host));
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+        }
+    }
+
+    async function openLiveSettlement(ctx, tripNo, host) {
+        host.replaceChildren(loadingNote());
+        let loadOut;
+        let posted = null;
+        try {
+            loadOut = await api(ctx, `/dispatch/load-outs/${encodeURIComponent(tripNo)}`);
+            try {
+                posted = await api(ctx, `/settlement/trips/${encodeURIComponent(tripNo)}`);
+            } catch (error) {
+                if (error.status !== 404) {
+                    throw error;
+                }
+            }
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+            return;
+        }
+        if (posted) {
+            host.replaceChildren(settlementDetailPanel(ctx, posted, host));
+            return;
+        }
+        const feedback = feedbackBox();
+        const node = panel(`Settlement · ${loadOut.tripNo}`, {
+            subtitle: `${loadOut.riderName} · ${loadOut.vehiclePlate} · ${loadOut.routeName} · ${dateLabel(loadOut.businessDate)}`,
+            actions: button('Close', 'btn', () => host.replaceChildren()),
+        });
+        node.append(stats([
+            { label: 'Loaded bags', value: qty(loadOut.plannedBags) },
+            { label: 'Value loaded', value: money(loadOut.totalValueMinor) },
+            { label: 'Stops', value: qty((loadOut.stops ?? []).length) },
+            { label: 'Status', value: loadOutStatusLabel(loadOut.status) },
+        ]));
+        node.append(feedback);
+
+        const canPost = hasGrant(ctx, 'Settlement.Trips.Write') || hasGrant(ctx, 'Dispatch.LoadOut.Write');
+        if (!canPost) {
+            node.append(el('p', 'panel-note', 'Settlement · read only'));
+            host.replaceChildren(node);
+            return;
+        }
+        const form = detailsForm('Post settlement', 'Post the settlement', feedback, async (controls) => {
+            const stops = stopControls.map((entry) => ({
+                seq: entry.stop.sequence,
+                outcome: entry.outcome.value,
+                deliveredBags: Number(entry.delivered.value || 0),
+                returnedBags: Number(entry.returned.value || 0),
+                cashMinor: Math.round(Number(entry.cash.value || 0) * 100),
+                momoMinor: Math.round(Number(entry.momo.value || 0) * 100),
+                creditMinor: Number(entry.stop.creditMinor ?? 0),
+            }));
+            const body = { stops };
+            if (controls.varianceReason.value) {
+                body.varianceReason = controls.varianceReason.value;
+            }
+            if (controls.varianceNote.value.trim()) {
+                body.varianceNote = controls.varianceNote.value.trim();
+            }
+            await api(ctx, `/settlement/trips/${encodeURIComponent(loadOut.tripNo)}/post`, {
+                method: 'POST',
+                body,
+            });
+            await openLiveSettlement(ctx, loadOut.tripNo, host);
+        });
+        form.field({
+            key: 'varianceReason',
+            label: 'Variance reason',
+            type: 'select',
+            options: [
+                ['', '—'],
+                ['cash_short', 'Cash short'],
+                ['cash_over', 'Cash over'],
+                ['short_delivery', 'Short delivery'],
+                ['unsold', 'Unsold'],
+            ],
+        });
+        form.field({ key: 'varianceNote', label: 'Variance note' });
+        const stopBox = el('div', 'inline-rows');
+        const stopControls = [];
+        form.add(stopBox);
+        for (const stop of loadOut.stops ?? []) {
+            const row = el('div', 'inline-row');
+            const outcome = fieldControl({
+                label: `${stop.customerName} · outcome`,
+                type: 'select',
+                options: [['served', 'served'], ['partial', 'partial'], ['skipped', 'skipped']],
+            });
+            const delivered = fieldControl({
+                label: `${stop.customerName} · delivered`,
+                type: 'number',
+                min: 0,
+                value: stop.plannedBags,
+            });
+            const returned = fieldControl({
+                label: `${stop.customerName} · returned`,
+                type: 'number',
+                min: 0,
+                value: 0,
+            });
+            const defaultCash = Math.max(0, ((stop.plannedBags * (stop.unitPriceMinor ?? 0)) - (stop.creditMinor ?? 0)) / 100);
+            const cash = fieldControl({
+                label: `${stop.customerName} · cash · GH¢`,
+                type: 'number',
+                min: 0,
+                step: '0.01',
+                value: defaultCash.toFixed(2),
+            });
+            const momo = fieldControl({
+                label: `${stop.customerName} · MoMo · GH¢`,
+                type: 'number',
+                min: 0,
+                step: '0.01',
+                value: '0',
+            });
+            row.append(outcome.wrap, delivered.wrap, returned.wrap, cash.wrap, momo.wrap);
+            stopControls.push({
+                stop,
+                outcome: outcome.control,
+                delivered: delivered.control,
+                returned: returned.control,
+                cash: cash.control,
+                momo: momo.control,
+            });
+            stopBox.append(row);
+        }
+        node.append(form.details);
+        host.replaceChildren(node);
+    }
+
+    async function renderRiderVariance(ctx) {
+        const settlement = await fetchSettlementTrips(ctx);
+        let overview;
+        try {
+            overview = await api(ctx, `/overview?${dateQuery(ctx)}`);
+        } catch (error) {
+            if (error.status === 404) {
+                overview = emptyOverview(ctx);
+            } else {
+                throw error;
+            }
+        }
+        const trips = settlement.trips ?? [];
+        const screen = el('div', 'screen');
+        const nonzero = trips.filter((trip) => Number(trip.varianceMinor ?? 0) !== 0);
+        const totalVariance = trips.reduce((sum, trip) => sum + Number(trip.varianceMinor ?? 0), 0);
+        screen.append(pageSubtitle(`${dateLabel(settlement.businessDate)} · ${nonzero.length} of ${trips.length} trips`));
+        screen.append(toolbar(ctx));
+        const varianceStatus = el('div', 'status-line');
+        add(
+            varianceStatus,
+            stateChip(
+                `${signedMoney(totalVariance)} · ${nonzero.length} of ${trips.length} trips`,
+                totalVariance !== 0 ? 'warning' : 'neutral',
+            ),
+            el('span', 'status-line-text', `${trips.length} trips`),
+        );
+        screen.append(varianceStatus);
+
+        const tripPanel = panel('Rider variance', { subtitle: `${trips.length} trips` });
+        tripPanel.append(table(
+            [
+                { label: 'Trip', key: 'tripNo' },
+                { label: 'Rider', key: 'rider' },
+                { label: 'Vehicle', key: 'vehicle' },
+                { label: 'Loaded', align: 'num', render: (row) => plainMoney(row.valueLoadedMinor) },
+                { label: 'Accounted', align: 'num', render: (row) => plainMoney(row.accountedMinor) },
+                { label: 'Variance', align: 'num', render: (row) => signedMoney(row.varianceMinor) },
+                { label: 'Reason', render: (row) => varianceReasonLabel(row.varianceReason) },
+                { label: 'Approved', render: (row) => actorLabel(row.ownerApprovedBy) },
+            ],
+            trips,
+            {
+                empty: 'No trips',
+                footer: {
+                    Trip: `${trips.length} trips`,
+                    Rider: `${new Set(trips.map((t) => t.rider)).size} riders`,
+                    Vehicle: `${new Set(trips.map((t) => t.vehicle)).size} vehicles`,
+                    Loaded: plainMoney(trips.reduce((s, row) => s + Number(row.valueLoadedMinor ?? 0), 0)),
+                    Accounted: plainMoney(trips.reduce((s, row) => s + Number(row.accountedMinor ?? 0), 0)),
+                    Variance: signedMoney(totalVariance),
+                    Reason: `${nonzero.length} reason`,
+                },
+            },
+        ));
+        screen.append(tripPanel);
+
+        const reasonTotals = new Map();
+        for (const trip of trips) {
+            const key = varianceReasonLabel(trip.varianceReason);
+            const current = reasonTotals.get(key) ?? { count: 0, value: 0 };
+            current.count += 1;
+            current.value += Number(trip.varianceMinor ?? 0);
+            reasonTotals.set(key, current);
+        }
+        const columns = el('div', 'two-col');
+        const reasonPanel = panel('By reason · GH¢');
+        const cashShort = reasonTotals.get('Cash short') ?? { count: 0, value: 0 };
+        const cashOver = reasonTotals.get('Cash over') ?? { count: 0, value: 0 };
+        const unapproved = trips
+            .filter((trip) => Number(trip.varianceMinor ?? 0) !== 0 && !trip.ownerApprovedBy)
+            .reduce((sum, trip) => sum + Number(trip.varianceMinor ?? 0), 0);
+        reasonPanel.append(kv([
+            { label: `Cash short · ${cashShort.count} trip`, value: plainMoney(cashShort.value) },
+            { label: `Cash over · ${cashOver.count} trip`, value: plainMoney(cashOver.value) },
+            { label: 'Unapproved', value: plainMoney(unapproved) },
+        ]));
+        reasonPanel.append(el('p', 'panel-note', 'Approval · finance · case by case'));
+        columns.append(reasonPanel);
+
+        const moneyIn = overview.moneyIn ?? {};
+        const moneyPanel = panel('Money · GH¢');
+        moneyPanel.append(kv([
+            { label: 'Gross profit', value: plainMoney(moneyIn.grossMinor) },
+            { label: 'Rider variance', value: `(${plainMoney(Math.abs(moneyIn.varianceMinor ?? 0))})` },
+            { label: 'Net profit', value: plainMoney(moneyIn.netMinor) },
+        ]));
+        moneyPanel.append(el('p', 'panel-note', 'Sign · negative rider owes factory'));
+        columns.append(moneyPanel);
+        screen.append(columns);
+        return screen;
+    }
+
+    async function renderStatements(ctx) {
+        const data = await api(ctx, `/statements?${dateQuery(ctx)}`);
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.subtitle ?? 'Profit and loss · balance sheet · cash flow'));
+        screen.append(toolbar(ctx));
+
+        const sections = el('div', 'statement-sections');
+        const pnl = panel(data.profitAndLossTitle ?? 'Profit and loss', {
+            chip: stateChip(data.profitAndLossStateLabel ?? 'Open', data.profitAndLossBalanced ? 'neutral' : 'warning'),
+        });
+        pnl.append(kv((data.profitAndLossLines ?? []).map((line) => ({
+            label: line.label,
+            value: line.amountLabel ?? plainMoney(line.amountMinor),
+            tone: line.tone,
+        }))));
+        if (data.costOfBagsSoldCheck) {
+            pnl.append(el('p', 'panel-note', data.costOfBagsSoldCheck));
+        }
+        sections.append(pnl);
+
+        const balance = panel(data.balanceSheetTitle ?? 'Balance sheet', {
+            chip: stateChip(data.balanceSheetStateLabel ?? 'Open', data.balanceSheetBalanced ? 'neutral' : 'warning'),
+        });
+        const balanceCols = el('div', 'two-col');
+        const assetsCol = el('div');
+        assetsCol.append(el('h3', 'subhead', 'Assets'));
+        assetsCol.append(kv((data.assets ?? []).map((row) => ({
+            label: row.label,
+            value: row.amountLabel ?? plainMoney(row.amountMinor),
+        }))));
+        assetsCol.append(el('div', 'identity-total', `Total assets · ${plainMoney(data.totalAssetsMinor)}`));
+        const liabCol = el('div');
+        liabCol.append(el('h3', 'subhead', 'Liabilities · equity'));
+        liabCol.append(kv((data.liabilitiesAndEquity ?? []).map((row) => ({
+            label: row.label,
+            value: row.amountLabel ?? plainMoney(row.amountMinor),
+        }))));
+        liabCol.append(el('div', 'identity-total', `Total liabilities · equity · ${plainMoney(data.totalLiabilitiesEquityMinor)}`));
+        balanceCols.append(assetsCol, liabCol);
+        balance.append(balanceCols);
+        balance.append(el('p', 'panel-note', `Difference ${plainMoney(data.balanceSheetDifferenceMinor)}`));
+        sections.append(balance);
+
+        const cash = panel(data.cashFlowTitle ?? 'Cash flow', {
+            chip: stateChip(data.cashFlowStateLabel ?? 'Open', data.cashFlowBalanced ? 'neutral' : 'warning'),
+        });
+        cash.append(kv([
+            ...(data.cashFlowLines ?? []).map((line) => ({
+                label: line.label,
+                value: line.amountLabel ?? plainMoney(line.amountMinor),
+            })),
+            { label: 'Closing cash', value: plainMoney(data.cashClosingMinor) },
+        ]));
+        if (data.cashFlowNote) {
+            cash.append(el('p', 'panel-note', data.cashFlowNote));
+        }
+        sections.append(cash);
+        screen.append(sections);
+
+        if ((data.checks ?? []).length > 0) {
+            const checkPanel = panel('Checks');
+            checkPanel.append(table(
+                [
+                    { label: 'Section', key: 'section' },
+                    { label: 'Difference', align: 'num', render: (row) => row.differenceLabel ?? plainMoney(row.differenceMinor) },
+                    { label: 'State', render: (row) => stateChip(row.stateLabel ?? (row.balanced ? 'Balanced' : 'Open'), row.balanced ? 'neutral' : 'warning') },
+                ],
+                data.checks,
+            ));
+            screen.append(checkPanel);
+        }
+        return screen;
+    }
+
+    const stockWriteGrants = ['Stock.Counts.Write', 'Stock.GoodsReceived.Write', 'Stock.MaterialIssues.Write'];
+
+    async function renderStock(ctx) {
+        const [data, countsData, transfersData] = await Promise.all([
+            api(ctx, `/stock/position?${dateQuery(ctx)}`),
+            api(ctx, '/stock/counts').catch(() => ({ items: [] })),
+            api(ctx, '/stock/transfers').catch(() => ({ items: [] })),
+        ]);
+        const counts = countsData.items ?? [];
+        const transfers = transfersData.items ?? [];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Raw materials · work in progress · finished goods · returnables'));
+        screen.append(toolbar(ctx));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const lanes = el('div', 'stat-grid');
+        for (const lane of data.lanes ?? []) {
+            lanes.append(stat(
+                lane.label,
+                money(lane.valueMinor),
+                lane.basis,
+                lane.live ? 'Live' : 'No movement',
+                lane.live ? 'neutral' : 'warning',
+            ));
+        }
+        screen.append(lanes);
+
+        const totals = data.totals ?? {};
+        screen.append(stats([
+            { label: 'Lines', value: qty(totals.lines) },
+            { label: 'Batches', value: qty(totals.batches) },
+            { label: 'Lots', value: qty(totals.lots) },
+            { label: 'Value', value: money(totals.valueMinor), note: totals.onHand ?? '' },
+        ]));
+
+        const positionPanel = panel('Stock position', { subtitle: totals.custody ?? 'depot + store' });
+        positionPanel.append(table(
+            [
+                { label: 'Item', key: 'item' },
+                { label: 'Batch · lot', key: 'batchLot' },
+                { label: 'Best before', render: (row) => row.bestBefore ? dateLabel(row.bestBefore) : '—' },
+                { label: 'Custody', key: 'custody' },
+                { label: 'Quantity', align: 'num', render: (row) => num(row.quantity, 1) },
+                { label: 'Unit', key: 'unit' },
+                { label: 'Unit cost', align: 'num', render: (row) => plainMoney(row.unitCostMinor) },
+                { label: 'Value', align: 'num', render: (row) => plainMoney(row.valueMinor) },
+            ],
+            data.rows ?? [],
+            {
+                empty: 'No stock on hand',
+                footer: { Item: 'Total', Value: plainMoney(totals.valueMinor) },
+            },
+        ));
+        screen.append(positionPanel);
+
+        const custody = data.custody ?? {};
+        const custodyPanel = panel('Custody');
+        custodyPanel.append(kv([
+            { label: 'Depot', value: qty(custody.depotBags) },
+            { label: 'On vehicles', value: qty(custody.onVehicleBags) },
+            { label: 'Quarantine', value: qty(custody.quarantineBags) },
+        ]));
+        screen.append(custodyPanel);
+
+        const countsPanel = panel('Stock counts', { subtitle: `${counts.length} ${counts.length === 1 ? 'document' : 'documents'}` });
+        countsPanel.append(table(
+            [
+                { label: 'Document', key: 'docNo' },
+                { label: 'Date', render: (row) => row.businessDate ? dateLabel(row.businessDate) : '—' },
+                { label: 'Counted by', render: (row) => row.countedBy || '—' },
+                { label: 'Location', key: 'location' },
+                { label: 'Lines', align: 'num', render: (row) => qty((row.lines ?? []).length) },
+                { label: 'Variance', align: 'num', render: (row) => plainMoney(row.totals?.varianceValueMinor) },
+                { label: 'Status', key: 'status' },
+            ],
+            counts,
+            { empty: 'No stock counts' },
+        ));
+
+        const transfersPanel = panel('Stock transfers', { subtitle: `${transfers.length} ${transfers.length === 1 ? 'document' : 'documents'}` });
+        transfersPanel.append(table(
+            [
+                { label: 'Document', key: 'docNo' },
+                { label: 'Date', render: (row) => row.businessDate ? dateLabel(row.businessDate) : '—' },
+                { label: 'Item', key: 'item' },
+                { label: 'Batch · lot', key: 'lot' },
+                { label: 'From', key: 'fromLocation' },
+                { label: 'To', key: 'toLocation' },
+                { label: 'Quantity', align: 'num', render: (row) => num(row.quantity, 1) },
+                { label: 'Unit', key: 'unit' },
+                { label: 'Reason', render: (row) => row.reason || '—' },
+            ],
+            transfers,
+            { empty: 'No stock transfers' },
+        ));
+
+        if (stockWriteGrants.some((grant) => hasGrant(ctx, grant))) {
+            const count = detailsForm('Count the store', 'Record the count', feedback, async (controls) => {
+                const lines = countLines.rows().map((row) => {
+                    const line = {
+                        itemKind: row.itemKind.value,
+                        item: row.item.value.trim(),
+                        lot: row.lot.value.trim(),
+                        countedQuantity: Number(row.countedQuantity.value || 0),
+                    };
+                    if (row.unit.value.trim()) {
+                        line.unit = row.unit.value.trim();
+                    }
+                    if (row.unitCost.value) {
+                        line.unitCostMinor = Math.round(Number(row.unitCost.value) * 100);
+                    }
+                    return line;
+                });
+                await api(ctx, '/stock/counts', {
+                    method: 'POST',
+                    body: {
+                        docNo: controls.docNo.value.trim(),
+                        businessDate: controls.businessDate.value,
+                        countedBy: controls.countedBy.value.trim(),
+                        location: controls.location.value,
+                        lines,
+                    },
+                });
+                ctx.refresh();
+            });
+            count.field({ key: 'docNo', label: 'Document', required: true, placeholder: 'SC-0001' });
+            count.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            count.field({ key: 'countedBy', label: 'Counted by', required: true, value: ctx.session?.user?.name ?? '' });
+            count.field({
+                key: 'location',
+                label: 'Location',
+                type: 'select',
+                options: [['depot', 'Depot'], ['quarantine', 'Quarantine']],
+            });
+            const countLines = rowEditor(
+                [
+                    { key: 'itemKind', label: 'Kind', type: 'select', options: [['material', 'material'], ['finished', 'finished']], value: 'material' },
+                    { key: 'item', label: 'Item', required: true, placeholder: 'Film' },
+                    { key: 'lot', label: 'Lot', required: true, placeholder: 'FL-2026-119' },
+                    { key: 'countedQuantity', label: 'Counted', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'unit', label: 'Unit', placeholder: 'kg' },
+                    { key: 'unitCost', label: 'Unit cost · GH¢', type: 'number', min: 0, step: '0.01' },
+                ],
+                'Add line',
+                [{ itemKind: 'material' }],
+            );
+            count.add(countLines.node);
+            countsPanel.append(count.details);
+
+            const transfer = detailsForm('Transfer stock', 'Post the transfer', feedback, async (controls) => {
+                await api(ctx, '/stock/transfers', {
+                    method: 'POST',
+                    body: {
+                        businessDate: controls.businessDate.value,
+                        itemKind: controls.itemKind.value,
+                        item: controls.item.value.trim(),
+                        lot: controls.lot.value.trim(),
+                        fromLocation: controls.fromLocation.value,
+                        toLocation: controls.toLocation.value,
+                        quantity: Number(controls.quantity.value || 0),
+                        reason: controls.reason.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            transfer.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            transfer.field({
+                key: 'itemKind',
+                label: 'Kind',
+                type: 'select',
+                options: [['material', 'material'], ['finished', 'finished']],
+            });
+            transfer.field({ key: 'item', label: 'Item', required: true, placeholder: 'Film' });
+            transfer.field({ key: 'lot', label: 'Lot', required: true, placeholder: 'FL-2026-119' });
+            transfer.field({
+                key: 'fromLocation',
+                label: 'From',
+                type: 'select',
+                options: [['depot', 'Depot'], ['quarantine', 'Quarantine']],
+                value: 'depot',
+            });
+            transfer.field({
+                key: 'toLocation',
+                label: 'To',
+                type: 'select',
+                options: [['quarantine', 'Quarantine'], ['depot', 'Depot']],
+                value: 'quarantine',
+            });
+            transfer.field({ key: 'quantity', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true });
+            transfer.field({ key: 'reason', label: 'Reason', placeholder: 'Transfer out' });
+            transfersPanel.append(transfer.details);
+        }
+
+        screen.append(countsPanel);
+        screen.append(transfersPanel);
+
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    async function renderPayables(ctx) {
+        const asOf = ctx.businessDate;
+        const [data, suppliersData, accountsData, payoutsData] = await Promise.all([
+            api(ctx, withQuery('/payables/register', { asOf })),
+            api(ctx, '/payables/suppliers').catch(() => ({ items: [] })),
+            api(ctx, '/money/accounts').catch(() => ({ accounts: [] })),
+            api(ctx, '/payables/payouts').catch(() => ({ items: [] })),
+        ]);
+        const suppliers = suppliersData.items ?? [];
+        const accounts = accountsData.accounts ?? [];
+        const payouts = payoutsData.items ?? [];
+        const canWrite = hasGrant(ctx, 'Payables.Bills.Write') || hasGrant(ctx, 'Receivables.CreditNotes.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.statusLine ?? 'Payables · by bill'));
+        screen.append(toolbar(ctx));
+        screen.append(stats([
+            { label: 'Payables', value: money(data.payablesMinor), note: `${data.billsCount ?? 0} bills` },
+            { label: 'Past due', value: money(data.pastDueMinor), note: data.banner ?? '' },
+            { label: 'Billed', value: money(data.billedMinor) },
+            { label: 'Unbilled', value: money(data.unbilledMinor) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const billPanel = panel('Bills', { subtitle: data.asOfLabel ?? `As of ${dateLabel(asOf)}` });
+        billPanel.append(table(
+            [
+                { label: 'Payable', key: 'payable' },
+                { label: 'Supplier', key: 'supplierName' },
+                { label: 'Bill', render: (row) => row.bill ?? '—' },
+                { label: 'Description', key: 'description' },
+                { label: 'Due', render: (row) => row.dueLabel ?? (row.due ? dateLabel(row.due) : '—') },
+                { label: 'Ageing', key: 'ageing' },
+                { label: 'Balance', align: 'num', render: (row) => plainMoney(row.balanceMinor) },
+            ],
+            data.rows ?? [],
+            {
+                empty: 'No supplier bills',
+                footer: { Payable: 'Total', Balance: plainMoney(data.totalMinor) },
+            },
+        ));
+        if (canWrite) {
+            const supplier = detailsForm('Record a supplier', 'Record the supplier', feedback, async (controls) => {
+                await api(ctx, '/payables/suppliers', {
+                    method: 'POST',
+                    body: {
+                        code: controls.code.value.trim(),
+                        name: controls.name.value.trim(),
+                        type: controls.type.value,
+                    },
+                });
+                ctx.refresh();
+            });
+            supplier.field({ key: 'code', label: 'Code', required: true, placeholder: 'SUP-FILM' });
+            supplier.field({ key: 'name', label: 'Name', required: true, placeholder: 'Polymer Ghana Ltd' });
+            supplier.field({
+                key: 'type',
+                label: 'Type',
+                type: 'select',
+                options: [['supplier', 'Supplier'], ['service', 'Service'], ['utility', 'Utility'], ['other', 'Other']],
+            });
+            billPanel.append(supplier.details);
+
+            const bill = detailsForm('Record a supplier bill', 'Record the bill', feedback, async (controls) => {
+                const lines = billLines.rows().map((row) => ({
+                    item: row.item.value.trim(),
+                    costKind: row.costKind.value.trim() || null,
+                    lot: row.lot.value.trim() || null,
+                    quantity: Number(row.quantity.value || 0),
+                    unit: row.unit.value.trim() || 'bill',
+                    unitPriceMinor: Math.round(Number(row.unitPrice.value || 0) * 100),
+                    taxMinor: row.tax.value ? Math.round(Number(row.tax.value) * 100) : 0,
+                }));
+                await api(ctx, '/payables/bills', {
+                    method: 'POST',
+                    body: {
+                        docNo: controls.docNo.value.trim(),
+                        supplierCode: controls.supplierCode.value,
+                        supplierInvoiceNo: controls.supplierInvoiceNo.value.trim() || null,
+                        description: controls.description.value.trim(),
+                        issuedDate: controls.issuedDate.value,
+                        dueDate: controls.dueDate.value,
+                        basis: controls.basis.value,
+                        serviceFrom: controls.serviceFrom.value || null,
+                        serviceTo: controls.serviceTo.value || null,
+                        currency: 'GHS',
+                        lines,
+                    },
+                });
+                ctx.refresh();
+            });
+            bill.field({ key: 'docNo', label: 'Document', required: true, placeholder: 'FB-8850' });
+            bill.field({
+                key: 'supplierCode',
+                label: 'Supplier',
+                type: 'select',
+                options: suppliers.length > 0
+                    ? suppliers.map((item) => [item.code, `${item.code} · ${item.name}`])
+                    : [['', '—']],
+            });
+            bill.field({ key: 'supplierInvoiceNo', label: 'Supplier invoice' });
+            bill.field({ key: 'description', label: 'Description', required: true, placeholder: 'Film delivery' });
+            bill.field({ key: 'issuedDate', label: 'Issued date', type: 'date', required: true, value: ctx.businessDate });
+            bill.field({ key: 'dueDate', label: 'Due date', type: 'date', required: true, value: ctx.businessDate });
+            bill.field({
+                key: 'basis',
+                label: 'Basis',
+                type: 'select',
+                options: [['actual', 'Actual'], ['estimated', 'Estimated']],
+            });
+            bill.field({ key: 'serviceFrom', label: 'Service from', type: 'date' });
+            bill.field({ key: 'serviceTo', label: 'Service to', type: 'date' });
+            const billLines = rowEditor(
+                [
+                    { key: 'item', label: 'Item', required: true, placeholder: 'BOPP film' },
+                    { key: 'costKind', label: 'Cost kind', placeholder: 'film' },
+                    { key: 'lot', label: 'Lot', placeholder: 'FL-2026-119' },
+                    { key: 'quantity', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'unit', label: 'Unit', value: 'bill' },
+                    { key: 'unitPrice', label: 'Unit price · GH¢', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'tax', label: 'Tax · GH¢', type: 'number', min: 0, step: '0.01' },
+                ],
+                'Add line',
+                [{ unit: 'bill' }],
+            );
+            bill.add(billLines.node);
+            billPanel.append(bill.details);
+        }
+        screen.append(billPanel);
+        if (data.tieLabel) {
+            screen.append(el('p', 'panel-note', data.tieLabel));
+        }
+
+        const payoutsPanel = panel('Payouts', { subtitle: `${payouts.length} ${payouts.length === 1 ? 'payout' : 'payouts'}` });
+        payoutsPanel.append(table(
+            [
+                { label: 'Voucher', key: 'voucherNo' },
+                { label: 'Supplier', key: 'supplierName' },
+                { label: 'Bill', key: 'billDocNo' },
+                { label: 'Paid', align: 'num', render: (row) => plainMoney(row.paidMinor) },
+                { label: 'Account', render: (row) => row.accountLabel ?? row.accountCode },
+                { label: 'Date', render: (row) => row.businessDate ? dateLabel(row.businessDate) : '—' },
+                { label: 'Posted by', render: (row) => row.postedBy || '—' },
+            ],
+            payouts,
+            { empty: 'No payouts' },
+        ));
+        if (canWrite) {
+            const openBills = (data.rows ?? []).filter((row) => row.bill && Number(row.balanceMinor ?? 0) > 0);
+            const payout = detailsForm('Post a payout', 'Post the payout', feedback, async (controls) => {
+                const body = {
+                    billDocNo: controls.billDocNo.value,
+                    accountCode: controls.accountCode.value,
+                    businessDate: controls.businessDate.value,
+                    reference: controls.reference.value.trim() || null,
+                    note: controls.note.value.trim() || null,
+                };
+                const amount = moneyInput(controls, 'amount');
+                if (amount !== null) {
+                    body.amountMinor = amount;
+                }
+                await api(ctx, '/payables/payouts', { method: 'POST', body });
+                ctx.refresh();
+            });
+            payout.field({
+                key: 'billDocNo',
+                label: 'Bill',
+                type: 'select',
+                options: openBills.length > 0
+                    ? openBills.map((row) => [row.bill, `${row.bill} · ${row.supplierName} · ${plainMoney(row.balanceMinor)}`])
+                    : [['', '—']],
+            });
+            payout.field({ key: 'amount', label: 'Amount · GH¢', type: 'number', min: 0, step: '0.01' });
+            payout.field({
+                key: 'accountCode',
+                label: 'Account',
+                type: 'select',
+                options: accounts.length > 0
+                    ? accounts.map((item) => [item.code, item.label ?? item.name ?? item.code])
+                    : [['cash', 'Cash box']],
+            });
+            payout.field({ key: 'businessDate', label: 'Date', type: 'date', required: true, value: ctx.businessDate });
+            payout.field({ key: 'reference', label: 'Reference', placeholder: 'PV-0007' });
+            payout.field({ key: 'note', label: 'Note' });
+            payoutsPanel.append(payout.details);
+        }
+        screen.append(payoutsPanel);
+
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    async function renderUtilities(ctx) {
+        const month = (ctx.businessDate || '').slice(0, 7);
+        const [data, schedulesData, suppliersData] = await Promise.all([
+            api(ctx, withQuery('/utilities', { month })),
+            api(ctx, '/utilities/schedules').catch(() => ({ items: [] })),
+            api(ctx, '/payables/suppliers').catch(() => ({ items: [] })),
+        ]);
+        const suppliers = suppliersData.items ?? [];
+        const schedules = schedulesData.items ?? [];
+        const accruals = data.accruals ?? [];
+        const canWrite = hasGrant(ctx, 'Payables.Bills.Write') || hasGrant(ctx, 'Receivables.CreditNotes.Write');
+        const [yearText, monthText] = month.split('-');
+        const year = Number(yearText);
+        const monthIndex = Number(monthText) - 1;
+        const periodStart = `${month}-01`;
+        const periodEnd = new Date(Date.UTC(year, monthIndex + 1, 0)).toISOString().slice(0, 10);
+        const nextMonthStart = new Date(Date.UTC(year, monthIndex + 1, 1)).toISOString().slice(0, 10);
+        const supplierOptions = suppliers.length > 0
+            ? suppliers.map((item) => [item.code, `${item.code} · ${item.name}`])
+            : [['', '—']];
+        const utilityKinds = [['water', 'water'], ['electricity', 'electricity'], ['raw_water', 'raw_water']];
+
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.subtitle ?? data.statusLine ?? 'Utilities · bills · accruals'));
+        screen.append(toolbar(ctx));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const lanes = el('div', 'stat-grid');
+        for (const lane of data.lanes ?? []) {
+            lanes.append(stat(
+                lane.caption,
+                lane.value,
+                lane.basis,
+                lane.live ? 'Live' : 'Awaiting bill',
+                lane.live ? 'neutral' : 'warning',
+            ));
+        }
+        screen.append(lanes);
+        screen.append(stats([
+            { label: 'Utility total', value: money(data.utilityTotalMinor), note: data.periodLabel ?? '' },
+            { label: 'Electricity', value: money(data.electricityTotalMinor) },
+            { label: 'Water', value: money(data.waterTotalMinor) },
+            { label: 'Accrued', value: money(data.accruedMinor), note: `${data.accruedCount ?? 0} accrued` },
+        ]));
+
+        const rowsPanel = panel('Bills', { subtitle: `${data.rowCount ?? (data.rows ?? []).length} bills · ${data.receivedCount ?? 0} received` });
+        rowsPanel.append(table(
+            [
+                { label: 'Month', key: 'month' },
+                { label: 'Utility', key: 'utility' },
+                { label: 'Bill', render: (row) => row.bill ?? '—' },
+                { label: 'Quantity', key: 'quantity' },
+                { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+                { label: 'Due', render: (row) => row.dueLabel ?? (row.due ? dateLabel(row.due) : '—') },
+                { label: 'Status', render: (row) => stateChip(row.status ?? '—', row.status === 'Received' ? 'neutral' : 'warning') },
+            ],
+            data.rows ?? [],
+            { empty: 'No utility bills' },
+        ));
+        screen.append(rowsPanel);
+
+        if (accruals.length > 0 || canWrite) {
+            const accrualsPanel = panel('Accruals', {
+                subtitle: `${accruals.length} ${accruals.length === 1 ? 'accrual' : 'accruals'}`,
+            });
+            accrualsPanel.append(table(
+                [
+                    { label: 'Accrual', key: 'accrualNo' },
+                    { label: 'Supplier', key: 'supplierName' },
+                    { label: 'Utility', key: 'costKind' },
+                    { label: 'Period', key: 'periodLabel' },
+                    { label: 'Basis', key: 'basis' },
+                    { label: 'Source bill', key: 'sourceBillDoc' },
+                    { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+                    { label: 'State', render: (row) => stateChip(row.state ?? '—', row.state === 'open' ? 'warning' : 'neutral') },
+                ],
+                accruals,
+                { empty: 'No accruals' },
+            ));
+            if (canWrite) {
+                const accrualForm = detailsForm('Record a utility accrual', 'Record the accrual', feedback, async (controls) => {
+                    await api(ctx, '/utilities/accruals', {
+                        method: 'POST',
+                        body: {
+                            supplierCode: controls.supplierCode.value,
+                            accountRef: controls.accountRef.value.trim() || null,
+                            costKind: controls.costKind.value,
+                            periodStart: controls.periodStart.value,
+                            periodEnd: controls.periodEnd.value,
+                        },
+                    });
+                    ctx.refresh();
+                });
+                accrualForm.field({ key: 'supplierCode', label: 'Supplier', type: 'select', options: supplierOptions });
+                accrualForm.field({ key: 'accountRef', label: 'Account', placeholder: 'GWCL 04-1182' });
+                accrualForm.field({ key: 'costKind', label: 'Cost kind', type: 'select', options: utilityKinds });
+                accrualForm.field({ key: 'periodStart', label: 'Period start', type: 'date', required: true, value: periodStart });
+                accrualForm.field({ key: 'periodEnd', label: 'Period end', type: 'date', required: true, value: periodEnd });
+                accrualsPanel.append(accrualForm.details);
+            }
+            screen.append(accrualsPanel);
+        }
+
+        const schedulesPanel = panel('Schedules', {
+            subtitle: `${schedules.length} ${schedules.length === 1 ? 'schedule' : 'schedules'}`,
+        });
+        schedulesPanel.append(table(
+            [
+                { label: 'Schedule', key: 'scheduleNo' },
+                { label: 'Supplier', key: 'supplierName' },
+                { label: 'Account', key: 'accountRef' },
+                { label: 'Cost kind', key: 'costKind' },
+                { label: 'Next due', render: (row) => row.nextDueLabel ?? (row.nextDue ? dateLabel(row.nextDue) : '—') },
+                { label: 'Frequency', key: 'frequency' },
+                { label: 'State', render: (row) => stateChip(row.state ?? '—', row.state === 'paused' ? 'warning' : 'neutral') },
+            ],
+            schedules,
+            { empty: 'No schedules' },
+        ));
+        if (canWrite) {
+            const scheduleForm = detailsForm('Record a utility schedule', 'Record the schedule', feedback, async (controls) => {
+                await api(ctx, '/utilities/schedules', {
+                    method: 'POST',
+                    body: {
+                        supplierCode: controls.supplierCode.value,
+                        accountRef: controls.accountRef.value.trim(),
+                        costKind: controls.costKind.value,
+                        nextDue: controls.nextDue.value,
+                        frequency: controls.frequency.value,
+                        state: controls.state.value,
+                    },
+                });
+                ctx.refresh();
+            });
+            scheduleForm.field({ key: 'supplierCode', label: 'Supplier', type: 'select', options: supplierOptions });
+            scheduleForm.field({ key: 'accountRef', label: 'Account', required: true, placeholder: 'GWCL 04-1182' });
+            scheduleForm.field({ key: 'costKind', label: 'Cost kind', type: 'select', options: utilityKinds });
+            scheduleForm.field({ key: 'nextDue', label: 'Next due', type: 'date', required: true, value: nextMonthStart });
+            scheduleForm.field({
+                key: 'frequency',
+                label: 'Frequency',
+                type: 'select',
+                options: [['monthly', 'monthly'], ['quarterly', 'quarterly'], ['annual', 'annual']],
+            });
+            scheduleForm.field({
+                key: 'state',
+                label: 'State',
+                type: 'select',
+                options: [['active', 'active'], ['paused', 'paused']],
+            });
+            schedulesPanel.append(scheduleForm.details);
+        }
+        screen.append(schedulesPanel);
+
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    async function renderPeriodClose(ctx) {
+        const month = (ctx.businessDate || '').slice(0, 7);
+        const data = await api(ctx, withQuery('/close/period', { month }));
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.periodLabel ?? `${data.monthLabel ?? month} · period close`));
+        screen.append(toolbar(ctx));
+
+        const feedback = feedbackBox();
+        const actions = el('div', 'action-row');
+        const closed = String(data.status ?? '').toLowerCase() === 'closed';
+        if (!closed) {
+            const closeButton = button('Close period', 'btn btn-primary', () => {});
+            if (!data.canClose) {
+                closeButton.disabled = true;
+                closeButton.title = data.statusLabel ?? 'Close period';
+            }
+            closeButton.addEventListener('click', actionRunner(closeButton, feedback, async () => {
+                await api(ctx, withQuery('/close/period/close', { month }), { method: 'POST' });
+                ctx.refresh();
+            }));
+            actions.append(closeButton);
+        } else {
+            const reason = el('input', 'inline-input');
+            reason.type = 'text';
+            reason.placeholder = 'Reopen reason';
+            reason.setAttribute('aria-label', 'Reopen reason');
+            const reopen = button('Reopen period', 'btn', () => {});
+            reopen.addEventListener('click', actionRunner(reopen, feedback, async () => {
+                await api(ctx, withQuery('/close/period/reopen', { month }), {
+                    method: 'POST',
+                    body: { reason: reason.value.trim() },
+                });
+                ctx.refresh();
+            }));
+            add(actions, reason, reopen);
+        }
+        screen.append(actions);
+        screen.append(feedback);
+        screen.append(el('div', 'status-line', `${data.statusLabel ?? ''} · ${data.statusChip ?? ''}`));
+
+        screen.append(stats([
+            { label: 'Days closed', value: `${data.daysClosed ?? 0} of ${data.daysInMonth ?? 0}`, note: `${data.daysRemaining ?? 0} remaining` },
+            { label: 'Trips settled', value: `${data.tripsSettled ?? 0} of ${data.tripsTotal ?? 0}` },
+            { label: 'Wallets reconciled', value: `${data.walletsReconciled ?? 0} of ${data.walletsTotal ?? 0}` },
+            { label: 'Returns filed', value: `${data.returnsFiled ?? 0} of ${data.returnsTotal ?? 0}` },
+            { label: 'Debit', value: money(data.debitMinor) },
+            { label: 'Credit', value: money(data.creditMinor), note: `Difference ${plainMoney(data.differenceMinor)}` },
+            { label: 'Receivables', value: money(data.receivablesMinor) },
+        ]));
+
+        const blockerPanel = panel('Blockers', { subtitle: 'Period close readiness' });
+        blockerPanel.append(table(
+            [
+                { label: 'Check', key: 'label' },
+                { label: 'Detail', key: 'detail' },
+                { label: 'State', render: (row) => stateChip(row.clear ? 'Clear' : 'Blocked', row.clear ? 'neutral' : 'warning') },
+            ],
+            data.blockers ?? [],
+            { empty: 'No blockers' },
+        ));
+        screen.append(blockerPanel);
+
+        const docsPanel = panel('Documents', { subtitle: `${data.documentCount ?? (data.documents ?? []).length} document kinds` });
+        docsPanel.append(table(
+            [
+                { label: 'Document', key: 'kind' },
+                { label: 'Count', align: 'num', render: (row) => qty(row.count) },
+            ],
+            data.documents ?? [],
+            { empty: 'No documents' },
+        ));
+        screen.append(docsPanel);
+        return screen;
+    }
+
+    async function renderLedger(ctx) {
+        const data = await api(ctx, withQuery('/ledger', { asOf: ctx.businessDate }));
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(`${data.basis ?? 'Derived ledger'} · ${data.mappingVersion ?? ''}`));
+        screen.append(toolbar(ctx));
+
+        const accounts = data.accounts ?? [];
+        screen.append(stats([
+            { label: 'Accounts', value: qty(data.count ?? accounts.length), note: data.asOfLabel ?? '' },
+        ]));
+
+        const detailHost = el('div', 'statement-host');
+        const accountsPanel = panel('General ledger', { subtitle: `${accounts.length} accounts` });
+        accountsPanel.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Account', key: 'name' },
+                { label: 'Type', render: (row) => row.typeLabel ?? row.type },
+                { label: 'Debit', align: 'num', render: (row) => plainMoney(row.debitMinor) },
+                { label: 'Credit', align: 'num', render: (row) => plainMoney(row.creditMinor) },
+                { label: 'Closing', align: 'num', render: (row) => plainMoney(row.closingMinor) },
+                {
+                    label: 'Ledger',
+                    render: (row) => button('Open', 'btn', () => { void openLedgerAccount(ctx, row.code, detailHost); }),
+                },
+            ],
+            accounts,
+            { empty: 'No ledger accounts' },
+        ));
+        screen.append(accountsPanel);
+        screen.append(detailHost);
+        return screen;
+    }
+
+    async function openLedgerAccount(ctx, code, host) {
+        host.replaceChildren(loadingNote());
+        try {
+            const data = await api(ctx, withQuery('/ledger', { asOf: ctx.businessDate, account: code }));
+            const node = panel(data.title ?? `General ledger · ${code}`, {
+                subtitle: data.subtitle ?? data.rangeLabel ?? '',
+                actions: button('Close', 'btn', () => host.replaceChildren()),
+            });
+            node.append(stats([
+                { label: 'Opening', value: money(data.openingMinor), note: data.openingLabel ?? '' },
+                { label: 'Debits', value: money(data.debitsMinor), note: data.debitsLabel ?? '' },
+                { label: 'Credits', value: money(data.creditsMinor), note: data.creditsLabel ?? '' },
+                { label: 'Closing', value: money(data.closingMinor), note: data.closingLabel ?? '' },
+            ]));
+            node.append(table(
+                [
+                    { label: 'Date', render: (row) => row.dateLabel ?? dateLabel(row.date) },
+                    { label: 'Document', key: 'document' },
+                    { label: 'Party', render: (row) => row.party || '—' },
+                    { label: 'Due', render: (row) => row.dueLabel ?? (row.due ? dateLabel(row.due) : '—') },
+                    { label: 'Debit', align: 'num', render: (row) => row.debitLabel ?? plainMoney(row.debitMinor) },
+                    { label: 'Credit', align: 'num', render: (row) => row.creditLabel ?? plainMoney(row.creditMinor) },
+                    { label: 'Balance', align: 'num', render: (row) => row.balanceLabel ?? plainMoney(row.balanceMinor) },
+                ],
+                data.rows ?? [],
+                { empty: data.emptyNote ?? 'No ledger rows' },
+            ));
+            const controlPanel = el('div', 'checks');
+            for (const control of data.controls ?? []) {
+                const row = el('div', `check-row${control.holds === false ? ' check-fail' : ''}`);
+                add(
+                    row,
+                    el('span', 'check-label', `${control.label} · ${control.basis ?? ''}`),
+                    el('span', 'check-value', control.value ?? ''),
+                    stateChip(control.holds ? 'Holds' : 'Open', control.holds ? 'neutral' : 'warning'),
+                );
+                controlPanel.append(row);
+            }
+            if ((data.controls ?? []).length > 0) {
+                node.append(controlPanel);
+            }
+            host.replaceChildren(node);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+        }
+    }
+
+    function signOffPanel(ctx, title, signatures, month) {
+        const node = panel(title, { subtitle: signatures.statusLabel ?? '' });
+        const feedback = feedbackBox();
+        node.append(feedback);
+        node.append(kv([
+            {
+                label: 'Prepared',
+                value: signatures.prepared
+                    ? `${signatures.prepared.actor} · ${signatures.prepared.signedAtLabel ?? ''}`
+                    : '—',
+            },
+            {
+                label: 'Approved',
+                value: signatures.approved
+                    ? `${signatures.approved.actor} · ${signatures.approved.signedAtLabel ?? ''}`
+                    : '—',
+            },
+        ]));
+        if ((signatures.history ?? []).length > 0) {
+            node.append(table(
+                [
+                    { label: 'Signature', key: 'signatureNo' },
+                    { label: 'Role', key: 'role' },
+                    { label: 'Actor', key: 'actor' },
+                    { label: 'Signed at', key: 'signedAtLabel' },
+                ],
+                signatures.history,
+            ));
+        }
+        if (String(signatures.status ?? '') !== 'open') {
+            const actions = el('div', 'action-row');
+            const canPrepare = (hasGrant(ctx, 'Reporting.ReportSignatures.Prepare')
+                || hasGrant(ctx, 'Reporting.TrialBalance.Read')) && !signatures.prepared;
+            const canApprove = hasGrant(ctx, 'Reporting.ReportSignatures.Approve')
+                && signatures.prepared && !signatures.approved;
+            if (canPrepare) {
+                const prepare = button('Prepare sign-off', 'btn', () => {});
+                prepare.addEventListener('click', actionRunner(prepare, feedback, async () => {
+                    await api(ctx, '/close/signatures/prepare', {
+                        method: 'POST',
+                        body: { kind: 'trial_balance', month },
+                    });
+                    ctx.refresh();
+                }));
+                actions.append(prepare);
+            }
+            if (canApprove) {
+                const approve = button('Approve sign-off', 'btn btn-primary', () => {});
+                approve.addEventListener('click', actionRunner(approve, feedback, async () => {
+                    await api(ctx, '/close/signatures/approve', {
+                        method: 'POST',
+                        body: { kind: 'trial_balance', month },
+                    });
+                    ctx.refresh();
+                }));
+                actions.append(approve);
+            }
+            if (actions.childElementCount > 0) {
+                node.append(actions);
+            }
+        }
+        return node;
+    }
+
+    async function renderTrialBalance(ctx) {
+        const data = await api(ctx, withQuery('/trial-balance', { date: ctx.businessDate }));
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.subtitle ?? data.mappingStatus ?? 'Accounts · debit · credit'));
+        screen.append(toolbar(ctx));
+        screen.append(el('div', 'status-line', `${data.chipLabel ?? ''} · ${data.statusLabel ?? ''}`));
+        screen.append(stats([
+            { label: 'Total debits', value: money(data.totalDebitsMinor), note: data.totalDebitsLabel ?? '' },
+            { label: 'Total credits', value: money(data.totalCreditsMinor), note: data.totalCreditsLabel ?? '' },
+            { label: 'Difference', value: money(data.differenceMinor), note: data.differenceLabel ?? '' },
+            { label: 'Accounts', value: qty(data.accountCount ?? (data.rows ?? []).length), note: data.periodLabel ?? '' },
+        ]));
+        const trialPanel = panel(data.title ?? 'Trial balance', { chip: stateChip(data.statusLabel ?? 'Open', data.status === 'balanced' ? 'neutral' : 'warning') });
+        trialPanel.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Account', key: 'account' },
+                { label: 'Type', render: (row) => row.typeLabel ?? row.type },
+                { label: 'Debit', align: 'num', render: (row) => row.debitLabel ?? plainMoney(row.debitMinor) },
+                { label: 'Credit', align: 'num', render: (row) => row.creditLabel ?? plainMoney(row.creditMinor) },
+                { label: 'Closing', align: 'num', render: (row) => row.closingLabel ?? plainMoney(row.closingMinor) },
+            ],
+            data.rows ?? [],
+            {
+                empty: 'No accounts',
+                footer: {
+                    Account: 'Total',
+                    Debit: data.totalDebitsLabel ?? plainMoney(data.totalDebitsMinor),
+                    Credit: data.totalCreditsLabel ?? plainMoney(data.totalCreditsMinor),
+                    Closing: data.differenceLabel ?? plainMoney(data.differenceMinor),
+                },
+            },
+        ));
+        screen.append(trialPanel);
+
+        if ((data.checks ?? []).length > 0) {
+            const checkPanel = panel('Checks');
+            const rows = el('div', 'checks');
+            for (const check of data.checks) {
+                const row = el('div', `check-row${check.holds === false ? ' check-fail' : ''}`);
+                add(
+                    row,
+                    el('span', 'check-label', check.label),
+                    el('span', 'check-value', check.value ?? ''),
+                    stateChip(check.stateLabel ?? (check.holds ? 'Holds' : 'Open'), check.holds ? 'neutral' : 'warning'),
+                );
+                rows.append(row);
+            }
+            checkPanel.append(rows);
+            screen.append(checkPanel);
+        }
+
+        if ((data.mapping ?? []).length > 0) {
+            const mappingPanel = panel('Mapping', { subtitle: `${data.mappingVersion ?? ''} · ${data.mappingStatus ?? ''}` });
+            mappingPanel.append(table(
+                [
+                    { label: 'Event', key: 'name' },
+                    { label: 'Debit', key: 'debit' },
+                    { label: 'Credit', key: 'credit' },
+                ],
+                data.mapping,
+            ));
+            screen.append(mappingPanel);
+        }
+        if (data.signatures) {
+            screen.append(signOffPanel(ctx, 'Signatures', data.signatures, (data.periodStart ?? '').slice(0, 7)));
+        }
+        return screen;
+    }
+
+    async function renderAuditTrail(ctx) {
+        const data = await api(ctx, withQuery('/audit', {
+            from: ctx.businessDate,
+            to: ctx.businessDate,
+            limit: 200,
+        }));
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(`${data.periodLabel ?? dateLabel(ctx.businessDate)} · ${data.basis ?? 'Audit rows'}`));
+        screen.append(toolbar(ctx));
+        const exportHref = `/api/v1/tenants/${encodeURIComponent(ctx.tenant)}/audit/export?from=${encodeURIComponent(ctx.businessDate)}&to=${encodeURIComponent(ctx.businessDate)}&format=csv`;
+        screen.append(stats([
+            { label: 'Audit rows', value: qty(data.count ?? (data.rows ?? []).length), note: data.statusLabel ?? '' },
+            { label: 'Documents', value: qty(data.documentCount), note: `${(data.rows ?? []).length} rows shown` },
+        ]));
+        const actions = el('div', 'action-row');
+        actions.append(linkButton('Export audit · CSV', exportHref, 'btn', true));
+        screen.append(actions);
+        const auditPanel = panel('Audit trail', { subtitle: data.footer ?? `${data.count ?? 0} rows` });
+        auditPanel.append(table(
+            [
+                { label: 'Recorded', render: (row) => row.recordedLabel ?? row.recordedAt ?? '—' },
+                { label: 'Actor', key: 'actor' },
+                { label: 'Object', key: 'object' },
+                { label: 'Action', key: 'action' },
+                { label: 'Reason', key: 'reason' },
+                { label: 'Document', key: 'document' },
+                { label: 'Source', key: 'source' },
+            ],
+            data.rows ?? [],
+            { empty: 'No audit rows' },
+        ));
+        screen.append(auditPanel);
+        if ((data.checks ?? []).length > 0) {
+            const checkPanel = panel('Checks');
+            checkPanel.append(table(
+                [
+                    { label: 'Check', key: 'label' },
+                    { label: 'Value', key: 'value' },
+                    { label: 'State', render: (row) => stateChip(row.clear ? 'Clear' : 'Blocked', row.clear ? 'neutral' : 'warning') },
+                ],
+                data.checks,
+            ));
+            screen.append(checkPanel);
+        }
+        return screen;
+    }
+
+    let fieldSequence = 0;
+
+    function fieldControl(field) {
+        const wrap = el('div', 'inline-field');
+        const id = `field-${++fieldSequence}`;
+        const label = el('label', 'inline-label', field.label);
+        label.htmlFor = id;
+        wrap.append(label);
+        let control;
+        if (field.type === 'select') {
+            control = el('select', 'inline-input');
+            for (const option of field.options ?? []) {
+                const [value, labelText] = Array.isArray(option) ? option : [option, option];
+                const item = el('option', '', labelText);
+                item.value = value;
+                if (field.value !== undefined && String(field.value) === String(value)) {
+                    item.selected = true;
+                }
+                control.append(item);
+            }
+        } else if (field.type === 'checkbox') {
+            control = el('input', 'inline-checkbox');
+            control.type = 'checkbox';
+            control.checked = field.value === true;
+        } else {
+            control = el('input', 'inline-input');
+            control.type = field.type ?? 'text';
+            if (field.value !== undefined) {
+                control.value = field.value;
+            }
+        }
+        control.id = id;
+        if (field.placeholder) {
+            control.placeholder = field.placeholder;
+        }
+        if (field.required) {
+            control.required = true;
+        }
+        if (field.min !== undefined) {
+            control.min = String(field.min);
+        }
+        if (field.step) {
+            control.step = field.step;
+        }
+        wrap.append(control);
+        return { wrap, control };
+    }
+
+    function collapsibleForm(summary, fields, submitLabel, onSubmit, feedback) {
+        const details = el('details', 'inline-details');
+        details.append(el('summary', 'inline-summary', summary));
+        const form = el('form', 'inline-form');
+        const controls = {};
+        for (const field of fields) {
+            const { wrap, control } = fieldControl(field);
+            controls[field.key] = control;
+            form.append(wrap);
+        }
+        const submit = el('button', 'btn btn-primary', submitLabel);
+        submit.type = 'submit';
+        form.append(submit);
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            submit.disabled = true;
+            const original = submit.textContent;
+            submit.textContent = 'Saving';
+            if (feedback) {
+                feedback.hidden = true;
+                feedback.replaceChildren();
+            }
+            try {
+                await onSubmit(controls);
+                submit.disabled = false;
+                submit.textContent = original;
+            } catch (error) {
+                submit.disabled = false;
+                submit.textContent = original;
+                if (feedback) {
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+                }
+            }
+        });
+        details.append(form);
+        return details;
+    }
+
+    function detailsForm(summary, submitLabel, feedback, onSubmit) {
+        const details = el('details', 'inline-details');
+        details.append(el('summary', 'inline-summary', summary));
+        const form = el('form', 'inline-form');
+        const controls = {};
+        const submit = el('button', 'btn btn-primary', submitLabel);
+        submit.type = 'submit';
+        const field = (definition) => {
+            const { wrap, control } = fieldControl(definition);
+            controls[definition.key] = control;
+            form.insertBefore(wrap, submit);
+            return control;
+        };
+        const add = (node) => {
+            form.insertBefore(node, submit);
+            return node;
+        };
+        form.append(submit);
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            submit.disabled = true;
+            const original = submit.textContent;
+            submit.textContent = 'Saving';
+            if (feedback) {
+                feedback.hidden = true;
+                feedback.replaceChildren();
+            }
+            try {
+                await onSubmit(controls);
+                submit.disabled = false;
+                submit.textContent = original;
+            } catch (error) {
+                submit.disabled = false;
+                submit.textContent = original;
+                if (feedback) {
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+                }
+            }
+        });
+        details.append(form);
+        return { details, form, field, add, controls };
+    }
+
+    function rowEditor(columns, addLabel, initialRows = []) {
+        const node = el('div', 'inline-rows');
+        const list = el('div', 'inline-rows');
+        const entries = [];
+        const addRow = (values = {}) => {
+            const row = el('div', 'inline-row');
+            const controls = {};
+            for (const column of columns) {
+                const value = values[column.key] !== undefined ? values[column.key] : column.value;
+                const { wrap, control } = fieldControl({ ...column, value });
+                controls[column.key] = control;
+                row.append(wrap);
+            }
+            const remove = button('Remove', 'btn', () => {
+                const index = entries.findIndex((entry) => entry.row === row);
+                if (index >= 0) {
+                    entries.splice(index, 1);
+                }
+                row.remove();
+            });
+            row.append(remove);
+            entries.push({ row, controls });
+            list.append(row);
+        };
+        const add = button(addLabel, 'btn', () => addRow());
+        add.type = 'button';
+        node.append(list, add);
+        for (const row of initialRows) {
+            addRow(row);
+        }
+        return {
+            node,
+            addRow,
+            setRows: (rows) => {
+                entries.length = 0;
+                list.replaceChildren();
+                for (const row of rows) {
+                    addRow(row);
+                }
+            },
+            rows: () => entries.map((entry) => entry.controls),
+        };
+    }
+
+    async function renderTaxReturn(ctx) {
+        const period = (ctx.businessDate || '').slice(0, 7);
+        const data = await api(ctx, withQuery('/tax/return', { period }));
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.subtitle ?? data.statusLine ?? 'Tax return · period · parts'));
+        screen.append(toolbar(ctx));
+        const feedback = feedbackBox();
+        const actions = el('div', 'action-row');
+        if (!data.filed) {
+            const file = button('File return', 'btn btn-primary', () => {});
+            file.addEventListener('click', actionRunner(file, feedback, async () => {
+                await api(ctx, '/tax/return/file', {
+                    method: 'POST',
+                    body: { period: data.period ?? period },
+                });
+                ctx.refresh();
+            }));
+            actions.append(file);
+        }
+        actions.append(el('span', 'status-line-text', data.statusLine ?? data.statusLabel ?? ''));
+        screen.append(actions);
+        screen.append(feedback);
+
+        screen.append(stats([
+            { label: 'Supplies', value: money(data.valueMinor), note: `${data.lineCount ?? (data.lines ?? []).length} lines` },
+            { label: 'Taxable base', value: money(data.taxableBaseMinor) },
+            { label: 'Output tax', value: money(data.outputTaxMinor) },
+            { label: 'Net payable', value: money(data.position?.netPayableMinor), note: data.position?.filedLabel ?? '' },
+        ]));
+
+        const linesPanel = panel('Return lines', { subtitle: `${data.periodLabel ?? ''} · ${data.basis ?? ''}` });
+        linesPanel.append(table(
+            [
+                { label: 'Line', key: 'line' },
+                { label: 'Designation', key: 'designation' },
+                { label: 'Quantity', align: 'num', render: (row) => qty(row.quantity) },
+                { label: 'Value', align: 'num', render: (row) => plainMoney(row.valueMinor) },
+                { label: 'Taxable base', align: 'num', render: (row) => plainMoney(row.taxableBaseMinor) },
+                { label: 'Tax', align: 'num', render: (row) => plainMoney(row.totalTaxMinor) },
+            ],
+            data.lines ?? [],
+            { empty: 'No tax lines' },
+        ));
+        screen.append(linesPanel);
+
+        const regime = data.regime ?? {};
+        if ((regime.parts ?? []).length > 0) {
+            const regimePanel = panel('Regime', { subtitle: `${regime.label ?? ''} · ${regime.sumLabel ?? ''}` });
+            regimePanel.append(table(
+                [
+                    { label: 'Seq', align: 'num', key: 'seq' },
+                    { label: 'Part', key: 'name' },
+                    { label: 'Percent', align: 'num', render: (row) => row.percentLabel ?? `${row.percent}%` },
+                    { label: 'Amount type', key: 'amountType' },
+                    { label: 'Posting key', key: 'postingKey' },
+                ],
+                regime.parts,
+            ));
+            screen.append(regimePanel);
+        }
+        const input = data.input;
+        if (input) {
+            const inputPanel = panel('Input tax');
+            inputPanel.append(kv([
+                { label: 'Charged', value: plainMoney(input.chargedMinor) },
+                { label: 'Claimable', value: plainMoney(input.claimableMinor) },
+                { label: 'Not claimable', value: plainMoney(input.notClaimableMinor) },
+                { label: 'Bills', value: qty(input.billCount) },
+            ]));
+            screen.append(inputPanel);
+        }
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    async function renderTaxRegister(ctx) {
+        const period = (ctx.businessDate || '').slice(0, 7);
+        const data = await api(ctx, withQuery('/tax/register', { period }));
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(`${data.periodLabel ?? ''} · ${data.statusLabel ?? 'Tax register'}`));
+        screen.append(toolbar(ctx));
+        screen.append(stats([
+            { label: 'Documents', value: qty(data.documentCount), note: `${data.familyCount ?? (data.families ?? []).length} families` },
+            { label: 'Bags', value: qty(data.bags) },
+            { label: 'Value', value: money(data.valueMinor) },
+            { label: 'Output tax', value: money(data.outputTaxMinor), note: data.tiesToReturn ? 'Ties to the return' : 'Open' },
+        ]));
+        const familyPanel = panel('Families', { subtitle: data.basis ?? '' });
+        familyPanel.append(table(
+            [
+                { label: 'Family', key: 'family' },
+                { label: 'Range', key: 'range' },
+                { label: 'Designation', key: 'designation' },
+                { label: 'Count', align: 'num', render: (row) => qty(row.count) },
+                { label: 'Bags', align: 'num', render: (row) => qty(row.bags) },
+                { label: 'Value', align: 'num', render: (row) => plainMoney(row.valueMinor) },
+                { label: 'Taxable base', align: 'num', render: (row) => plainMoney(row.taxableBaseMinor) },
+                { label: 'Tax', align: 'num', render: (row) => plainMoney(row.totalTaxMinor) },
+            ],
+            data.families ?? [],
+            { empty: 'No tax register families' },
+        ));
+        screen.append(familyPanel);
+        if ((data.partTotals ?? []).length > 0) {
+            const partPanel = panel('Part totals');
+            partPanel.append(table(
+                [
+                    { label: 'Part', key: 'name' },
+                    { label: 'Base', align: 'num', render: (row) => plainMoney(row.baseMinor) },
+                    { label: 'Tax', align: 'num', render: (row) => plainMoney(row.taxMinor) },
+                ],
+                data.partTotals,
+            ));
+            screen.append(partPanel);
+        }
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    async function renderProductLines(ctx) {
+        const [lines, products] = await Promise.all([
+            api(ctx, '/configuration/product-lines'),
+            api(ctx, '/configuration/products'),
+        ]);
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Product lines · atomic unit · pack · volume'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Product lines', value: qty(lines.total ?? (lines.items ?? []).length) },
+            { label: 'In use', value: qty(lines.inUse) },
+            { label: 'Products', value: qty((products.items ?? []).length) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const linesPanel = panel('Product lines');
+        linesPanel.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Label', key: 'label' },
+                { label: 'Atomic unit', key: 'atomicUnit' },
+                { label: 'Units per sellable', align: 'num', render: (row) => qty(row.unitsPerSellable) },
+                { label: 'Unit volume · mL', align: 'num', render: (row) => qty(row.unitVolumeMl) },
+                { label: 'Sellable volume · mL', align: 'num', render: (row) => qty(row.sellableVolumeMl) },
+                { label: 'Returnable', render: (row) => row.returnable ? 'Yes' : 'No' },
+                { label: 'Tax rate', render: (row) => row.taxRateCode ?? '—' },
+                { label: 'State', render: (row) => stateChip(row.state ?? '—') },
+            ],
+            lines.items ?? [],
+            { empty: 'No product lines' },
+        ));
+        linesPanel.append(collapsibleForm(
+            'New product line',
+            [
+                {
+                    key: 'code',
+                    label: 'Code',
+                    type: 'select',
+                    options: [['sachet', 'Sachet'], ['bottled', 'Bottled'], ['dispenser19l', '19 L dispenser']],
+                    value: 'sachet',
+                },
+                { key: 'atomicUnit', label: 'Atomic unit', required: true, value: 'sachet' },
+                { key: 'unitsPerSellable', label: 'Units per sellable', type: 'number', min: 1, value: '30', required: true },
+                { key: 'unitVolumeMl', label: 'Unit volume · mL', type: 'number', min: 1, value: '500', required: true },
+                { key: 'returnable', label: 'Returnable', type: 'checkbox' },
+            ],
+            'Create product line',
+            async (controls) => {
+                await api(ctx, '/configuration/product-lines', {
+                    method: 'POST',
+                    body: {
+                        code: controls.code.value,
+                        atomicUnit: controls.atomicUnit.value.trim(),
+                        unitsPerSellable: Number(controls.unitsPerSellable.value),
+                        unitVolumeMl: Number(controls.unitVolumeMl.value),
+                        returnable: controls.returnable.checked,
+                    },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        if (hasGrant(ctx, 'Configuration.ProductLines.Write') && (lines.items ?? []).length > 0) {
+            const changeLine = detailsForm('Change a product line', 'Change the line', feedback, async (controls) => {
+                await api(ctx, `/configuration/product-lines/${encodeURIComponent(controls.code.value)}`, {
+                    method: 'PUT',
+                    body: {
+                        atomicUnit: controls.atomicUnit.value.trim(),
+                        unitsPerSellable: Number(controls.unitsPerSellable.value),
+                        unitVolumeMl: Number(controls.unitVolumeMl.value),
+                        returnable: controls.returnable.checked,
+                    },
+                });
+                ctx.refresh();
+            });
+            changeLine.field({
+                key: 'code',
+                label: 'Line',
+                type: 'select',
+                options: (lines.items ?? []).map((item) => [item.code, `${item.label ?? item.code} · ${item.code}`]),
+            });
+            changeLine.field({ key: 'atomicUnit', label: 'Atomic unit', required: true, placeholder: 'bag' });
+            changeLine.field({ key: 'unitsPerSellable', label: 'Units per sellable', type: 'number', min: 1, required: true });
+            changeLine.field({ key: 'unitVolumeMl', label: 'Unit volume · mL', type: 'number', min: 1, required: true });
+            changeLine.field({ key: 'returnable', label: 'Returnable', type: 'checkbox' });
+            linesPanel.append(changeLine.details);
+        }
+        screen.append(linesPanel);
+
+        const productsPanel = panel('Products');
+        productsPanel.append(table(
+            [
+                { label: 'SKU', key: 'sku' },
+                { label: 'Product', key: 'name' },
+                { label: 'Line', key: 'lineCode' },
+                { label: 'Volume · mL', align: 'num', render: (row) => qty(row.volumeMl) },
+                { label: 'Shelf life · days', align: 'num', render: (row) => qty(row.shelfLifeDays) },
+                { label: 'Tax rate', render: (row) => row.taxRateCode ?? '—' },
+            ],
+            products.items ?? [],
+            { empty: 'No products' },
+        ));
+        productsPanel.append(collapsibleForm(
+            'New product',
+            [
+                {
+                    key: 'lineCode',
+                    label: 'Product line',
+                    type: 'select',
+                    options: [['sachet', 'Sachet'], ['bottled', 'Bottled'], ['dispenser19l', '19 L dispenser']],
+                    value: 'sachet',
+                },
+                { key: 'sku', label: 'SKU', required: true, placeholder: 'SACHET-500-30' },
+                { key: 'name', label: 'Name', required: true, placeholder: 'Sachet water 500 ml × 30' },
+                { key: 'volumeMl', label: 'Volume · mL', type: 'number', min: 1, value: '15000', required: true },
+                { key: 'shelfLifeDays', label: 'Shelf life · days', type: 'number', min: 1, value: '30', required: true },
+                { key: 'taxRateCode', label: 'Tax rate code' },
+            ],
+            'Create product',
+            async (controls) => {
+                await api(ctx, '/configuration/products', {
+                    method: 'POST',
+                    body: {
+                        lineCode: controls.lineCode.value,
+                        sku: controls.sku.value.trim(),
+                        name: controls.name.value.trim(),
+                        volumeMl: Number(controls.volumeMl.value),
+                        shelfLifeDays: Number(controls.shelfLifeDays.value),
+                        taxRateCode: controls.taxRateCode.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        if (hasGrant(ctx, 'Configuration.Products.Write') && (products.items ?? []).length > 0) {
+            const changeProduct = detailsForm('Change a product', 'Change the product', feedback, async (controls) => {
+                await api(ctx, `/configuration/products/${encodeURIComponent(controls.sku.value)}`, {
+                    method: 'PUT',
+                    body: {
+                        name: controls.name.value.trim(),
+                        volumeMl: Number(controls.volumeMl.value),
+                        shelfLifeDays: Number(controls.shelfLifeDays.value),
+                        taxRateCode: controls.taxRateCode.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            changeProduct.field({
+                key: 'sku',
+                label: 'Product',
+                type: 'select',
+                options: (products.items ?? []).map((item) => [item.sku, `${item.sku} · ${item.name}`]),
+            });
+            changeProduct.field({ key: 'name', label: 'Name', required: true });
+            changeProduct.field({ key: 'volumeMl', label: 'Volume · mL', type: 'number', min: 1, required: true });
+            changeProduct.field({ key: 'shelfLifeDays', label: 'Shelf life · days', type: 'number', min: 1, required: true });
+            changeProduct.field({ key: 'taxRateCode', label: 'Tax rate code' });
+            productsPanel.append(changeProduct.details);
+        }
+        screen.append(productsPanel);
+        return screen;
+    }
+
+    async function renderPriceList(ctx) {
+        const data = await api(ctx, withQuery('/configuration/price-lists', { asOf: ctx.businessDate }));
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Price list · tier · effective date'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Items', value: qty(data.total ?? (data.items ?? []).length) },
+            { label: 'Current', value: qty(data.current) },
+            { label: 'Scheduled', value: qty(data.scheduled) },
+            { label: 'Superseded', value: qty(data.superseded) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const pricePanel = panel('Price list');
+        pricePanel.append(table(
+            [
+                { label: 'SKU', key: 'sku' },
+                { label: 'Unit', key: 'unitLabel' },
+                { label: 'Tier', key: 'customerTier' },
+                { label: 'Scope', key: 'scope' },
+                { label: 'Price', align: 'num', render: (row) => plainMoney(row.priceMinor) },
+                { label: 'Effective from', render: (row) => dateLabel(row.effectiveFrom) },
+                { label: 'Effective to', render: (row) => row.effectiveTo ? dateLabel(row.effectiveTo) : '—' },
+                { label: 'Status', render: (row) => stateChip(row.status ?? '—') },
+                { label: 'Used by', key: 'usedBy' },
+            ],
+            data.items ?? [],
+            { empty: 'No price list items' },
+        ));
+        pricePanel.append(collapsibleForm(
+            'New price',
+            [
+                { key: 'sku', label: 'SKU', required: true, placeholder: 'SACHET-500-30' },
+                { key: 'customerTier', label: 'Tier', type: 'select', options: [['retail', 'Retail'], ['distributor', 'Distributor'], ['institution', 'Institution']] },
+                { key: 'scope', label: 'Scope', required: true, value: 'standard' },
+                { key: 'price', label: 'Price · GH¢', type: 'number', min: 0, step: '0.01', required: true },
+                { key: 'effectiveFrom', label: 'Effective from', type: 'date', value: ctx.businessDate },
+                { key: 'currency', label: 'Currency', value: 'GHS' },
+            ],
+            'Create price',
+            async (controls) => {
+                await api(ctx, '/configuration/price-lists', {
+                    method: 'POST',
+                    body: {
+                        sku: controls.sku.value.trim(),
+                        customerTier: controls.customerTier.value,
+                        scope: controls.scope.value.trim(),
+                        priceMinor: Math.round(Number(controls.price.value || 0) * 100),
+                        currency: controls.currency.value.trim(),
+                        effectiveFrom: controls.effectiveFrom.value,
+                    },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        screen.append(pricePanel);
+        return screen;
+    }
+
+    function taxRateStateLabel(state) {
+        if (!state) {
+            return '—';
+        }
+        return state === 'in force' ? 'In force' : String(state);
+    }
+
+    async function renderTaxRates(ctx) {
+        const [data, linesData] = await Promise.all([
+            api(ctx, '/configuration/tax-rates'),
+            api(ctx, '/configuration/product-lines').catch(() => ({ items: [] })),
+        ]);
+        const rates = data.items ?? [];
+        const lines = linesData.items ?? [];
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Tax rates · ordered parts · effective dating'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Tax rates', value: qty(data.total ?? rates.length) },
+            { label: 'Parts', value: qty(data.parts) },
+            { label: 'In force', value: qty(data.inForce) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const panelNode = panel('Tax rates');
+        panelNode.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Name', key: 'name' },
+                { label: 'Line', render: (row) => row.lineCode || '—' },
+                { label: 'Base', key: 'base' },
+                { label: 'Effective from', render: (row) => dateLabel(row.effectiveFrom) },
+                { label: 'Effective to', render: (row) => row.effectiveTo ? dateLabel(row.effectiveTo) : '—' },
+                { label: 'Total · %', align: 'num', render: (row) => `${num(row.totalPercent, 2)}%` },
+                { label: 'Parts', align: 'num', render: (row) => qty((row.parts ?? []).length) },
+                { label: 'State', render: (row) => stateChip(taxRateStateLabel(row.state), row.state === 'in force' ? 'neutral' : 'warning') },
+            ],
+            rates,
+            { empty: 'No tax rates' },
+        ));
+
+        if (hasGrant(ctx, 'Configuration.TaxRates.Write')) {
+            if (lines.length === 0) {
+                panelNode.append(el('p', 'panel-note', 'Product line · none'));
+            } else {
+                const partColumns = [
+                    { key: 'seq', label: 'Seq', type: 'number', min: 1, value: 1 },
+                    { key: 'name', label: 'Part', required: true, placeholder: 'VAT' },
+                    { key: 'percent', label: 'Percent', type: 'number', step: '0.01', value: 0 },
+                    { key: 'amountType', label: 'Type', type: 'select', options: [['percent', 'percent'], ['fixed_per_unit', 'fixed']], value: 'percent' },
+                    { key: 'direction', label: 'Direction', type: 'select', options: [['output', 'output'], ['input', 'input']], value: 'output' },
+                    { key: 'inclusive', label: 'Inclusive', type: 'checkbox' },
+                    { key: 'postingKey', label: 'Posting key', required: true, placeholder: '2200' },
+                    { key: 'base', label: 'Base', type: 'select', options: [['line_net', 'line_net'], ['ex_factory', 'ex_factory']], value: 'line_net' },
+                    { key: 'fixed', label: 'Fixed · GH¢', type: 'number', min: 0, step: '0.01' },
+                ];
+                const create = detailsForm('Record a tax rate', 'Record the rate', feedback, async (controls) => {
+                    const parts = partsEditor.rows().map((row) => {
+                        const amountType = row.amountType.value;
+                        const part = {
+                            seq: Number(row.seq.value || 0),
+                            name: row.name.value.trim(),
+                            percent: amountType === 'percent' ? Number(row.percent.value || 0) : 0,
+                            amountType,
+                            direction: row.direction.value,
+                            inclusive: row.inclusive.checked,
+                            postingKey: row.postingKey.value.trim(),
+                            base: row.base.value,
+                        };
+                        if (amountType === 'fixed_per_unit') {
+                            part.fixedAmountMinor = Math.round(Number(row.fixed.value || 0) * 100);
+                            part.fixedAmountCurrency = 'GHS';
+                        }
+                        return part;
+                    });
+                    await api(ctx, '/configuration/tax-rates', {
+                        method: 'POST',
+                        body: {
+                            code: controls.code.value.trim(),
+                            name: controls.name.value.trim(),
+                            lineCode: controls.lineCode.value,
+                            base: controls.base.value,
+                            effectiveFrom: controls.effectiveFrom.value,
+                            effectiveTo: controls.effectiveTo.value || null,
+                            parts,
+                        },
+                    });
+                    ctx.refresh();
+                });
+                create.field({ key: 'code', label: 'Code', required: true, placeholder: 'VAT-STD' });
+                create.field({ key: 'name', label: 'Name', required: true, placeholder: 'Standard rate' });
+                create.field({
+                    key: 'lineCode',
+                    label: 'Product line',
+                    type: 'select',
+                    options: lines.map((line) => [line.code, line.label ?? line.code]),
+                });
+                create.field({
+                    key: 'base',
+                    label: 'Base',
+                    type: 'select',
+                    options: [['line_net', 'Line net'], ['ex_factory', 'Ex-factory']],
+                });
+                create.field({ key: 'effectiveFrom', label: 'Effective from', type: 'date', required: true, value: ctx.businessDate });
+                create.field({ key: 'effectiveTo', label: 'Effective to', type: 'date' });
+                const partsEditor = rowEditor(partColumns, 'Add part', [{ seq: 1, name: 'VAT', percent: 15, postingKey: '2200' }]);
+                create.add(partsEditor.node);
+                panelNode.append(create.details);
+            }
+
+            if (rates.length > 0) {
+                const close = detailsForm('Close a tax rate', 'Close the rate', feedback, async (controls) => {
+                    await api(ctx, `/configuration/tax-rates/${encodeURIComponent(controls.rate.value)}/close`, {
+                        method: 'POST',
+                        body: { effectiveTo: controls.effectiveTo.value },
+                    });
+                    ctx.refresh();
+                });
+                close.field({
+                    key: 'rate',
+                    label: 'Rate',
+                    type: 'select',
+                    options: rates.map((rate) => [rate.id, `${rate.code} · ${rate.name}`]),
+                });
+                close.field({ key: 'effectiveTo', label: 'Effective to', type: 'date', required: true, value: ctx.businessDate });
+                panelNode.append(close.details);
+            }
+        }
+        screen.append(panelNode);
+        return screen;
+    }
+
+    async function renderCustomers(ctx) {
+        const [data, termsData] = await Promise.all([
+            api(ctx, '/dispatch/customers'),
+            api(ctx, '/configuration/credit-terms').catch(() => ({ items: [] })),
+        ]);
+        const terms = termsData.items ?? [];
+        const customers = data.items ?? [];
+        const canWriteTerms = hasGrant(ctx, 'Configuration.CreditTerms.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Customers · tier · credit terms'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Customers', value: qty(data.total ?? (data.items ?? []).length) },
+            { label: 'Credit limits', value: money(data.limitsMinor) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const customersPanel = panel('Customers');
+        customersPanel.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Customer', key: 'name' },
+                { label: 'Area', key: 'area' },
+                { label: 'Phone', render: (row) => row.phone || '—' },
+                { label: 'Type', key: 'type' },
+                { label: 'Tier', key: 'tier' },
+                { label: 'Credit limit', align: 'num', render: (row) => plainMoney(row.creditLimitMinor) },
+                { label: 'Credit days', align: 'num', render: (row) => qty(row.creditDays) },
+                { label: 'Active', render: (row) => stateChip(row.active ? 'Active' : 'Inactive') },
+            ],
+            data.items ?? [],
+            { empty: 'No customers' },
+        ));
+        customersPanel.append(collapsibleForm(
+            'New customer',
+            [
+                { key: 'code', label: 'Code', required: true, placeholder: 'C-010' },
+                { key: 'name', label: 'Name', required: true },
+                { key: 'area', label: 'Area', required: true },
+                { key: 'phone', label: 'Phone' },
+                { key: 'type', label: 'Type', type: 'select', options: ['Retailer', 'Distributor', 'Institution'] },
+                { key: 'tier', label: 'Tier', type: 'select', options: ['Retail', 'Distributor', 'Institution'] },
+                { key: 'limit', label: 'Credit limit · GH¢', type: 'number', min: 0, step: '0.01', value: '0' },
+                { key: 'days', label: 'Credit days', type: 'number', min: 0, value: '0' },
+            ],
+            'Create customer',
+            async (controls) => {
+                await api(ctx, '/dispatch/customers', {
+                    method: 'POST',
+                    body: {
+                        code: controls.code.value.trim(),
+                        name: controls.name.value.trim(),
+                        area: controls.area.value.trim(),
+                        phone: controls.phone.value.trim() || null,
+                        type: controls.type.value,
+                        tier: controls.tier.value,
+                        creditLimitMinor: Math.round(Number(controls.limit.value || 0) * 100),
+                        creditDays: Number(controls.days.value || 0),
+                    },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        screen.append(customersPanel);
+        const termsPanel = panel('Credit terms', {
+            subtitle: `${terms.length} ${terms.length === 1 ? 'record' : 'records'}`,
+        });
+        termsPanel.append(table(
+            [
+                { label: 'Customer', key: 'customer' },
+                { label: 'Limit', align: 'num', render: (row) => plainMoney(row.limitMinor) },
+                { label: 'Terms · days', align: 'num', render: (row) => qty(row.days) },
+                { label: 'Effective from', render: (row) => row.effectiveFrom ? dateLabel(row.effectiveFrom) : '—' },
+                { label: 'Approved by', key: 'approvedBy' },
+                { label: 'Note', render: (row) => row.note || '—' },
+            ],
+            terms,
+            { empty: 'No credit terms' },
+        ));
+        if (canWriteTerms) {
+            const limitForm = detailsForm('Set a credit limit', 'Set the limit', feedback, async (controls) => {
+                await api(ctx, '/configuration/credit-terms', {
+                    method: 'POST',
+                    body: {
+                        customer: controls.customer.value,
+                        limitMinor: moneyInput(controls, 'limit'),
+                        currency: 'GHS',
+                        days: Number(controls.days.value || 0),
+                        effectiveFrom: controls.effectiveFrom.value,
+                        note: controls.note.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            limitForm.field({
+                key: 'customer',
+                label: 'Customer',
+                type: 'select',
+                options: customers.length > 0
+                    ? customers.map((item) => [item.name, `${item.name} · ${item.code}`])
+                    : [['', '—']],
+            });
+            limitForm.field({ key: 'limit', label: 'New limit · GH¢', type: 'number', min: 0, step: '0.01', required: true });
+            limitForm.field({ key: 'days', label: 'Terms · days', type: 'number', min: 0, required: true, value: '7' });
+            limitForm.field({ key: 'effectiveFrom', label: 'Effective from', type: 'date', required: true, value: ctx.businessDate });
+            limitForm.field({ key: 'note', label: 'Note', placeholder: 'limit review' });
+            termsPanel.append(limitForm.details);
+        }
+        screen.append(termsPanel);
+        return screen;
+    }
+
+    async function renderRoutes(ctx) {
+        const [data, vehiclesData, ridersData, customersData] = await Promise.all([
+            api(ctx, '/dispatch/routes'),
+            api(ctx, '/dispatch/vehicles').catch(() => ({ items: [] })),
+            api(ctx, '/dispatch/riders').catch(() => ({ items: [] })),
+            api(ctx, '/dispatch/customers').catch(() => ({ items: [] })),
+        ]);
+        const routes = data.items ?? [];
+        const vehicles = vehiclesData.items ?? [];
+        const riders = ridersData.items ?? [];
+        const customers = customersData.items ?? [];
+        const canWrite = hasGrant(ctx, 'Dispatch.Routes.Write') || hasGrant(ctx, 'Dispatch.Vehicles.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Routes · rider · vehicle · ordered stops'));
+        screen.append(toolbar(ctx, { date: false }));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        screen.append(stats([
+            { label: 'Routes', value: qty(data.total ?? routes.length) },
+            { label: 'Stops', value: qty(data.stops) },
+            { label: 'Vehicles', value: qty(data.vehicles ?? vehicles.length) },
+            { label: 'Planned bags', value: qty(data.plannedBags) },
+        ]));
+        const routePanel = panel('Routes');
+        const stopsPanels = [];
+        routePanel.append(table(
+            [
+                { label: 'Route', key: 'name' },
+                { label: 'Rider', render: (row) => row.versions?.[0]?.riderName ?? row.versions?.[0]?.riderCode ?? '—' },
+                { label: 'Vehicle', render: (row) => row.versions?.[0]?.vehiclePlate ?? '—' },
+                {
+                    label: 'Weekday',
+                    render: (row) => row.weekday
+                        ? row.weekday.charAt(0).toUpperCase() + row.weekday.slice(1)
+                        : '—',
+                },
+                { label: 'Stops', align: 'num', render: (row) => qty((row.versions?.[0]?.stops ?? []).length) },
+                { label: 'First stop', render: (row) => row.versions?.[0]?.stops?.[0]?.customerName ?? '—' },
+                {
+                    label: 'Last stop',
+                    render: (row) => {
+                        const stops = row.versions?.[0]?.stops ?? [];
+                        return stops.length > 0 ? stops[stops.length - 1].customerName : '—';
+                    },
+                },
+                {
+                    label: 'Version',
+                    render: (row) => row.versions?.[0]
+                        ? `v${row.versions[0].version} · ${dateLabel(row.versions[0].effectiveFrom)}`
+                        : '—',
+                },
+            ],
+            routes,
+            { empty: 'No routes' },
+        ));
+        for (const route of routes) {
+            const stops = route.versions?.[0]?.stops ?? [];
+            if (stops.length === 0) {
+                continue;
+            }
+            const stopsPanel = panel(`${route.name} · ordered stops`, {
+                subtitle: `${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}`,
+            });
+            stopsPanel.append(table(
+                [
+                    { label: 'Seq', align: 'num', render: (row) => qty(row.sequence) },
+                    { label: 'Customer', key: 'customerName' },
+                    { label: 'Planned', align: 'num', render: (row) => qty(row.defaultBags) },
+                ],
+                stops,
+                {
+                    footer: {
+                        Seq: `${stops.length} ordered list`,
+                        Planned: qty(stops.reduce((total, stop) => total + Number(stop.defaultBags ?? 0), 0)),
+                    },
+                },
+            ));
+            stopsPanels.push(stopsPanel);
+        }
+
+        const customerOptions = customers.length > 0
+            ? customers.map((item) => [item.code, `${item.code} · ${item.name}`])
+            : [['', '—']];
+        const riderOptions = riders.length > 0
+            ? riders.map((item) => [item.code, `${item.name} · ${item.code}`])
+            : [['', '—']];
+        const vehicleOptions = vehicles.length > 0
+            ? vehicles.map((item) => [item.plate, `${item.plate} · ${item.type}`])
+            : [['', '—']];
+        const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+            .map((day) => [day, day]);
+
+        if (canWrite) {
+            if (hasGrant(ctx, 'Dispatch.Vehicles.Write')) {
+                const vehicleForm = detailsForm('Record a vehicle', 'Record the vehicle', feedback, async (controls) => {
+                    await api(ctx, '/dispatch/vehicles', {
+                        method: 'POST',
+                        body: {
+                            plate: controls.plate.value.trim(),
+                            type: controls.type.value.trim(),
+                            capacityBags: Number(controls.capacityBags.value || 0),
+                        },
+                    });
+                    ctx.refresh();
+                });
+                vehicleForm.field({ key: 'plate', label: 'Plate', required: true, placeholder: 'GT-4521-24' });
+                vehicleForm.field({ key: 'type', label: 'Type', required: true, placeholder: 'Tricycle' });
+                vehicleForm.field({ key: 'capacityBags', label: 'Capacity bags', type: 'number', min: 1, required: true });
+                routePanel.append(vehicleForm.details);
+            }
+            if (hasGrant(ctx, 'Dispatch.Routes.Write')) {
+                const routeForm = detailsForm('Record a route', 'Record the route', feedback, async (controls) => {
+                    const stops = routeStops.rows().map((row) => ({
+                        customerCode: row.customerCode.value,
+                        defaultBags: Number(row.defaultBags.value || 0),
+                    }));
+                    await api(ctx, '/dispatch/routes', {
+                        method: 'POST',
+                        body: {
+                            name: controls.name.value.trim(),
+                            weekday: controls.weekday.value,
+                            riderCode: controls.riderCode.value,
+                            vehiclePlate: controls.vehiclePlate.value,
+                            effectiveFrom: controls.effectiveFrom.value,
+                            stops,
+                        },
+                    });
+                    ctx.refresh();
+                });
+                routeForm.field({ key: 'name', label: 'Name', required: true, placeholder: 'ASH-01' });
+                routeForm.field({ key: 'weekday', label: 'Weekday', type: 'select', options: weekdays });
+                routeForm.field({ key: 'riderCode', label: 'Rider', type: 'select', options: riderOptions });
+                routeForm.field({ key: 'vehiclePlate', label: 'Vehicle', type: 'select', options: vehicleOptions });
+                routeForm.field({ key: 'effectiveFrom', label: 'Effective from', type: 'date', required: true, value: ctx.businessDate });
+                const routeStops = rowEditor(
+                    [
+                        { key: 'customerCode', label: 'Customer', type: 'select', options: customerOptions, required: true },
+                        { key: 'defaultBags', label: 'Default bags', type: 'number', min: 0, required: true },
+                    ],
+                    'Add stop',
+                    [{ defaultBags: 0 }],
+                );
+                routeForm.add(routeStops.node);
+                routePanel.append(routeForm.details);
+
+                if (routes.length > 0) {
+                    const versionForm = detailsForm('Record a route version', 'Record the version', feedback, async (controls) => {
+                        const stops = versionStops.rows().map((row) => ({
+                            customerCode: row.customerCode.value,
+                            defaultBags: Number(row.defaultBags.value || 0),
+                        }));
+                        await api(ctx, `/dispatch/routes/${encodeURIComponent(controls.routeName.value)}/versions`, {
+                            method: 'POST',
+                            body: {
+                                riderCode: controls.riderCode.value,
+                                vehiclePlate: controls.vehiclePlate.value,
+                                effectiveFrom: controls.effectiveFrom.value,
+                                effectiveTo: controls.effectiveTo.value || null,
+                                stops,
+                            },
+                        });
+                        ctx.refresh();
+                    });
+                    versionForm.field({
+                        key: 'routeName',
+                        label: 'Route',
+                        type: 'select',
+                        options: routes.map((item) => [item.name, item.name]),
+                    });
+                    versionForm.field({ key: 'riderCode', label: 'Rider', type: 'select', options: riderOptions });
+                    versionForm.field({ key: 'vehiclePlate', label: 'Vehicle', type: 'select', options: vehicleOptions });
+                    versionForm.field({ key: 'effectiveFrom', label: 'Effective from', type: 'date', required: true, value: ctx.businessDate });
+                    versionForm.field({ key: 'effectiveTo', label: 'Effective to', type: 'date' });
+                    const versionStops = rowEditor(
+                        [
+                            { key: 'customerCode', label: 'Customer', type: 'select', options: customerOptions, required: true },
+                            { key: 'defaultBags', label: 'Default bags', type: 'number', min: 0, required: true },
+                        ],
+                        'Add stop',
+                        [{ defaultBags: 0 }],
+                    );
+                    versionForm.add(versionStops.node);
+                    routePanel.append(versionForm.details);
+                }
+            }
+        }
+        screen.append(routePanel);
+        for (const stopsPanel of stopsPanels) {
+            screen.append(stopsPanel);
+        }
+        return screen;
+    }
+
+    async function renderRiders(ctx) {
+        const data = await api(ctx, '/dispatch/riders');
+        const riders = data.items ?? [];
+        const canWrite = hasGrant(ctx, 'Dispatch.Riders.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Riders · trips · open variance'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Riders', value: qty(data.total ?? riders.length) },
+            { label: 'Active', value: qty(data.active) },
+            { label: 'Trips', value: qty(data.trips) },
+            { label: 'Open variance', value: money(data.openVarianceMinor) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const ridersPanel = panel('Riders');
+        ridersPanel.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Rider', key: 'name' },
+                { label: 'Phone', render: (row) => row.phone || '—' },
+                { label: 'Login', render: (row) => row.accountLogin || '—' },
+                { label: 'Trips', align: 'num', render: (row) => qty(row.trips) },
+                { label: 'Open variance', align: 'num', render: (row) => plainMoney(row.openVarianceMinor) },
+                {
+                    label: 'State',
+                    render: (row) => stateChip(row.active ? 'Active' : 'Inactive', row.active ? 'neutral' : 'warning'),
+                },
+            ],
+            riders,
+            { empty: 'No riders' },
+        ));
+        const riderOptions = riders.length > 0
+            ? riders.map((item) => [item.code, `${item.code} · ${item.name}`])
+            : [['', '—']];
+        if (canWrite) {
+            const hire = detailsForm('Hire a rider', 'Hire the rider', feedback, async (controls) => {
+                await api(ctx, '/dispatch/riders', {
+                    method: 'POST',
+                    body: {
+                        code: controls.code.value.trim(),
+                        name: controls.name.value.trim(),
+                        phone: controls.phone.value.trim(),
+                        accountLogin: controls.accountLogin.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            });
+            hire.field({ key: 'code', label: 'Code', required: true, placeholder: 'R-01' });
+            hire.field({ key: 'name', label: 'Name', required: true });
+            hire.field({ key: 'phone', label: 'Phone', required: true });
+            hire.field({ key: 'accountLogin', label: 'Login' });
+            ridersPanel.append(hire.details);
+
+            if (riders.length > 0) {
+                const correct = detailsForm('Correct a rider', 'Correct the rider', feedback, async (controls) => {
+                    await api(ctx, `/dispatch/riders/${encodeURIComponent(controls.riderCode.value)}`, {
+                        method: 'PUT',
+                        body: {
+                            name: controls.name.value.trim(),
+                            phone: controls.phone.value.trim(),
+                        },
+                    });
+                    ctx.refresh();
+                });
+                correct.field({ key: 'riderCode', label: 'Rider', type: 'select', options: riderOptions });
+                correct.field({ key: 'name', label: 'Name', required: true });
+                correct.field({ key: 'phone', label: 'Phone', required: true });
+                ridersPanel.append(correct.details);
+
+                const link = detailsForm('Link a rider account', 'Link the account', feedback, async (controls) => {
+                    await api(ctx, `/dispatch/riders/${encodeURIComponent(controls.riderCode.value)}/account`, {
+                        method: 'PUT',
+                        body: { accountLogin: controls.accountLogin.value.trim() || null },
+                    });
+                    ctx.refresh();
+                });
+                link.field({ key: 'riderCode', label: 'Rider', type: 'select', options: riderOptions });
+                link.field({ key: 'accountLogin', label: 'Login', placeholder: 'rider@shop.local' });
+                ridersPanel.append(link.details);
+
+                const activeRiders = riders.filter((item) => item.active);
+                if (activeRiders.length > 0) {
+                    const retire = detailsForm('Retire a rider', 'Retire the rider', feedback, async (controls) => {
+                        await api(ctx, `/dispatch/riders/${encodeURIComponent(controls.riderCode.value)}/active`, {
+                            method: 'POST',
+                            body: { active: false, reason: controls.reason.value.trim() },
+                        });
+                        ctx.refresh();
+                    });
+                    retire.field({
+                        key: 'riderCode',
+                        label: 'Rider',
+                        type: 'select',
+                        options: activeRiders.map((item) => [item.code, `${item.code} · ${item.name}`]),
+                    });
+                    retire.field({ key: 'reason', label: 'Reason', required: true, placeholder: 'Left the route' });
+                    ridersPanel.append(retire.details);
+                }
+                const inactiveRiders = riders.filter((item) => !item.active);
+                if (inactiveRiders.length > 0) {
+                    const reinstate = detailsForm('Reinstate a rider', 'Reinstate the rider', feedback, async (controls) => {
+                        await api(ctx, `/dispatch/riders/${encodeURIComponent(controls.riderCode.value)}/active`, {
+                            method: 'POST',
+                            body: { active: true },
+                        });
+                        ctx.refresh();
+                    });
+                    reinstate.field({
+                        key: 'riderCode',
+                        label: 'Rider',
+                        type: 'select',
+                        options: inactiveRiders.map((item) => [item.code, `${item.code} · ${item.name}`]),
+                    });
+                    ridersPanel.append(reinstate.details);
+                }
+            }
+        }
+        screen.append(ridersPanel);
+        return screen;
+    }
+
+    async function renderRetention(ctx) {
+        const data = await api(ctx, '/configuration/retention');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Retention · record class · period'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Unconfigured classes', value: qty(data.classesUnconfigured), note: data.importBlocked ? `Import blocked · ${data.blockCode ?? ''}` : 'Import open' },
+            { label: 'Classes', value: qty((data.classes ?? []).length) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const retentionPanel = panel('Retention register');
+        retentionPanel.append(table(
+            [
+                { label: 'Record class', key: 'recordClassLabel' },
+                { label: 'Period · months', align: 'num', render: (row) => row.periodMonths === null || row.periodMonths === undefined ? '—' : qty(row.periodMonths) },
+                { label: 'Effective from', render: (row) => row.effectiveFrom ? dateLabel(row.effectiveFrom) : '—' },
+                { label: 'Authority', render: (row) => row.authority || '—' },
+                { label: 'Note', render: (row) => row.note || '—' },
+                { label: 'State', render: (row) => stateChip(row.state ?? '—', row.state === 'configured' ? 'neutral' : 'warning') },
+            ],
+            data.classes ?? [],
+            { empty: 'No retention classes' },
+        ));
+        retentionPanel.append(collapsibleForm(
+            'Set retention class',
+            [
+                {
+                    key: 'recordClass',
+                    label: 'Record class',
+                    type: 'select',
+                    options: (data.classes ?? []).map((row) => [row.recordClass, row.recordClassLabel]),
+                },
+                { key: 'periodMonths', label: 'Period · months', type: 'number', min: 1, required: true },
+                { key: 'effectiveFrom', label: 'Effective from', type: 'date', value: ctx.businessDate },
+                { key: 'authority', label: 'Authority', placeholder: 'Ghana FDA' },
+                { key: 'note', label: 'Note' },
+            ],
+            'Save retention',
+            async (controls) => {
+                await api(ctx, '/configuration/retention', {
+                    method: 'POST',
+                    body: {
+                        recordClass: controls.recordClass.value,
+                        periodMonths: Number(controls.periodMonths.value),
+                        effectiveFrom: controls.effectiveFrom.value,
+                        authority: controls.authority.value.trim() || null,
+                        note: controls.note.value.trim() || null,
+                    },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        const purgeHost = el('div', 'statement-host');
+        if (hasGrant(ctx, 'Configuration.Retention.Write')) {
+            const actions = el('div', 'action-row');
+            const checkPurge = button('Check purge', 'btn', () => {});
+            checkPurge.addEventListener('click', actionRunner(checkPurge, feedback, async () => {
+                const result = await api(ctx, '/retention/purge', { method: 'POST' });
+                const purgePanel = panel('Purge gate', { subtitle: result.stateLabel ?? result.state ?? '' });
+                purgePanel.append(kv([
+                    { label: 'State', value: result.stateLabel ?? result.state ?? '—' },
+                    { label: 'Block code', value: result.blockCode ?? '—' },
+                    { label: 'Note', value: result.note ?? '—' },
+                ]));
+                purgePanel.append(table(
+                    [
+                        { label: 'Record class', key: 'recordClassLabel' },
+                        {
+                            label: 'Period · months',
+                            align: 'num',
+                            render: (row) => row.periodMonths === null || row.periodMonths === undefined ? '—' : qty(row.periodMonths),
+                        },
+                        { label: 'Effective from', render: (row) => row.effectiveFrom ? dateLabel(row.effectiveFrom) : '—' },
+                        { label: 'Cutoff', render: (row) => row.cutoffDate ? dateLabel(row.cutoffDate) : '—' },
+                        { label: 'State', render: (row) => stateChip(row.stateLabel ?? row.state ?? '—', row.state === 'set' ? 'neutral' : 'warning') },
+                    ],
+                    result.classes ?? [],
+                    { empty: 'No retention classes' },
+                ));
+                purgeHost.replaceChildren(purgePanel);
+            }));
+            actions.append(checkPurge);
+            retentionPanel.append(actions);
+        }
+        screen.append(retentionPanel);
+        screen.append(purgeHost);
+        return screen;
+    }
+
+    async function renderSettings(ctx) {
+        const data = await api(ctx, '/configuration/settings');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Shop settings · effective dating · authority'));
+        screen.append(toolbar(ctx, { date: false }));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const actions = el('div', 'action-row');
+        actions.append(linkButton(
+            'Export backup',
+            `/api/v1/tenants/${encodeURIComponent(ctx.tenant)}/backup/export`,
+            'btn',
+            true,
+        ));
+        screen.append(actions);
+        const settingsPanel = panel('Shop settings', { subtitle: `${(data.items ?? []).length} settings` });
+        settingsPanel.append(table(
+            [
+                { label: 'Key', key: 'key' },
+                { label: 'Value', key: 'value' },
+                { label: 'Effective from', render: (row) => dateLabel(row.effectiveFrom) },
+                { label: 'Authority', key: 'authority' },
+            ],
+            data.items ?? [],
+            { empty: 'No settings' },
+        ));
+        settingsPanel.append(collapsibleForm(
+            'Update setting',
+            [
+                { key: 'key', label: 'Key', required: true, placeholder: 'shop.timezone' },
+                { key: 'value', label: 'Value', required: true },
+                { key: 'effectiveFrom', label: 'Effective from', type: 'date', value: ctx.businessDate },
+            ],
+            'Save setting',
+            async (controls) => {
+                const key = controls.key.value.trim();
+                await api(ctx, `/configuration/settings/${encodeURIComponent(key)}`, {
+                    method: 'PUT',
+                    body: { value: controls.value.value.trim(), effectiveFrom: controls.effectiveFrom.value },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        screen.append(settingsPanel);
+        return screen;
+    }
+
+    async function renderRoles(ctx) {
+        const [data, users] = await Promise.all([
+            api(ctx, '/access/roles'),
+            api(ctx, '/access/users'),
+        ]);
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Roles · users · grants'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Default roles', value: qty(data.defaultCount) },
+            { label: 'Custom roles', value: qty(data.customCount) },
+            { label: 'Users', value: qty((users.users ?? []).length) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const detailHost = el('div', 'statement-host');
+        const rolesPanel = panel('Roles');
+        rolesPanel.append(table(
+            [
+                { label: 'Role', key: 'name' },
+                { label: 'Description', key: 'description' },
+                { label: 'Members', align: 'num', render: (row) => qty(row.memberCount) },
+                { label: 'Grants', align: 'num', render: (row) => qty(row.grantCount) },
+                {
+                    label: 'People',
+                    render: (row) => (row.members ?? []).map((member) => member.name).join(', ') || '—',
+                },
+                {
+                    label: 'Detail',
+                    render: (row) => button('Open', 'btn', () => {
+                        void openRoleDetail(ctx, row.name, detailHost, feedback);
+                    }),
+                },
+            ],
+            data.roles ?? [],
+            { empty: 'No roles' },
+        ));
+        if (hasGrant(ctx, 'IdentityLocal.Roles.Manage')) {
+            const roleForm = detailsForm('Create a custom role', 'Create the role', feedback, async (controls) => {
+                await api(ctx, '/access/roles', {
+                    method: 'POST',
+                    body: {
+                        name: controls.name.value.trim(),
+                        description: controls.description.value.trim(),
+                    },
+                });
+                ctx.refresh();
+            });
+            roleForm.field({ key: 'name', label: 'Name', required: true, placeholder: 'batch-reader' });
+            roleForm.field({ key: 'description', label: 'Description', required: true, placeholder: 'Reads batch lineage' });
+            rolesPanel.append(roleForm.details);
+        }
+        screen.append(rolesPanel);
+        screen.append(detailHost);
+
+        const usersPanel = panel('Users');
+        usersPanel.append(table(
+            [
+                { label: 'Name', key: 'name' },
+                { label: 'Login', key: 'login' },
+                { label: 'Roles', render: (row) => (row.roles ?? []).join(', ') || '—' },
+                { label: 'Active', render: (row) => stateChip(row.active ? 'Active' : 'Inactive', row.active ? 'neutral' : 'warning') },
+                { label: 'Created', render: (row) => row.createdAt ? String(row.createdAt).slice(0, 10) : '—' },
+            ],
+            users.users ?? [],
+            { empty: 'No users' },
+        ));
+        usersPanel.append(collapsibleForm(
+            'New user',
+            [
+                { key: 'name', label: 'Name', required: true },
+                { key: 'login', label: 'Phone or email', required: true },
+                { key: 'password', label: 'Password', type: 'password', required: true },
+                {
+                    key: 'role',
+                    label: 'Role',
+                    type: 'select',
+                    options: (data.roles ?? []).map((role) => [role.name, role.name]),
+                },
+            ],
+            'Create user',
+            async (controls) => {
+                const created = await api(ctx, '/access/users', {
+                    method: 'POST',
+                    body: {
+                        name: controls.name.value.trim(),
+                        login: controls.login.value.trim(),
+                        password: controls.password.value,
+                    },
+                });
+                await api(ctx, `/access/roles/${encodeURIComponent(controls.role.value)}/members/${created.id}`, {
+                    method: 'PUT',
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        screen.append(usersPanel);
+        return screen;
+    }
+
+    async function openRoleDetail(ctx, roleName, host, feedback) {
+        host.replaceChildren(loadingNote());
+        try {
+            const data = await api(ctx, '/access/roles');
+            const role = (data.roles ?? []).find((item) => item.name === roleName);
+            if (!role) {
+                host.replaceChildren(el('p', 'empty-state', 'Role · not found'));
+                return;
+            }
+            const node = panel(role.name, {
+                subtitle: `${role.system ? 'System' : 'Custom'} · ${role.grantCount} ${role.grantCount === 1 ? 'grant' : 'grants'}`,
+                actions: button('Close', 'btn', () => host.replaceChildren()),
+            });
+            const canGrant = hasGrant(ctx, 'Authorization.Grants.Manage');
+            const permissionsPanel = panel('Permissions');
+            const checksBox = el('div', 'checks');
+            for (const permission of data.catalog ?? []) {
+                const row = el('label', 'check-row');
+                const box = el('input');
+                box.type = 'checkbox';
+                box.checked = (role.grants ?? []).includes(permission.name);
+                box.disabled = !canGrant;
+                const label = el('span', 'check-label', permission.label ?? permission.name);
+                row.append(box, label);
+                if (canGrant) {
+                    box.addEventListener('change', async () => {
+                        box.disabled = true;
+                        try {
+                            await api(
+                                ctx,
+                                `/access/roles/${encodeURIComponent(role.name)}/grants/${encodeURIComponent(permission.name)}`,
+                                { method: box.checked ? 'PUT' : 'DELETE' },
+                            );
+                            await openRoleDetail(ctx, role.name, host, feedback);
+                        } catch (error) {
+                            box.checked = !box.checked;
+                            box.disabled = false;
+                            feedback.textContent = errorMessage(error);
+                        }
+                    });
+                }
+                checksBox.append(row);
+            }
+            permissionsPanel.append(checksBox);
+            node.append(permissionsPanel);
+
+            const canMembers = hasGrant(ctx, 'Identity.Roles.Manage');
+            const membersPanel = panel('Members', {
+                subtitle: (role.members ?? []).length > 0
+                    ? `${role.members.length} ${role.members.length === 1 ? 'member' : 'members'}`
+                    : 'No member assigned',
+            });
+            if ((role.members ?? []).length > 0) {
+                membersPanel.append(table(
+                    [
+                        { label: 'Member', key: 'name' },
+                        { label: 'Login', key: 'login' },
+                        {
+                            label: 'Action',
+                            render: (member) => {
+                                if (!canMembers) {
+                                    return el('span', 'muted-text', '—');
+                                }
+                                const remove = button('Remove', 'btn', () => {});
+                                remove.addEventListener('click', actionRunner(remove, feedback, async () => {
+                                    await api(
+                                        ctx,
+                                        `/access/roles/${encodeURIComponent(role.name)}/members/${member.id}`,
+                                        { method: 'DELETE' },
+                                    );
+                                    await openRoleDetail(ctx, role.name, host, feedback);
+                                }));
+                                return remove;
+                            },
+                        },
+                    ],
+                    role.members,
+                ));
+            }
+            if (canMembers) {
+                const usersData = await api(ctx, '/access/users');
+                const available = (usersData.users ?? []).filter((user) => !(role.members ?? [])
+                    .some((member) => member.id === user.id));
+                const select = el('select', 'inline-select');
+                select.id = 'role-member-select';
+                const placeholder = el('option', '', 'Select');
+                placeholder.value = '';
+                select.append(placeholder);
+                for (const user of available) {
+                    const option = el('option', '', `${user.name} · ${user.login}`);
+                    option.value = String(user.id);
+                    select.append(option);
+                }
+                const label = el('label', 'inline-label', 'User');
+                label.htmlFor = select.id;
+                const assign = button('Assign', 'btn', () => {});
+                assign.addEventListener('click', actionRunner(assign, feedback, async () => {
+                    if (!select.value) {
+                        throw new Error('Role · user required');
+                    }
+                    await api(
+                        ctx,
+                        `/access/roles/${encodeURIComponent(role.name)}/members/${encodeURIComponent(select.value)}`,
+                        { method: 'PUT' },
+                    );
+                    await openRoleDetail(ctx, role.name, host, feedback);
+                }));
+                const assignRow = el('div', 'action-row');
+                assignRow.append(label, select, assign);
+                membersPanel.append(assignRow);
+            }
+            node.append(membersPanel);
+            host.replaceChildren(node);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+        }
+    }
+
+    async function renderDevices(ctx) {
+        const data = await api(ctx, '/dispatch/devices');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Devices · rider handsets · wipe'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Devices', value: qty(data.total ?? (data.items ?? []).length) },
+            { label: 'Active', value: qty(data.active) },
+            { label: 'Revoked', value: qty(data.revoked) },
+            { label: 'Wiped', value: qty(data.wiped) },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        const devicePanel = panel('Devices');
+        devicePanel.append(table(
+            [
+                { label: 'Device', key: 'deviceId' },
+                { label: 'Rider', key: 'riderName' },
+                { label: 'Label', key: 'label' },
+                { label: 'Platform', key: 'platform' },
+                { label: 'Version', key: 'appVersion' },
+                { label: 'State', render: (row) => stateChip(row.stateLabel ?? row.status ?? '—', row.status === 'active' ? 'neutral' : 'warning') },
+                { label: 'Last seen', render: (row) => row.lastSeenLabel ?? '—' },
+                {
+                    label: 'Action',
+                    render: (row) => {
+                        if (row.status !== 'active') {
+                            return el('span', 'muted-text', '—');
+                        }
+                        const revoke = button('Revoke', 'btn', () => {});
+                        revoke.addEventListener('click', actionRunner(revoke, feedback, async () => {
+                            await api(ctx, `/dispatch/devices/${encodeURIComponent(row.deviceId)}/revoke`, { method: 'POST' });
+                            ctx.refresh();
+                        }));
+                        return revoke;
+                    },
+                },
+            ],
+            data.items ?? [],
+            { empty: 'No devices' },
+        ));
+        screen.append(devicePanel);
+        return screen;
+    }
+
+    async function renderPlatformBackup(ctx) {
+        const data = await platformApi('/backup');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.asOfLabel ?? 'Tenant backup · restore · retention'));
+        screen.append(toolbar(ctx, { date: false }));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+        screen.append(stats([
+            { label: 'Tenants', value: qty(data.tenantCount) },
+            { label: 'Backups', value: qty(data.backupCount), note: `${data.verifiedCount ?? 0} verified` },
+            { label: 'Audit exports', value: qty(data.auditExportCount) },
+            { label: 'Retention set', value: qty(data.retentionSetCount) },
+            { label: 'Blocked', value: qty(data.blockedCount) },
+        ]));
+        const backupPanel = panel('Tenants', { note: data.note });
+        backupPanel.append(table(
+            [
+                { label: 'Tenant', key: 'tenant' },
+                { label: 'Snapshot', key: 'snapshotLabel' },
+                { label: 'Backup', key: 'backupLabel' },
+                { label: 'Restore', key: 'restoreLabel' },
+                { label: 'Audit export', key: 'auditExportLabel' },
+                { label: 'Retention', key: 'retentionLabel' },
+                { label: 'Purge', key: 'purgeLabel' },
+                { label: 'State', render: (row) => stateChip(row.stateLabel ?? row.state ?? '—') },
+                {
+                    label: 'Action',
+                    render: (row) => {
+                        const tenant = String(row.tenant ?? '').replace(/^tenant:/, '');
+                        if (!tenant) {
+                            return el('span', 'muted-text', '—');
+                        }
+                        const wrap = el('div', 'action-row');
+                        const backup = button('Backup', 'btn', () => {});
+                        backup.addEventListener('click', actionRunner(backup, feedback, async () => {
+                            await platformTenantApi(ctx, tenant, '/backup', { method: 'POST' });
+                            ctx.refresh();
+                        }));
+                        const restore = button('Restore', 'btn', () => {});
+                        restore.addEventListener('click', actionRunner(restore, feedback, async () => {
+                            await platformTenantApi(ctx, tenant, '/restore', { method: 'POST' });
+                            ctx.refresh();
+                        }));
+                        wrap.append(backup, restore);
+                        return wrap;
+                    },
+                },
+            ],
+            data.rows ?? [],
+            { empty: 'No tenants registered' },
+        ));
+        screen.append(backupPanel);
+
+        const checkRow = (data.rows ?? []).find((item) => (item.checks ?? []).length > 0);
+        if (checkRow) {
+            const checkItems = checkRow.checks;
+            const bagsCheck = checkItems
+                .find((item) => String(item.label ?? '').includes('bags'))?.label ?? '—';
+            const moneyCheck = checkItems
+                .find((item) => String(item.label ?? '').includes('value loaded'))?.label ?? '—';
+            const checkPanel = panel('Restore check');
+            checkPanel.append(kv([
+                { label: 'Tenant', value: checkRow.tenant },
+                { label: 'Snapshot', value: checkRow.snapshotLabel },
+                { label: 'Bags identity', value: bagsCheck },
+                { label: 'Money identity', value: moneyCheck },
+                { label: 'Audit export', value: checkRow.auditExportLabel },
+                { label: 'Retention', value: checkRow.retentionLabel },
+                { label: 'Purge', value: checkRow.purgeLabel },
+            ]));
+            screen.append(checkPanel);
+        }
+
+        const importPanel = panel('Import backup', { subtitle: 'Tenant export package · format 2' });
+        const importRow = el('div', 'action-row');
+        const tenantLabel = el('label', 'inline-label', 'Tenant');
+        tenantLabel.htmlFor = 'platform-import-tenant';
+        const tenantInput = el('input', 'inline-input');
+        tenantInput.id = 'platform-import-tenant';
+        tenantInput.type = 'text';
+        tenantInput.placeholder = 'adom-nsuo';
+        const fileLabel = el('label', 'inline-label', 'Package file');
+        fileLabel.htmlFor = 'platform-import-file';
+        const fileInput = el('input', 'inline-input');
+        fileInput.id = 'platform-import-file';
+        fileInput.type = 'file';
+        fileInput.accept = '.json,application/json';
+        const importButton = button('Import the package', 'btn btn-primary', () => {});
+        importButton.addEventListener('click', actionRunner(importButton, feedback, async () => {
+            const tenant = tenantInput.value.trim();
+            if (!tenant) {
+                throw new Error('Backup · tenant required');
+            }
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) {
+                throw new Error('Backup · package required');
+            }
+            let payload;
+            try {
+                payload = JSON.parse(await file.text());
+            } catch {
+                throw new Error('Backup · unreadable');
+            }
+            await platformApi(`/backup/${encodeURIComponent(tenant)}/import`, {
+                method: 'POST',
+                csrf: ctx.platformCsrf,
+                body: payload,
+            });
+            ctx.refresh();
+        }));
+        importRow.append(tenantLabel, tenantInput, fileLabel, fileInput, importButton);
+        importPanel.append(importRow);
+        screen.append(importPanel);
+        return screen;
+    }
+
+    async function renderPlatformHealth(ctx) {
+        const data = await platformApi('/health');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(`${data.checkedAtLabel ?? ''} · ${data.healthTarget ?? 'Platform health'}`));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'State', value: data.stateLabel ?? data.state ?? '—' },
+            { label: 'Tenants', value: `${data.tenantsHealthy ?? 0} of ${data.tenants ?? 0} healthy` },
+            { label: 'Open alerts', value: qty(data.openAlerts) },
+        ]));
+        const healthPanel = panel('Checks', { note: data.note });
+        healthPanel.append(table(
+            [
+                { label: 'Check', key: 'check' },
+                { label: 'Target', render: (row) => row.target || '—' },
+                { label: 'Observed', render: (row) => row.observed || '—' },
+                { label: 'State', render: (row) => stateChip(row.stateLabel ?? row.state ?? '—', row.ok ? 'neutral' : 'warning') },
+            ],
+            data.checks ?? [],
+            { empty: 'No health checks' },
+        ));
+        screen.append(healthPanel);
+        const details = panel('Schedule · certificate');
+        details.append(kv([
+            { label: 'Cron · schedule', value: data.cron?.schedule ?? '—', note: data.cron?.stateLabel ?? '' },
+            { label: 'Cron · last run', value: data.cron?.lastRunLabel ?? '—' },
+            { label: 'SSL · host', value: data.ssl?.host ?? '—', note: data.ssl?.stateLabel ?? '' },
+            { label: 'SSL · expires', value: data.ssl?.expiresOnLabel ?? '—', note: data.ssl?.daysLeft !== null && data.ssl?.daysLeft !== undefined ? `${data.ssl.daysLeft} days left` : '' },
+        ]));
+        screen.append(details);
+        return screen;
+    }
+
+    async function renderPlatformAlerts(ctx) {
+        const data = await platformApi('/alerts');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.asOfLabel ?? 'Alerts · platform sweep'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Open', value: qty(data.openCount) },
+            { label: 'Clear', value: qty(data.clearCount) },
+        ]));
+        const alertPanel = panel('Alerts', { note: data.note });
+        alertPanel.append(kv([
+            { label: 'Schedule', value: data.schedule ?? '—' },
+            { label: 'Last sweep', value: data.lastSweepLabel ?? '—' },
+            { label: 'Next sweep', value: data.nextSweepLabel ?? '—' },
+        ]));
+        alertPanel.append(table(
+            [
+                { label: 'Kind', key: 'kindLabel' },
+                { label: 'Tenant', key: 'tenant' },
+                { label: 'Subject', key: 'subject' },
+                { label: 'Basis', key: 'basis' },
+                { label: 'State', render: (row) => stateChip(row.stateLabel ?? row.state ?? '—', row.state === 'open' ? 'warning' : 'neutral') },
+            ],
+            data.rows ?? [],
+            { empty: 'No alerts' },
+        ));
+        screen.append(alertPanel);
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    async function renderPlatformTelemetry(ctx) {
+        const data = await platformApi('/telemetry');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle(data.asOfLabel ?? 'Telemetry · accepted events · derivations'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Accepted', value: qty(data.acceptedCount) },
+            { label: 'Duplicates', value: qty(data.duplicateCount) },
+        ]));
+        const rowsPanel = panel('Events', { note: data.note });
+        rowsPanel.append(table(
+            [
+                { label: 'Tenant', key: 'tenant' },
+                { label: 'Machine', key: 'machine' },
+                { label: 'Channel', key: 'channelLabel' },
+                { label: 'Sequence', align: 'num', render: (row) => qty(row.sequence) },
+                { label: 'Reading', align: 'num', render: (row) => row.readingLabel ?? String(row.reading ?? '—') },
+                { label: 'Run', render: (row) => row.runNo || '—' },
+                { label: 'State', render: (row) => stateChip(row.stateLabel ?? row.state ?? '—') },
+                { label: 'Recorded', render: (row) => row.recordedLabel ?? '—' },
+            ],
+            data.rows ?? [],
+            { empty: 'No telemetry events' },
+        ));
+        screen.append(rowsPanel);
+        if ((data.derivations ?? []).length > 0) {
+            const derivationPanel = panel('Derivations');
+            derivationPanel.append(table(
+                [
+                    { label: 'Tenant', key: 'tenant' },
+                    { label: 'Run', key: 'runNo' },
+                    { label: 'Batch', key: 'batchCode' },
+                    { label: 'Bags', align: 'num', render: (row) => qty(row.bags) },
+                    { label: 'Film · kg', align: 'num', render: (row) => num(row.filmKg, 2) },
+                    { label: 'Film · g/bag', align: 'num', render: (row) => row.filmGramsPerBag !== null && row.filmGramsPerBag !== undefined ? num(row.filmGramsPerBag, 1) : '—' },
+                    { label: 'Norm', render: (row) => stateChip(row.normStateLabel ?? row.normState ?? '—') },
+                ],
+                data.derivations,
+            ));
+            screen.append(derivationPanel);
+        }
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    const SCREENS = {
+        'Overview': renderOverview,
+        'Approvals': renderApprovals,
+        'Debtors': renderDebtors,
+        'Cash book': renderCashBook,
+        'Day close': renderDayClose,
+        'Reports': renderReports,
+        'Production': renderProduction,
+        'Batches': renderBatches,
+        'Goods received': renderGoodsReceived,
+        'Load-out': renderLoadOut,
+        'Dispatch': renderDispatch,
+        'Settlement': renderSettlement,
+        'Statements': renderStatements,
+        'Stock': renderStock,
+        'Rider variance': renderRiderVariance,
+        'Release queue': renderReleaseQueue,
+        'Payables': renderPayables,
+        'Utilities': renderUtilities,
+        'Period close': renderPeriodClose,
+        'Ledger': renderLedger,
+        'Trial balance': renderTrialBalance,
+        'Audit trail': renderAuditTrail,
+        'Tax return': renderTaxReturn,
+        'Tax register': renderTaxRegister,
+        'Product lines': renderProductLines,
+        'Price list': renderPriceList,
+        'Tax rates': renderTaxRates,
+        'Customers': renderCustomers,
+        'Routes': renderRoutes,
+        'Riders': renderRiders,
+        'Retention': renderRetention,
+        'Shop settings': renderSettings,
+        'Roles': renderRoles,
+        'Devices': renderDevices,
+        'Tenants': renderPlatformBackup,
+        'Tenant health': renderPlatformHealth,
+        'Alerts': renderPlatformAlerts,
+        'Health': renderPlatformHealth,
+        'Telemetry': renderPlatformTelemetry,
+        'Backup': renderPlatformBackup,
+    };
+
+    async function mount(surface, ctx) {
+        surface.replaceChildren(loadingNote());
+        const renderer = SCREENS[ctx.screen];
+        if (!renderer) {
+            const node = panel('Screen', { subtitle: ctx.screen });
+            node.append(emptyState('No screen'));
+            surface.replaceChildren(node);
+            return;
+        }
+        try {
+            const node = await renderer(ctx);
+            if (!surface.isConnected) {
+                return;
+            }
+            surface.replaceChildren(node);
+        } catch (error) {
+            if (error?.status === 401) {
+                return;
+            }
+            const node = panel('Screen · unavailable', { subtitle: ctx.screen });
+            node.append(emptyState(errorMessage(error)));
+            const actions = el('div', 'action-row');
+            actions.append(button('Retry', 'btn', () => ctx.refresh()));
+            node.append(actions);
+            if (surface.isConnected) {
+                surface.replaceChildren(node);
+            }
+        }
+    }
+
+    window.ChigaScreens = {
+        renderLogin,
+        renderPlatformLogin,
+        renderSetup,
+        mount,
+        SCREENS,
+    };
+})();

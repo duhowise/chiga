@@ -1,0 +1,3516 @@
+{
+    "fixture": "ashaiman-tuesday",
+    "version": 1,
+    "businessDate": "2026-12-01",
+    "currency": "GHS",
+    "currencyMinorUnit": "pesewa",
+    "timezone": "Africa/Accra",
+    "disclaimer": "Test fixture only. Prices, rates, limits and shelf lives are round illustrative numbers chosen so the identities balance exactly. They are NOT production defaults and must never be seeded into a live organisation.",
+    "sourceOfTruth": [
+        "docs/product/calculation-rules.md",
+        "docs/product/screens/day-close.md",
+        "docs/product/data-model.md"
+    ],
+    "organisation": {
+        "id": "org-nsuosika-demo",
+        "name": "Ashaiman Pure Water",
+        "currency": "GHS",
+        "timezone": "Africa/Accra",
+        "settings": {
+            "sachetShelfLifeDays": 90,
+            "filmGramTolerancePercent": 2,
+            "varianceApprovalThresholdMinor": 5000,
+            "offlineMaxAgeHours": 18,
+            "supportedClientVersions": [
+                "1.4.0"
+            ]
+        }
+    },
+    "config": {
+        "productLines": [
+            {
+                "code": "sachet",
+                "atomicUnit": "bag",
+                "unitsPerSellable": 30,
+                "unitVolumeMl": 500,
+                "sellableVolumeMl": 15000,
+                "returnable": false,
+                "capacityUnit": "bags_per_hour"
+            }
+        ],
+        "products": [
+            {
+                "sku": "SACHET-500-30",
+                "name": "Sachet water, bag of 30",
+                "productLine": "sachet",
+                "volumeMl": 15000,
+                "shelfLifeDays": 30,
+                "taxRateCode": "SACHET-EXEMPT"
+            }
+        ],
+        "filmNorm": {
+            "gramsPerBag": 60.0,
+            "tolerancePercent": 2.0,
+            "effectiveFrom": "2026-11-01"
+        },
+        "rateCards": [
+            {
+                "code": "FILM-KG",
+                "unit": "kg",
+                "rateMinor": 7200,
+                "effectiveFrom": "2026-11-15"
+            },
+            {
+                "code": "ECG-KWH",
+                "unit": "kWh",
+                "rateMinor": 140,
+                "effectiveFrom": "2026-10-01"
+            },
+            {
+                "code": "DIESEL-L",
+                "unit": "litre",
+                "rateMinor": 328,
+                "effectiveFrom": "2026-11-01"
+            },
+            {
+                "code": "SALT-KG",
+                "unit": "kg",
+                "rateMinor": 50,
+                "effectiveFrom": "2026-09-01"
+            },
+            {
+                "code": "BOREHOLE-KWH",
+                "unit": "kWh",
+                "rateMinor": 12,
+                "effectiveFrom": "2026-10-01"
+            },
+            {
+                "code": "PACKER-DAY",
+                "unit": "person_day",
+                "rateMinor": 4000,
+                "effectiveFrom": "2026-11-01"
+            },
+            {
+                "code": "LABOUR-DAY",
+                "unit": "person_day",
+                "rateMinor": 4000,
+                "effectiveFrom": "2026-01-01"
+            },
+            {
+                "code": "TRANSPORT-LUMP",
+                "unit": "lump_sum",
+                "rateMinor": 6000,
+                "effectiveFrom": "2026-01-01"
+            },
+            {
+                "code": "SPARES-LUMP",
+                "unit": "lump_sum",
+                "rateMinor": 2000,
+                "effectiveFrom": "2026-01-01"
+            }
+        ],
+        "taxRates": [
+            {
+                "code": "SACHET-EXEMPT",
+                "name": "Sachet water — excise exempt",
+                "productLine": "sachet",
+                "effectiveFrom": "2026-01-01",
+                "effectiveTo": null,
+                "parts": [
+                    {
+                        "seq": 1,
+                        "name": "Excise",
+                        "percent": 0,
+                        "base": "line_net"
+                    }
+                ]
+            }
+        ],
+        "priceList": {
+            "name": "Depot load-out — December 2026",
+            "effectiveFrom": "2026-12-01",
+            "effectiveTo": "2026-12-31",
+            "items": [
+                {
+                    "sku": "SACHET-500-30",
+                    "customerTier": "retail",
+                    "unitPriceMinor": 1200
+                },
+                {
+                    "sku": "SACHET-500-30",
+                    "customerTier": "distributor",
+                    "unitPriceMinor": 1100
+                },
+                {
+                    "sku": "SACHET-500-30",
+                    "customerTier": "institution",
+                    "unitPriceMinor": 1200
+                }
+            ]
+        }
+    },
+    "master": {
+        "users": [
+            {
+                "id": "u-owner",
+                "name": "Auntie Akos",
+                "role": "owner"
+            },
+            {
+                "id": "u-qa",
+                "name": "Auntie Akos",
+                "role": "qa",
+                "note": "small factory: owner also holds QA"
+            },
+            {
+                "id": "u-sup",
+                "name": "Yaw Mensah",
+                "role": "supervisor"
+            },
+            {
+                "id": "u-acct",
+                "name": "Comfort Boateng",
+                "role": "accountant"
+            },
+            {
+                "id": "u-rider-01",
+                "name": "Musah Ibrahim",
+                "role": "rider"
+            },
+            {
+                "id": "u-rider-02",
+                "name": "Kofi Ansah",
+                "role": "rider"
+            }
+        ],
+        "riderDevices": [
+            {
+                "id": "dev-rider-01",
+                "riderId": "u-rider-01",
+                "label": "Musah phone",
+                "platform": "android",
+                "appVersion": "1.4.0",
+                "installed": true,
+                "status": "active",
+                "registeredAt": "2026-11-20T08:00:00Z",
+                "lastSeenAt": "2026-12-01T18:40:12Z"
+            },
+            {
+                "id": "dev-rider-02",
+                "riderId": "u-rider-02",
+                "label": "Kofi phone",
+                "platform": "android",
+                "appVersion": "1.4.0",
+                "installed": true,
+                "status": "active",
+                "registeredAt": "2026-11-20T08:00:00Z",
+                "lastSeenAt": "2026-12-01T18:40:12Z"
+            }
+        ],
+        "vehicles": [
+            {
+                "id": "v-tri-01",
+                "plate": "GT-4521-24",
+                "type": "tricycle",
+                "capacityBags": 320
+            },
+            {
+                "id": "v-truck-01",
+                "plate": "GT-8832-22",
+                "type": "Kia truck",
+                "capacityBags": 260
+            }
+        ],
+        "customers": [
+            {
+                "id": "c-serwaa",
+                "code": "C-001",
+                "name": "Maame Serwaa Provisions",
+                "channel": "retail",
+                "area": "Ashaiman Official Town",
+                "phone": "0244000089",
+                "creditLimitMinor": 20000,
+                "creditTermsDays": 7,
+                "openingBalanceMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-golden",
+                "code": "C-002",
+                "name": "Golden Spoon Chop Bar",
+                "channel": "retail",
+                "area": "Ashaiman Market",
+                "phone": "0200000044",
+                "creditLimitMinor": 15000,
+                "creditTermsDays": 7,
+                "openingBalanceMinor": 0,
+                "type": "institution"
+            },
+            {
+                "id": "c-ama",
+                "code": "C-003",
+                "name": "Kiosk Ama",
+                "channel": "retail",
+                "area": "Ashaiman",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-market14",
+                "code": "C-004",
+                "name": "Market Stall 14",
+                "channel": "retail",
+                "area": "Ashaiman Market",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-nii",
+                "code": "C-005",
+                "name": "Nii Armah Provisions",
+                "channel": "retail",
+                "area": "Ashaiman",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-efua",
+                "code": "C-006",
+                "name": "Sister Efua",
+                "channel": "retail",
+                "area": "Ashaiman",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-tema",
+                "code": "C-007",
+                "name": "Tema Station Kiosk",
+                "channel": "retail",
+                "area": "Tema Station",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-fuseini",
+                "code": "C-008",
+                "name": "Alhaji Fuseini",
+                "channel": "retail",
+                "area": "Ashaiman",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-adjei",
+                "code": "C-009",
+                "name": "Mama Adjei",
+                "channel": "retail",
+                "area": "Ashaiman",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-official",
+                "code": "C-010",
+                "name": "Official Town Shop",
+                "channel": "retail",
+                "area": "Official Town",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-zongo",
+                "code": "C-011",
+                "name": "Zongo Junction Store",
+                "channel": "retail",
+                "area": "Zongo Junction",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-comm22",
+                "code": "C-012",
+                "name": "Community 22 Kiosk",
+                "channel": "retail",
+                "area": "Community 22",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-sebrepor",
+                "code": "C-013",
+                "name": "Sebrepor Cold Store",
+                "channel": "retail",
+                "area": "Sebrepor",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-asare",
+                "code": "C-014",
+                "name": "Kwame Asare",
+                "channel": "retail",
+                "area": "Afienya",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-afienya",
+                "code": "C-015",
+                "name": "Afienya Junction Shop",
+                "channel": "retail",
+                "area": "Afienya",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-michel",
+                "code": "C-016",
+                "name": "Michel Camp Canteen",
+                "channel": "retail",
+                "area": "Michel Camp",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-gbetsile",
+                "code": "C-017",
+                "name": "Gbetsile Kiosk",
+                "channel": "retail",
+                "area": "Gbetsile",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-katamanso",
+                "code": "C-018",
+                "name": "Katamanso Store",
+                "channel": "retail",
+                "area": "Katamanso",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-oyibi",
+                "code": "C-019",
+                "name": "Oyibi Market Stall",
+                "channel": "retail",
+                "area": "Oyibi",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-adjeikojo",
+                "code": "C-020",
+                "name": "Adjei Kojo Provisions",
+                "channel": "retail",
+                "area": "Adjei Kojo",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            },
+            {
+                "id": "c-santeo",
+                "code": "C-021",
+                "name": "Santeo Kiosk",
+                "channel": "retail",
+                "area": "Santeo",
+                "creditLimitMinor": 0,
+                "type": "retailer"
+            }
+        ],
+        "routes": [
+            {
+                "id": "r-ash-01",
+                "name": "Ashaiman/Tema Station",
+                "weekday": "tuesday",
+                "versions": [
+                    {
+                        "version": 3,
+                        "effectiveFrom": "2026-11-01",
+                        "riderId": "u-rider-01",
+                        "vehicleId": "v-tri-01",
+                        "stops": [
+                            {
+                                "seq": 1,
+                                "customerId": "c-serwaa",
+                                "defaultBags": 25
+                            },
+                            {
+                                "seq": 2,
+                                "customerId": "c-golden",
+                                "defaultBags": 30
+                            },
+                            {
+                                "seq": 3,
+                                "customerId": "c-ama",
+                                "defaultBags": 20
+                            },
+                            {
+                                "seq": 4,
+                                "customerId": "c-market14",
+                                "defaultBags": 24
+                            },
+                            {
+                                "seq": 5,
+                                "customerId": "c-nii",
+                                "defaultBags": 12
+                            },
+                            {
+                                "seq": 6,
+                                "customerId": "c-efua",
+                                "defaultBags": 10
+                            },
+                            {
+                                "seq": 7,
+                                "customerId": "c-tema",
+                                "defaultBags": 30
+                            },
+                            {
+                                "seq": 8,
+                                "customerId": "c-fuseini",
+                                "defaultBags": 25
+                            },
+                            {
+                                "seq": 9,
+                                "customerId": "c-adjei",
+                                "defaultBags": 20
+                            },
+                            {
+                                "seq": 10,
+                                "customerId": "c-official",
+                                "defaultBags": 40
+                            },
+                            {
+                                "seq": 11,
+                                "customerId": "c-zongo",
+                                "defaultBags": 36
+                            },
+                            {
+                                "seq": 12,
+                                "customerId": "c-comm22",
+                                "defaultBags": 28
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "id": "r-ash-02",
+                "name": "Afienya/Oyibi",
+                "weekday": "tuesday",
+                "versions": [
+                    {
+                        "version": 2,
+                        "effectiveFrom": "2026-10-15",
+                        "riderId": "u-rider-02",
+                        "vehicleId": "v-truck-01",
+                        "stops": [
+                            {
+                                "seq": 1,
+                                "customerId": "c-sebrepor",
+                                "defaultBags": 30
+                            },
+                            {
+                                "seq": 2,
+                                "customerId": "c-asare",
+                                "defaultBags": 25
+                            },
+                            {
+                                "seq": 3,
+                                "customerId": "c-afienya",
+                                "defaultBags": 20
+                            },
+                            {
+                                "seq": 4,
+                                "customerId": "c-michel",
+                                "defaultBags": 35
+                            },
+                            {
+                                "seq": 5,
+                                "customerId": "c-gbetsile",
+                                "defaultBags": 25
+                            },
+                            {
+                                "seq": 6,
+                                "customerId": "c-katamanso",
+                                "defaultBags": 20
+                            },
+                            {
+                                "seq": 7,
+                                "customerId": "c-oyibi",
+                                "defaultBags": 15
+                            },
+                            {
+                                "seq": 8,
+                                "customerId": "c-adjeikojo",
+                                "defaultBags": 40
+                            },
+                            {
+                                "seq": 9,
+                                "customerId": "c-santeo",
+                                "defaultBags": 10
+                            }
+                        ]
+                    }
+                ]
+            }
+        ],
+        "locations": [
+            {
+                "id": "L-DEPOT",
+                "code": "depot",
+                "name": "Ashaiman store"
+            },
+            {
+                "id": "L-QA",
+                "code": "quarantine",
+                "name": "Quarantine"
+            },
+            {
+                "id": "L-VEH-01",
+                "code": "vehicle",
+                "vehicleId": "GT-4521-24",
+                "name": "Musah's tricycle"
+            },
+            {
+                "id": "L-VEH-02",
+                "code": "vehicle",
+                "vehicleId": "GT-8832-22",
+                "name": "Kofi's Kia truck"
+            },
+            {
+                "id": "L-M-01",
+                "code": "production",
+                "machineId": "M-01",
+                "name": "Machine M-01"
+            },
+            {
+                "id": "L-M-02",
+                "code": "production",
+                "machineId": "M-02",
+                "name": "Machine M-02"
+            }
+        ]
+    },
+    "operations": {
+        "stockMovements": [
+            {
+                "id": "sm-01",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "quarantine",
+                "delta": 489,
+                "onHandBefore": 0,
+                "onHandAfter": 489,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "production_in",
+                "refType": "batch",
+                "refId": "B-0412-A",
+                "note": "R-0411 good bags wait in quarantine"
+            },
+            {
+                "id": "sm-02",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "quarantine",
+                "delta": 0,
+                "onHandBefore": 489,
+                "onHandAfter": 489,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "reject",
+                "refType": "batch",
+                "refId": "B-0412-A",
+                "note": "6 bags seal_leak — event only"
+            },
+            {
+                "id": "sm-03",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "quarantine",
+                "delta": -489,
+                "onHandBefore": 489,
+                "onHandAfter": 0,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_out",
+                "refType": "batch",
+                "refId": "B-0412-A",
+                "note": "QA release 12:30"
+            },
+            {
+                "id": "sm-04",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "depot",
+                "delta": 489,
+                "onHandBefore": 0,
+                "onHandAfter": 489,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_in",
+                "refType": "batch",
+                "refId": "B-0412-A"
+            },
+            {
+                "id": "sm-05",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "quarantine",
+                "delta": 489,
+                "onHandBefore": 0,
+                "onHandAfter": 489,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "production_in",
+                "refType": "batch",
+                "refId": "B-0412-B",
+                "note": "R-0412 good bags wait in quarantine"
+            },
+            {
+                "id": "sm-06",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "quarantine",
+                "delta": 0,
+                "onHandBefore": 489,
+                "onHandAfter": 489,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "reject",
+                "refType": "batch",
+                "refId": "B-0412-B",
+                "note": "16 bags underfill — event only"
+            },
+            {
+                "id": "sm-07",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "quarantine",
+                "delta": -489,
+                "onHandBefore": 489,
+                "onHandAfter": 0,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_out",
+                "refType": "batch",
+                "refId": "B-0412-B",
+                "note": "QA release 16:00"
+            },
+            {
+                "id": "sm-08",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "depot",
+                "delta": 489,
+                "onHandBefore": 0,
+                "onHandAfter": 489,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_in",
+                "refType": "batch",
+                "refId": "B-0412-B"
+            },
+            {
+                "id": "sm-09",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "depot",
+                "delta": -300,
+                "onHandBefore": 489,
+                "onHandAfter": 189,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_out",
+                "refType": "trip",
+                "refId": "T-1201-A",
+                "note": "FEFO: B-0412-A expires first"
+            },
+            {
+                "id": "sm-10",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "vehicle:GT-4521-24",
+                "delta": 300,
+                "onHandBefore": 0,
+                "onHandAfter": 300,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_in",
+                "refType": "trip",
+                "refId": "T-1201-A"
+            },
+            {
+                "id": "sm-11",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "depot",
+                "delta": -189,
+                "onHandBefore": 189,
+                "onHandAfter": 0,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_out",
+                "refType": "trip",
+                "refId": "T-1201-B",
+                "note": "A exhausted at 489 of 489 loaded"
+            },
+            {
+                "id": "sm-12",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "vehicle:GT-8832-22",
+                "delta": 189,
+                "onHandBefore": 0,
+                "onHandAfter": 189,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_in",
+                "refType": "trip",
+                "refId": "T-1201-B"
+            },
+            {
+                "id": "sm-13",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "depot",
+                "delta": -31,
+                "onHandBefore": 489,
+                "onHandAfter": 458,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_out",
+                "refType": "trip",
+                "refId": "T-1201-B"
+            },
+            {
+                "id": "sm-14",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "vehicle:GT-8832-22",
+                "delta": 31,
+                "onHandBefore": 0,
+                "onHandAfter": 31,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "transfer_in",
+                "refType": "trip",
+                "refId": "T-1201-B"
+            },
+            {
+                "id": "sm-15",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "vehicle:GT-4521-24",
+                "delta": -270,
+                "onHandBefore": 300,
+                "onHandAfter": 30,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "sale",
+                "refType": "trip",
+                "refId": "T-1201-A"
+            },
+            {
+                "id": "sm-16",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "vehicle:GT-8832-22",
+                "delta": -189,
+                "onHandBefore": 189,
+                "onHandAfter": 0,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "sale",
+                "refType": "trip",
+                "refId": "T-1201-B"
+            },
+            {
+                "id": "sm-17",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "vehicle:GT-8832-22",
+                "delta": -16,
+                "onHandBefore": 31,
+                "onHandAfter": 15,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "sale",
+                "refType": "trip",
+                "refId": "T-1201-B"
+            },
+            {
+                "id": "sm-18",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "vehicle:GT-4521-24",
+                "delta": -30,
+                "onHandBefore": 30,
+                "onHandAfter": 0,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "return_in",
+                "refType": "trip",
+                "refId": "T-1201-A"
+            },
+            {
+                "id": "sm-19",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-A",
+                "location": "depot",
+                "delta": 30,
+                "onHandBefore": 0,
+                "onHandAfter": 30,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "return_in",
+                "refType": "trip",
+                "refId": "T-1201-A"
+            },
+            {
+                "id": "sm-20",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "vehicle:GT-8832-22",
+                "delta": -15,
+                "onHandBefore": 15,
+                "onHandAfter": 0,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "return_in",
+                "refType": "trip",
+                "refId": "T-1201-B"
+            },
+            {
+                "id": "sm-21",
+                "businessDate": "2026-12-01",
+                "productSku": "SACHET-500-30",
+                "batch": "B-0412-B",
+                "location": "depot",
+                "delta": 15,
+                "onHandBefore": 458,
+                "onHandAfter": 473,
+                "reservedBefore": 0,
+                "reservedAfter": 0,
+                "reasonCode": "return_in",
+                "refType": "trip",
+                "refId": "T-1201-B"
+            }
+        ],
+        "trips": [
+            {
+                "tripNo": "T-1201-A",
+                "businessDate": "2026-12-01",
+                "routeId": "r-ash-01",
+                "routeVersion": 3,
+                "riderId": "u-rider-01",
+                "vehicleSnapshot": {
+                    "plate": "GT-4521-24",
+                    "type": "tricycle"
+                },
+                "priceList": "Depot load-out — December 2026",
+                "loadedBags": 300,
+                "loadAllocation": [
+                    {
+                        "batch": "B-0412-A",
+                        "bags": 300
+                    }
+                ],
+                "status": "settled",
+                "stops": [
+                    {
+                        "seq": 1,
+                        "customerId": "c-serwaa",
+                        "planned": 25,
+                        "outcome": "served",
+                        "delivered": 25,
+                        "returned": 0,
+                        "creditBags": 12,
+                        "saleValueMinor": 30000,
+                        "creditValueMinor": 14400,
+                        "cashMinor": 0,
+                        "momoMinor": 15600,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 25,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 2,
+                        "customerId": "c-golden",
+                        "planned": 30,
+                        "outcome": "partial",
+                        "delivered": 28,
+                        "returned": 2,
+                        "returnReason": "unsold",
+                        "creditBags": 8,
+                        "saleValueMinor": 33600,
+                        "creditValueMinor": 9600,
+                        "cashMinor": 0,
+                        "momoMinor": 24000,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 28,
+                                "returned": 2,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 3,
+                        "customerId": "c-ama",
+                        "planned": 20,
+                        "outcome": "served",
+                        "delivered": 20,
+                        "returned": 0,
+                        "saleValueMinor": 24000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 0,
+                        "momoMinor": 24000,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 20,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 4,
+                        "customerId": "c-market14",
+                        "planned": 24,
+                        "outcome": "served",
+                        "delivered": 24,
+                        "returned": 0,
+                        "saleValueMinor": 28800,
+                        "creditValueMinor": 0,
+                        "cashMinor": 0,
+                        "momoMinor": 28800,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 24,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 5,
+                        "customerId": "c-nii",
+                        "planned": 12,
+                        "outcome": "served",
+                        "delivered": 12,
+                        "returned": 0,
+                        "saleValueMinor": 14400,
+                        "creditValueMinor": 0,
+                        "cashMinor": 4800,
+                        "momoMinor": 9600,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 12,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 6,
+                        "customerId": "c-efua",
+                        "planned": 10,
+                        "outcome": "served",
+                        "delivered": 10,
+                        "returned": 0,
+                        "saleValueMinor": 12000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 12000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 10,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 7,
+                        "customerId": "c-tema",
+                        "planned": 30,
+                        "outcome": "served",
+                        "delivered": 30,
+                        "returned": 0,
+                        "saleValueMinor": 36000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 36000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 30,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 8,
+                        "customerId": "c-fuseini",
+                        "planned": 25,
+                        "outcome": "served",
+                        "delivered": 25,
+                        "returned": 0,
+                        "saleValueMinor": 30000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 30000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 25,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 9,
+                        "customerId": "c-adjei",
+                        "planned": 20,
+                        "outcome": "served",
+                        "delivered": 20,
+                        "returned": 0,
+                        "saleValueMinor": 24000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 24000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 20,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 10,
+                        "customerId": "c-official",
+                        "planned": 40,
+                        "outcome": "served",
+                        "delivered": 40,
+                        "returned": 0,
+                        "saleValueMinor": 48000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 48000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 40,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 11,
+                        "customerId": "c-zongo",
+                        "planned": 36,
+                        "outcome": "served",
+                        "delivered": 36,
+                        "returned": 0,
+                        "saleValueMinor": 43200,
+                        "creditValueMinor": 0,
+                        "cashMinor": 43200,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 36,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 12,
+                        "customerId": "c-comm22",
+                        "planned": 28,
+                        "outcome": "skipped",
+                        "delivered": 0,
+                        "returned": 28,
+                        "skipReason": "shop_closed",
+                        "saleValueMinor": 0,
+                        "creditValueMinor": 0,
+                        "cashMinor": 0,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 0,
+                                "returned": 28,
+                                "damaged": 0
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "tripNo": "T-1201-B",
+                "businessDate": "2026-12-01",
+                "routeId": "r-ash-02",
+                "routeVersion": 2,
+                "riderId": "u-rider-02",
+                "vehicleSnapshot": {
+                    "plate": "GT-8832-22",
+                    "type": "Kia truck"
+                },
+                "priceList": "Depot load-out — December 2026",
+                "loadedBags": 220,
+                "loadAllocation": [
+                    {
+                        "batch": "B-0412-A",
+                        "bags": 189
+                    },
+                    {
+                        "batch": "B-0412-B",
+                        "bags": 31
+                    }
+                ],
+                "status": "settled",
+                "stops": [
+                    {
+                        "seq": 1,
+                        "customerId": "c-sebrepor",
+                        "planned": 30,
+                        "outcome": "served",
+                        "delivered": 30,
+                        "returned": 0,
+                        "saleValueMinor": 36000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 0,
+                        "momoMinor": 36000,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 30,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 2,
+                        "customerId": "c-asare",
+                        "planned": 25,
+                        "outcome": "served",
+                        "delivered": 25,
+                        "returned": 0,
+                        "saleValueMinor": 30000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 18500,
+                        "momoMinor": 11500,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 25,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 3,
+                        "customerId": "c-afienya",
+                        "planned": 20,
+                        "outcome": "served",
+                        "delivered": 20,
+                        "returned": 0,
+                        "saleValueMinor": 24000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 24000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 20,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 4,
+                        "customerId": "c-michel",
+                        "planned": 35,
+                        "outcome": "served",
+                        "delivered": 35,
+                        "returned": 0,
+                        "saleValueMinor": 42000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 42000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 35,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 5,
+                        "customerId": "c-gbetsile",
+                        "planned": 25,
+                        "outcome": "served",
+                        "delivered": 25,
+                        "returned": 0,
+                        "saleValueMinor": 30000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 30000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 25,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 6,
+                        "customerId": "c-katamanso",
+                        "planned": 20,
+                        "outcome": "served",
+                        "delivered": 20,
+                        "returned": 0,
+                        "saleValueMinor": 24000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 24000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 20,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 7,
+                        "customerId": "c-oyibi",
+                        "planned": 15,
+                        "outcome": "served",
+                        "delivered": 15,
+                        "returned": 0,
+                        "saleValueMinor": 18000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 18000,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 15,
+                                "returned": 0,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 8,
+                        "customerId": "c-adjeikojo",
+                        "planned": 40,
+                        "outcome": "partial",
+                        "delivered": 35,
+                        "returned": 5,
+                        "returnReason": "unsold",
+                        "saleValueMinor": 42000,
+                        "creditValueMinor": 0,
+                        "cashMinor": 33500,
+                        "momoMinor": 0,
+                        "shortfallMinor": 8500,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "delivered": 19,
+                                "returned": 0,
+                                "damaged": 0
+                            },
+                            {
+                                "batch": "B-0412-B",
+                                "delivered": 16,
+                                "returned": 5,
+                                "damaged": 0
+                            }
+                        ]
+                    },
+                    {
+                        "seq": 9,
+                        "customerId": "c-santeo",
+                        "planned": 10,
+                        "outcome": "skipped",
+                        "delivered": 0,
+                        "returned": 10,
+                        "skipReason": "owner_absent",
+                        "saleValueMinor": 0,
+                        "creditValueMinor": 0,
+                        "cashMinor": 0,
+                        "momoMinor": 0,
+                        "shortfallMinor": 0,
+                        "damagedBags": 0,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-B",
+                                "delivered": 0,
+                                "returned": 10,
+                                "damaged": 0
+                            }
+                        ]
+                    }
+                ]
+            }
+        ],
+        "settlements": [
+            {
+                "tripNo": "T-1201-A",
+                "settledAt": "2026-12-01T17:20:00Z",
+                "valueLoadedMinor": 360000,
+                "cashMinor": 198000,
+                "momoConfirmedMinor": 102000,
+                "creditInvoicedMinor": 24000,
+                "unsoldReturnedMinor": 36000,
+                "varianceMinor": 0,
+                "varianceReason": null
+            },
+            {
+                "tripNo": "T-1201-B",
+                "settledAt": "2026-12-01T18:05:00Z",
+                "valueLoadedMinor": 264000,
+                "cashMinor": 190000,
+                "momoConfirmedMinor": 47500,
+                "creditInvoicedMinor": 0,
+                "unsoldReturnedMinor": 18000,
+                "varianceMinor": -8500,
+                "varianceReason": "cash_short",
+                "ownerApprovedBy": "u-owner",
+                "note": "GH¢85 short on cash; driver disputed the count at stop 8, owner accepted the shortage"
+            }
+        ],
+        "wallets": [
+            {
+                "id": "w-mtn",
+                "name": "MTN MoMo",
+                "msisdn": "0244000001",
+                "floatTargetMinor": 20000,
+                "confirmations": [
+                    {
+                        "reference": "MM-4471",
+                        "tripNo": "T-1201-A",
+                        "amountMinor": 102000,
+                        "confirmedAt": "2026-12-01T17:22:00Z"
+                    },
+                    {
+                        "reference": "MM-4488",
+                        "tripNo": "T-1201-B",
+                        "amountMinor": 47500,
+                        "confirmedAt": "2026-12-01T18:07:00Z"
+                    }
+                ]
+            }
+        ],
+        "documents": [
+            {
+                "docNo": "INV-0891",
+                "docType": "invoice",
+                "customerId": "c-serwaa",
+                "tripNo": "T-1201-A",
+                "businessDate": "2026-12-01",
+                "dueDate": "2026-12-08",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 12,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 14400,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 12
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 14400,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 14400,
+                "status": "posted"
+            },
+            {
+                "docNo": "INV-0892",
+                "docType": "invoice",
+                "customerId": "c-golden",
+                "tripNo": "T-1201-A",
+                "businessDate": "2026-12-01",
+                "dueDate": "2026-12-08",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 8,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 9600,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 8
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 9600,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 9600,
+                "status": "posted"
+            }
+        ],
+        "payments": [
+            {
+                "id": "p-01",
+                "paymentNo": "RC-0301",
+                "method": "cash",
+                "payerRiderId": "u-rider-01",
+                "tripNo": "T-1201-A",
+                "amountMinor": 198000,
+                "currency": "GHS",
+                "businessDate": "2026-12-01",
+                "status": "allocated",
+                "idempotencyKey": "fixture-p-01"
+            },
+            {
+                "id": "p-02",
+                "paymentNo": "RC-0302",
+                "method": "momo",
+                "walletId": "w-mtn",
+                "reference": "MM-4471",
+                "payerRiderId": "u-rider-01",
+                "tripNo": "T-1201-A",
+                "amountMinor": 102000,
+                "currency": "GHS",
+                "businessDate": "2026-12-01",
+                "status": "confirmed",
+                "idempotencyKey": "fixture-p-02"
+            },
+            {
+                "id": "p-03",
+                "paymentNo": "RC-0303",
+                "method": "cash",
+                "payerRiderId": "u-rider-02",
+                "tripNo": "T-1201-B",
+                "amountMinor": 190000,
+                "currency": "GHS",
+                "businessDate": "2026-12-01",
+                "status": "allocated",
+                "idempotencyKey": "fixture-p-03"
+            },
+            {
+                "id": "p-04",
+                "paymentNo": "RC-0304",
+                "method": "momo",
+                "walletId": "w-mtn",
+                "reference": "MM-4488",
+                "payerRiderId": "u-rider-02",
+                "tripNo": "T-1201-B",
+                "amountMinor": 47500,
+                "currency": "GHS",
+                "businessDate": "2026-12-01",
+                "status": "confirmed",
+                "idempotencyKey": "fixture-p-04"
+            }
+        ],
+        "rawMaterialMovements": [
+            {
+                "id": "rm-01",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T06:00:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-118",
+                "unit": "kg",
+                "locationId": "L-DEPOT",
+                "delta": 48.0,
+                "onHandBefore": 0.0,
+                "onHandAfter": 48.0,
+                "reasonCode": "opening_balance",
+                "refType": "stock_count",
+                "refId": "SC-0001",
+                "note": "counted before the day opened — no supplier behind it"
+            },
+            {
+                "id": "rm-02",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T09:10:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-119",
+                "unit": "kg",
+                "locationId": "L-DEPOT",
+                "delta": 32.0,
+                "onHandBefore": 0.0,
+                "onHandAfter": 32.0,
+                "reasonCode": "purchase_in",
+                "refType": "goods_received",
+                "refId": "GR-0001",
+                "supplierId": "sup-poly",
+                "supplierName": "PolyPack Ghana",
+                "deliveryNote": "DN-4471",
+                "billRef": null,
+                "unitCostMinor": 7200,
+                "note": "delivery note only — the bill has not arrived"
+            },
+            {
+                "id": "rm-03",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T10:20:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-118",
+                "unit": "kg",
+                "locationId": "L-DEPOT",
+                "delta": -30.5,
+                "onHandBefore": 48.0,
+                "onHandAfter": 17.5,
+                "reasonCode": "issue_to_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-1/1"
+            },
+            {
+                "id": "rm-04",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T10:20:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-118",
+                "unit": "kg",
+                "locationId": "L-M-01",
+                "delta": 30.5,
+                "onHandBefore": 0.0,
+                "onHandAfter": 30.5,
+                "reasonCode": "transfer_in",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-1/1",
+                "transferGroupId": "TG-1201-1"
+            },
+            {
+                "id": "rm-05",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T10:20:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-118",
+                "unit": "kg",
+                "locationId": "L-M-01",
+                "delta": -30.5,
+                "onHandBefore": 30.5,
+                "onHandAfter": 0.0,
+                "reasonCode": "consumed_in_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-1/1",
+                "unitCostMinor": 7200,
+                "note": "drawn on M-01; nothing left on the roll"
+            },
+            {
+                "id": "rm-06",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T14:05:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-119",
+                "unit": "kg",
+                "locationId": "L-DEPOT",
+                "delta": -31.0,
+                "onHandBefore": 32.0,
+                "onHandAfter": 1.0,
+                "reasonCode": "issue_to_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-2/1"
+            },
+            {
+                "id": "rm-07",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T14:05:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-119",
+                "unit": "kg",
+                "locationId": "L-M-02",
+                "delta": 31.0,
+                "onHandBefore": 0.0,
+                "onHandAfter": 31.0,
+                "reasonCode": "transfer_in",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-2/1",
+                "transferGroupId": "TG-1201-2"
+            },
+            {
+                "id": "rm-08",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T14:05:00+00:00",
+                "material": "film",
+                "lot": "FL-2026-119",
+                "unit": "kg",
+                "locationId": "L-M-02",
+                "delta": -31.0,
+                "onHandBefore": 31.0,
+                "onHandAfter": 0.0,
+                "reasonCode": "consumed_in_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-2/1",
+                "unitCostMinor": 7200
+            },
+            {
+                "id": "rm-09",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T06:00:00+00:00",
+                "material": "salt",
+                "lot": "SALT-2026-11",
+                "unit": "kg",
+                "locationId": "L-DEPOT",
+                "delta": 60.0,
+                "onHandBefore": 0.0,
+                "onHandAfter": 60.0,
+                "reasonCode": "opening_balance",
+                "refType": "stock_count",
+                "refId": "SC-0001",
+                "note": "softener salt counted with the film at 06:00"
+            },
+            {
+                "id": "rm-10",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T10:20:00+00:00",
+                "material": "salt",
+                "lot": "SALT-2026-11",
+                "unit": "kg",
+                "locationId": "L-DEPOT",
+                "delta": -30.0,
+                "onHandBefore": 60.0,
+                "onHandAfter": 30.0,
+                "reasonCode": "issue_to_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-1/2"
+            },
+            {
+                "id": "rm-11",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T10:20:00+00:00",
+                "material": "salt",
+                "lot": "SALT-2026-11",
+                "unit": "kg",
+                "locationId": "L-M-01",
+                "delta": 30.0,
+                "onHandBefore": 0.0,
+                "onHandAfter": 30.0,
+                "reasonCode": "transfer_in",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-1/2",
+                "transferGroupId": "TG-1201-1"
+            },
+            {
+                "id": "rm-12",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T10:20:00+00:00",
+                "material": "salt",
+                "lot": "SALT-2026-11",
+                "unit": "kg",
+                "locationId": "L-M-01",
+                "delta": -30.0,
+                "onHandBefore": 30.0,
+                "onHandAfter": 0.0,
+                "reasonCode": "consumed_in_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-1/2",
+                "unitCostMinor": 50
+            },
+            {
+                "id": "rm-13",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T14:05:00+00:00",
+                "material": "salt",
+                "lot": "SALT-2026-11",
+                "unit": "kg",
+                "locationId": "L-DEPOT",
+                "delta": -30.0,
+                "onHandBefore": 30.0,
+                "onHandAfter": 0.0,
+                "reasonCode": "issue_to_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-2/2"
+            },
+            {
+                "id": "rm-14",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T14:05:00+00:00",
+                "material": "salt",
+                "lot": "SALT-2026-11",
+                "unit": "kg",
+                "locationId": "L-M-02",
+                "delta": 30.0,
+                "onHandBefore": 0.0,
+                "onHandAfter": 30.0,
+                "reasonCode": "transfer_in",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-2/2",
+                "transferGroupId": "TG-1201-2"
+            },
+            {
+                "id": "rm-15",
+                "businessDate": "2026-12-01",
+                "occurredAt": "2026-12-01T14:05:00+00:00",
+                "material": "salt",
+                "lot": "SALT-2026-11",
+                "unit": "kg",
+                "locationId": "L-M-02",
+                "delta": -30.0,
+                "onHandBefore": 30.0,
+                "onHandAfter": 0.0,
+                "reasonCode": "consumed_in_production",
+                "refType": "material_issue_line",
+                "refId": "MI-1201-2/2",
+                "unitCostMinor": 50,
+                "note": "shelf empty after shift B — the next run needs a delivery"
+            }
+        ],
+        "runs": [
+            {
+                "runNo": "R-0411",
+                "businessDate": "2026-12-01",
+                "machine": "M-01",
+                "shift": "A",
+                "operatorId": "u-sup",
+                "bagsProduced": 495,
+                "bagsRejected": 6,
+                "rejectReason": "seal_leak",
+                "status": "released",
+                "batch": {
+                    "code": "B-0412-A",
+                    "productSku": "SACHET-500-30",
+                    "goodBags": 489,
+                    "expiryDate": "2026-12-31",
+                    "qaRelease": {
+                        "sampleRef": "LAB-2026-1201-01",
+                        "result": "pass",
+                        "releasedBy": "u-qa",
+                        "releasedAt": "2026-12-01T12:30:00Z"
+                    }
+                },
+                "costLines": [
+                    {
+                        "kind": "film",
+                        "quantity": 30.5,
+                        "unit": "kg",
+                        "rateCard": "FILM-KG",
+                        "rateMinor": 7200,
+                        "amountMinor": 219600
+                    },
+                    {
+                        "kind": "electricity",
+                        "quantity": 150,
+                        "unit": "kWh",
+                        "rateCard": "ECG-KWH",
+                        "rateMinor": 140,
+                        "amountMinor": 21000
+                    },
+                    {
+                        "kind": "diesel",
+                        "quantity": 10,
+                        "unit": "litre",
+                        "rateCard": "DIESEL-L",
+                        "rateMinor": 328,
+                        "amountMinor": 3280
+                    },
+                    {
+                        "kind": "salt",
+                        "quantity": 30,
+                        "unit": "kg",
+                        "rateCard": "SALT-KG",
+                        "rateMinor": 50,
+                        "amountMinor": 1500
+                    },
+                    {
+                        "kind": "labour",
+                        "quantity": 4,
+                        "unit": "person_day",
+                        "rateCard": "PACKER-DAY",
+                        "rateMinor": 4000,
+                        "amountMinor": 16000
+                    },
+                    {
+                        "kind": "raw_water",
+                        "quantity": 250,
+                        "unit": "kWh",
+                        "rateCard": "BOREHOLE-KWH",
+                        "rateMinor": 12,
+                        "amountMinor": 3000
+                    },
+                    {
+                        "kind": "transport",
+                        "quantity": 1,
+                        "unit": "lump_sum",
+                        "rateMinor": 6000,
+                        "amountMinor": 6000,
+                        "rateCard": "TRANSPORT-LUMP"
+                    },
+                    {
+                        "kind": "spares",
+                        "quantity": 1,
+                        "unit": "lump_sum",
+                        "rateMinor": 2000,
+                        "amountMinor": 2000,
+                        "rateCard": "SPARES-LUMP"
+                    },
+                    {
+                        "kind": "periodic_fee",
+                        "quantity": 1,
+                        "unit": "lump_sum",
+                        "rateMinor": 1460,
+                        "amountMinor": 1460,
+                        "rateCard": null
+                    }
+                ]
+            },
+            {
+                "runNo": "R-0412",
+                "businessDate": "2026-12-01",
+                "machine": "M-02",
+                "shift": "B",
+                "operatorId": "u-sup",
+                "bagsProduced": 505,
+                "bagsRejected": 16,
+                "rejectReason": "underfill",
+                "status": "released",
+                "batch": {
+                    "code": "B-0412-B",
+                    "productSku": "SACHET-500-30",
+                    "goodBags": 489,
+                    "expiryDate": "2026-12-31",
+                    "qaRelease": {
+                        "sampleRef": "LAB-2026-1201-04",
+                        "result": "pass",
+                        "releasedBy": "u-qa",
+                        "releasedAt": "2026-12-01T16:00:00Z"
+                    }
+                },
+                "costLines": [
+                    {
+                        "kind": "film",
+                        "quantity": 31.0,
+                        "unit": "kg",
+                        "rateCard": "FILM-KG",
+                        "rateMinor": 7200,
+                        "amountMinor": 223200
+                    },
+                    {
+                        "kind": "electricity",
+                        "quantity": 150,
+                        "unit": "kWh",
+                        "rateCard": "ECG-KWH",
+                        "rateMinor": 140,
+                        "amountMinor": 21000
+                    },
+                    {
+                        "kind": "diesel",
+                        "quantity": 10,
+                        "unit": "litre",
+                        "rateCard": "DIESEL-L",
+                        "rateMinor": 328,
+                        "amountMinor": 3280
+                    },
+                    {
+                        "kind": "salt",
+                        "quantity": 30,
+                        "unit": "kg",
+                        "rateCard": "SALT-KG",
+                        "rateMinor": 50,
+                        "amountMinor": 1500
+                    },
+                    {
+                        "kind": "labour",
+                        "quantity": 5,
+                        "unit": "person_day",
+                        "rateCard": "PACKER-DAY",
+                        "rateMinor": 4000,
+                        "amountMinor": 20000
+                    },
+                    {
+                        "kind": "raw_water",
+                        "quantity": 250,
+                        "unit": "kWh",
+                        "rateCard": "BOREHOLE-KWH",
+                        "rateMinor": 12,
+                        "amountMinor": 3000
+                    },
+                    {
+                        "kind": "transport",
+                        "quantity": 1,
+                        "unit": "lump_sum",
+                        "rateMinor": 6000,
+                        "amountMinor": 6000,
+                        "rateCard": "TRANSPORT-LUMP"
+                    },
+                    {
+                        "kind": "spares",
+                        "quantity": 1,
+                        "unit": "lump_sum",
+                        "rateMinor": 2000,
+                        "amountMinor": 2000,
+                        "rateCard": "SPARES-LUMP"
+                    },
+                    {
+                        "kind": "periodic_fee",
+                        "quantity": 1,
+                        "unit": "lump_sum",
+                        "rateMinor": 3640,
+                        "amountMinor": 3640,
+                        "rateCard": null
+                    }
+                ]
+            }
+        ],
+        "saleReceipts": [
+            {
+                "docNo": "SR-1201-A01",
+                "docType": "sale_receipt",
+                "customerId": "c-serwaa",
+                "tripNo": "T-1201-A",
+                "stopSeq": 1,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 13,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 15600,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 13
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 15600,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 15600,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A02",
+                "docType": "sale_receipt",
+                "customerId": "c-golden",
+                "tripNo": "T-1201-A",
+                "stopSeq": 2,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 20,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 24000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 20
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 24000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 24000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A03",
+                "docType": "sale_receipt",
+                "customerId": "c-ama",
+                "tripNo": "T-1201-A",
+                "stopSeq": 3,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 20,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 24000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 20
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 24000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 24000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A04",
+                "docType": "sale_receipt",
+                "customerId": "c-market14",
+                "tripNo": "T-1201-A",
+                "stopSeq": 4,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 24,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 28800,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 24
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 28800,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 28800,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A05",
+                "docType": "sale_receipt",
+                "customerId": "c-nii",
+                "tripNo": "T-1201-A",
+                "stopSeq": 5,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 12,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 14400,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 12
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 14400,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 14400,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A06",
+                "docType": "sale_receipt",
+                "customerId": "c-efua",
+                "tripNo": "T-1201-A",
+                "stopSeq": 6,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 10,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 12000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 10
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 12000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 12000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A07",
+                "docType": "sale_receipt",
+                "customerId": "c-tema",
+                "tripNo": "T-1201-A",
+                "stopSeq": 7,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 30,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 36000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 30
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 36000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 36000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A08",
+                "docType": "sale_receipt",
+                "customerId": "c-fuseini",
+                "tripNo": "T-1201-A",
+                "stopSeq": 8,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 25,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 30000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 25
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 30000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 30000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A09",
+                "docType": "sale_receipt",
+                "customerId": "c-adjei",
+                "tripNo": "T-1201-A",
+                "stopSeq": 9,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 20,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 24000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 20
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 24000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 24000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A10",
+                "docType": "sale_receipt",
+                "customerId": "c-official",
+                "tripNo": "T-1201-A",
+                "stopSeq": 10,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 40,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 48000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 40
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 48000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 48000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-A11",
+                "docType": "sale_receipt",
+                "customerId": "c-zongo",
+                "tripNo": "T-1201-A",
+                "stopSeq": 11,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 36,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 43200,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 36
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 43200,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 43200,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B01",
+                "docType": "sale_receipt",
+                "customerId": "c-sebrepor",
+                "tripNo": "T-1201-B",
+                "stopSeq": 1,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 30,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 36000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 30
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 36000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 36000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B02",
+                "docType": "sale_receipt",
+                "customerId": "c-asare",
+                "tripNo": "T-1201-B",
+                "stopSeq": 2,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 25,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 30000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 25
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 30000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 30000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B03",
+                "docType": "sale_receipt",
+                "customerId": "c-afienya",
+                "tripNo": "T-1201-B",
+                "stopSeq": 3,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 20,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 24000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 20
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 24000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 24000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B04",
+                "docType": "sale_receipt",
+                "customerId": "c-michel",
+                "tripNo": "T-1201-B",
+                "stopSeq": 4,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 35,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 42000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 35
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 42000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 42000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B05",
+                "docType": "sale_receipt",
+                "customerId": "c-gbetsile",
+                "tripNo": "T-1201-B",
+                "stopSeq": 5,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 25,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 30000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 25
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 30000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 30000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B06",
+                "docType": "sale_receipt",
+                "customerId": "c-katamanso",
+                "tripNo": "T-1201-B",
+                "stopSeq": 6,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 20,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 24000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 20
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 24000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 24000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B07",
+                "docType": "sale_receipt",
+                "customerId": "c-oyibi",
+                "tripNo": "T-1201-B",
+                "stopSeq": 7,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 15,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 18000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 15
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 18000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 18000,
+                "status": "posted"
+            },
+            {
+                "docNo": "SR-1201-B08",
+                "docType": "sale_receipt",
+                "customerId": "c-adjeikojo",
+                "tripNo": "T-1201-B",
+                "stopSeq": 8,
+                "businessDate": "2026-12-01",
+                "currency": "GHS",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "productSku": "SACHET-500-30",
+                        "quantity": 35,
+                        "unitPriceMinor": 1200,
+                        "lineDiscountMinor": 0,
+                        "taxMinor": 0,
+                        "lineTotalMinor": 42000,
+                        "batchAllocations": [
+                            {
+                                "batch": "B-0412-A",
+                                "quantity": 19
+                            },
+                            {
+                                "batch": "B-0412-B",
+                                "quantity": 16
+                            }
+                        ]
+                    }
+                ],
+                "subtotalMinor": 42000,
+                "discountMinor": 0,
+                "taxMinor": 0,
+                "totalMinor": 42000,
+                "status": "posted"
+            }
+        ],
+        "supplierBills": [
+            {
+                "id": "bill-00",
+                "docNo": "FB-8830",
+                "businessDate": "2026-11-28",
+                "supplierId": "sup-poly",
+                "supplierName": "PolyPack Ghana",
+                "goodsReceivedId": null,
+                "stockCountId": "SC-0001",
+                "amountMinor": 345600,
+                "currency": "GHS",
+                "dueDate": "2026-12-28",
+                "status": "received",
+                "ref": "FL-2026-118",
+                "note": "invoice for the 48.0 kg counted into stock on SC-0001 — billed before the day opened"
+            },
+            {
+                "id": "bill-01",
+                "docNo": "FB-8841",
+                "businessDate": "2026-12-01",
+                "supplierId": "sup-poly",
+                "supplierName": "PolyPack Ghana",
+                "goodsReceivedId": "GR-0001",
+                "amountMinor": 230400,
+                "currency": "GHS",
+                "dueDate": "2027-01-10",
+                "status": "received",
+                "ref": "DN-4471",
+                "note": "invoice for the 32.0 kg delivered on GR-0001 at 72.00/kg"
+            },
+            {
+                "id": "bill-02",
+                "docNo": "FB-9001",
+                "businessDate": "2026-11-30",
+                "supplierId": "sup-chem",
+                "supplierName": "Chemplus Ghana",
+                "goodsReceivedId": null,
+                "stockCountId": "SC-0001",
+                "amountMinor": 3000,
+                "currency": "GHS",
+                "dueDate": "2026-12-15",
+                "status": "received",
+                "ref": "SALT-KG",
+                "note": "invoice for the 60.0 kg of softener salt counted into the store"
+            },
+            {
+                "id": "bill-03",
+                "docNo": "FB-8901",
+                "businessDate": "2026-12-01",
+                "supplierId": "sup-ecg",
+                "supplierName": "ECG Ghana",
+                "goodsReceivedId": null,
+                "stockCountId": null,
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "costKinds": [
+                    "electricity",
+                    "raw_water"
+                ],
+                "amountMinor": 48000,
+                "currency": "GHS",
+                "dueDate": "2026-12-15",
+                "status": "received",
+                "ref": "ACC-1201",
+                "note": "both shifts: 300 kWh at 1.40, plus 500 kWh of borehole pumping at 0.12"
+            },
+            {
+                "id": "bill-04",
+                "docNo": "FB-8902",
+                "businessDate": "2026-12-01",
+                "supplierId": "sup-goil",
+                "supplierName": "GOIL Tema",
+                "goodsReceivedId": null,
+                "stockCountId": null,
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "costKinds": [
+                    "diesel"
+                ],
+                "amountMinor": 6560,
+                "currency": "GHS",
+                "dueDate": "2026-12-08",
+                "status": "received",
+                "ref": "FUEL-1201",
+                "note": "20 litres at 3.28 for the generator across both shifts"
+            },
+            {
+                "id": "bill-05",
+                "docNo": "FB-8903",
+                "businessDate": "2026-12-01",
+                "supplierId": "sup-crew",
+                "supplierName": "Packer crew, shifts A and B",
+                "goodsReceivedId": null,
+                "stockCountId": null,
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "costKinds": [
+                    "labour"
+                ],
+                "amountMinor": 36000,
+                "currency": "GHS",
+                "dueDate": "2026-12-05",
+                "status": "received",
+                "ref": "WAGE-1201",
+                "note": "wage sheet: 4 person-days on shift A, 5 on shift B at 40.00"
+            },
+            {
+                "id": "bill-06",
+                "docNo": "FB-8904",
+                "businessDate": "2026-12-01",
+                "supplierId": "sup-haul",
+                "supplierName": "Ashaiman Haulage",
+                "goodsReceivedId": null,
+                "stockCountId": null,
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "costKinds": [
+                    "transport"
+                ],
+                "amountMinor": 12000,
+                "currency": "GHS",
+                "dueDate": "2026-12-12",
+                "status": "received",
+                "ref": "HAUL-1201",
+                "note": "two runs at 60.00, charged per run not per bag"
+            },
+            {
+                "id": "bill-07",
+                "docNo": "FB-8905",
+                "businessDate": "2026-12-01",
+                "supplierId": "sup-spares",
+                "supplierName": "Tema Spares",
+                "goodsReceivedId": null,
+                "stockCountId": null,
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "costKinds": [
+                    "spares"
+                ],
+                "amountMinor": 4000,
+                "currency": "GHS",
+                "dueDate": "2026-12-20",
+                "status": "received",
+                "ref": "SPR-1201",
+                "note": "two seal kits at 20.00, drawn per run and not held as stock"
+            },
+            {
+                "id": "bill-08",
+                "docNo": "FB-8906",
+                "businessDate": "2026-11-28",
+                "supplierId": "sup-wpa",
+                "supplierName": "Water Producers Association",
+                "goodsReceivedId": null,
+                "stockCountId": null,
+                "periodStart": "2026-11-01",
+                "periodEnd": "2026-11-30",
+                "costKinds": [
+                    "periodic_fee"
+                ],
+                "amountMinor": 5100,
+                "currency": "GHS",
+                "dueDate": "2026-11-28",
+                "status": "received",
+                "ref": "LEVY-11",
+                "note": "November association levy, 1,460.00 on shift A and 3,640.00 on shift B, invoiced on issue"
+            }
+        ],
+        "reconciliations": [
+            {
+                "id": "rec-01",
+                "accountId": "w-mtn",
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "openingMinor": 0,
+                "closingMinor": 149500,
+                "status": "reconciled",
+                "reconciledBy": "u-acct",
+                "note": "MTN MoMo float closes at the two confirmed collection references"
+            },
+            {
+                "id": "rec-02",
+                "accountId": "cash",
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "openingMinor": 0,
+                "closingMinor": 388000,
+                "countedMinor": 388000,
+                "status": "reconciled",
+                "reconciledBy": "u-acct",
+                "countedAt": "2026-12-01T18:45:00+00:00",
+                "note": "cash box counted by the accountant — notes and coin agree to the cent"
+            },
+            {
+                "id": "rec-03",
+                "accountId": "bank",
+                "accountName": "GCB 0041",
+                "periodStart": "2026-12-01",
+                "periodEnd": "2026-12-01",
+                "openingMinor": 0,
+                "closingMinor": 0,
+                "statementRef": "GCB-STM-1201",
+                "status": "reconciled",
+                "reconciledBy": "u-acct",
+                "note": "the account is open and drawn on, but nothing moved through it today"
+            }
+        ],
+        "stockCounts": [
+            {
+                "id": "sc-00",
+                "docNo": "SC-0001",
+                "businessDate": "2026-12-01",
+                "countedBy": "u-sup",
+                "locationId": "L-DEPOT",
+                "status": "posted",
+                "note": "counted before the day opened — no supplier behind it, and the lots are named so a later issue has a cost to inherit",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "material": "film",
+                        "lot": "FL-2026-118",
+                        "unit": "kg",
+                        "countedQuantity": 48.0,
+                        "bookQuantity": 0,
+                        "variance": 48.0,
+                        "unitCostMinor": 7200,
+                        "valueMinor": 345600
+                    },
+                    {
+                        "seq": 2,
+                        "material": "salt",
+                        "lot": "SALT-2026-11",
+                        "unit": "kg",
+                        "countedQuantity": 60.0,
+                        "bookQuantity": 0,
+                        "variance": 60.0,
+                        "unitCostMinor": 50,
+                        "valueMinor": 3000
+                    }
+                ]
+            }
+        ],
+        "goodsReceived": [
+            {
+                "id": "gr-00",
+                "docNo": "GR-0001",
+                "businessDate": "2026-12-01",
+                "supplierId": "sup-poly",
+                "supplierName": "PolyPack Ghana",
+                "deliveryNote": "DN-4471",
+                "billRef": null,
+                "receivedBy": "u-sup",
+                "locationId": "L-DEPOT",
+                "status": "posted",
+                "note": "delivery note only — the bill has not arrived",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "material": "film",
+                        "lot": "FL-2026-119",
+                        "quantity": 32.0,
+                        "unit": "kg",
+                        "unitCostMinor": 7200,
+                        "valueMinor": 230400
+                    }
+                ]
+            }
+        ],
+        "materialIssues": [
+            {
+                "id": "mi-01",
+                "docNo": "MI-1201-1",
+                "businessDate": "2026-12-01",
+                "runId": "R-0411",
+                "issuedBy": "u-sup",
+                "locationId": "L-M-01",
+                "status": "posted",
+                "note": "shift A: one film roll and one salt top-up; both fully drawn",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "material": "film",
+                        "lot": "FL-2026-118",
+                        "unit": "kg",
+                        "issuedQuantity": 30.5,
+                        "consumedQuantity": 30.5,
+                        "returnedQuantity": 0.0,
+                        "wipQuantity": 0.0,
+                        "unitCostMinor": 7200,
+                        "valueMinor": 219600
+                    },
+                    {
+                        "seq": 2,
+                        "material": "salt",
+                        "lot": "SALT-2026-11",
+                        "unit": "kg",
+                        "issuedQuantity": 30.0,
+                        "consumedQuantity": 30.0,
+                        "returnedQuantity": 0.0,
+                        "wipQuantity": 0.0,
+                        "unitCostMinor": 50,
+                        "valueMinor": 1500
+                    }
+                ]
+            },
+            {
+                "id": "mi-02",
+                "docNo": "MI-1201-2",
+                "businessDate": "2026-12-01",
+                "runId": "R-0412",
+                "issuedBy": "u-sup",
+                "locationId": "L-M-02",
+                "status": "posted",
+                "note": "shift B: one film roll and one salt top-up; both fully drawn, the shelf is empty after this",
+                "lines": [
+                    {
+                        "seq": 1,
+                        "material": "film",
+                        "lot": "FL-2026-119",
+                        "unit": "kg",
+                        "issuedQuantity": 31.0,
+                        "consumedQuantity": 31.0,
+                        "returnedQuantity": 0.0,
+                        "wipQuantity": 0.0,
+                        "unitCostMinor": 7200,
+                        "valueMinor": 223200
+                    },
+                    {
+                        "seq": 2,
+                        "material": "salt",
+                        "lot": "SALT-2026-11",
+                        "unit": "kg",
+                        "issuedQuantity": 30.0,
+                        "consumedQuantity": 30.0,
+                        "returnedQuantity": 0.0,
+                        "wipQuantity": 0.0,
+                        "unitCostMinor": 50,
+                        "valueMinor": 1500
+                    }
+                ]
+            }
+        ]
+    },
+    "expected": {
+        "run": {
+            "goodBags": 978,
+            "totalRunCostMinor": 557460,
+            "costPerGoodBagMinor": 570,
+            "filmGramsPerBag": 61.5,
+            "rejectRatePercent": 2.2,
+            "note": "day-level blended figures for reporting only; costing and COGS use expected.runs[].costPerGoodBagMinor (560 and 580)",
+            "blended": true
+        },
+        "tripSummary": [
+            {
+                "tripNo": "T-1201-A",
+                "rider": "Musah Ibrahim",
+                "vehicle": "GT-4521-24",
+                "trips": 1,
+                "stopsPlanned": 12,
+                "stopsServed": 11,
+                "stopsSkipped": 1,
+                "loaded": 300,
+                "sold": 270,
+                "returned": 30,
+                "valueLoadedMinor": 360000,
+                "cashMinor": 198000,
+                "momoMinor": 102000,
+                "creditMinor": 24000,
+                "unsoldValueMinor": 36000,
+                "varianceMinor": 0
+            },
+            {
+                "tripNo": "T-1201-B",
+                "rider": "Kofi Ansah",
+                "vehicle": "GT-8832-22",
+                "trips": 1,
+                "stopsPlanned": 9,
+                "stopsServed": 8,
+                "stopsSkipped": 1,
+                "loaded": 220,
+                "sold": 205,
+                "returned": 15,
+                "valueLoadedMinor": 264000,
+                "cashMinor": 190000,
+                "momoMinor": 47500,
+                "creditMinor": 0,
+                "unsoldValueMinor": 18000,
+                "varianceMinor": -8500
+            }
+        ],
+        "dispatch": {
+            "trips": 2,
+            "vehicles": 2,
+            "stopsPlanned": 21,
+            "stopsServed": 19,
+            "stopsSkipped": 2,
+            "bagsLoaded": 520,
+            "bagsDelivered": 475,
+            "bagsReturned": 45
+        },
+        "identityA": {
+            "produced": 1000,
+            "sold": 475,
+            "returned": 45,
+            "rejected": 22,
+            "withRider": 0,
+            "undispatchedStock": 458,
+            "difference": 0,
+            "byBatch": {
+                "B-0412-A": {
+                    "produced": 495,
+                    "sold": 459,
+                    "returned": 30,
+                    "undispatched": 0,
+                    "onVehicle": 0,
+                    "rejected": 6
+                },
+                "B-0412-B": {
+                    "produced": 505,
+                    "sold": 16,
+                    "returned": 15,
+                    "undispatched": 458,
+                    "onVehicle": 0,
+                    "rejected": 16
+                }
+            }
+        },
+        "closingDepotStock": {
+            "opening": 0,
+            "producedGood": 978,
+            "loaded": 520,
+            "returned": 45,
+            "closing": 503,
+            "breakdown": {
+                "undispatched": 458,
+                "returned": 45
+            },
+            "quarantine": 0
+        },
+        "identityB": {
+            "signConvention": "variance = accounted - valueLoaded; negative means the rider is short",
+            "formula": "valueLoaded = accounted - variance",
+            "valueLoadedMinor": 624000,
+            "cashMinor": 388000,
+            "momoConfirmedMinor": 149500,
+            "creditInvoicedMinor": 24000,
+            "unsoldValueMinor": 54000,
+            "accountedMinor": 615500,
+            "varianceMinor": -8500,
+            "difference": 0
+        },
+        "moneyPositions": {
+            "inStockMinor": 424340,
+            "inStockBasis": "finished goods at each batch's own cost per good bag (B-0412-A 30 x 560 + B-0412-B 473 x 580) + raw material 18.5 kg film at 7200/kg",
+            "inCashMinor": 537500,
+            "inCashBasis": "cash 388000 + MoMo confirmed 149500, net of any payout posted as a money movement",
+            "inDebtMinor": 24000,
+            "payoutsAccruedMinor": 557460,
+            "payoutsNote": "run cost is an accrual on the day; the cash position is only final once the supplier payout posts"
+        },
+        "debtors": [
+            {
+                "customer": "Maame Serwaa Provisions",
+                "currency": "GHS",
+                "current": 14400,
+                "days1to30": 0,
+                "days31to60": 0,
+                "days61to90": 0,
+                "over90": 0,
+                "total": 14400,
+                "oldestDueDate": "2026-12-08",
+                "limitMinor": 20000,
+                "availableMinor": 5600,
+                "invoice": "INV-0891",
+                "type": "retailer"
+            },
+            {
+                "customer": "Golden Spoon Chop Bar",
+                "currency": "GHS",
+                "current": 9600,
+                "days1to30": 0,
+                "days31to60": 0,
+                "days61to90": 0,
+                "over90": 0,
+                "total": 9600,
+                "oldestDueDate": "2026-12-08",
+                "limitMinor": 15000,
+                "availableMinor": 5400,
+                "invoice": "INV-0892",
+                "type": "institution"
+            }
+        ],
+        "debtorsTotalMinor": 24000,
+        "pnl": {
+            "revenueMinor": 570000,
+            "cogsMinor": 266320,
+            "grossMarginMinor": 303680,
+            "riderVarianceLossMinor": -8500,
+            "netAfterVarianceMinor": 295180,
+            "grossMarginPercent": 53.28,
+            "cogsBasis": "459 bags from B-0412-A at 560 + 16 bags from B-0412-B at 580",
+            "note": "COGS uses each batch's own cost per good bag; a single day-wide figure would misprice both batches"
+        },
+        "tax": {
+            "rate": "SACHET-EXEMPT",
+            "parts": [
+                {
+                    "name": "Excise",
+                    "percent": 0,
+                    "amountMinor": 0
+                }
+            ],
+            "totalTaxMinor": 0,
+            "note": "Sachet line is excise exempt in this fixture; bottled lines carry their own effective-dated rates."
+        },
+        "sales": {
+            "receiptDocuments": 19,
+            "invoiceDocuments": 2,
+            "saleReceiptsMinor": 546000,
+            "creditInvoicesMinor": 24000,
+            "revenueMinor": 570000,
+            "stopsWithCash": 14,
+            "stopsWithMomo": 7,
+            "batchAllocatedBags": 475,
+            "note": "every delivered bag posts a sale document carrying its batch; a cash sale posts a receipt, a credit sale an invoice"
+        },
+        "runs": [
+            {
+                "runNo": "R-0411",
+                "batch": "B-0412-A",
+                "machine": "M-01",
+                "shift": "A",
+                "produced": 495,
+                "rejected": 6,
+                "goodBags": 489,
+                "filmGramsPerBag": 61.616,
+                "totalRunCostMinor": 273840,
+                "costPerGoodBagMinor": 560.0,
+                "expiryDate": "2026-12-31",
+                "filmConsumedKg": 30.5,
+                "wipKg": 0.0,
+                "filmValueMinor": 219600
+            },
+            {
+                "runNo": "R-0412",
+                "batch": "B-0412-B",
+                "machine": "M-02",
+                "shift": "B",
+                "produced": 505,
+                "rejected": 16,
+                "goodBags": 489,
+                "filmGramsPerBag": 61.386,
+                "totalRunCostMinor": 283620,
+                "costPerGoodBagMinor": 580.0,
+                "expiryDate": "2026-12-31",
+                "filmConsumedKg": 31.0,
+                "wipKg": 0.0,
+                "filmValueMinor": 223200
+            }
+        ],
+        "batchTraceability": {
+            "B-0412-A": {
+                "batch": "B-0412-A",
+                "runNo": "R-0411",
+                "goodBags": 489,
+                "expiryDate": "2026-12-31",
+                "qaReleasedAt": "2026-12-01T12:30:00Z",
+                "costPerGoodBagMinor": 560.0,
+                "disposition": {
+                    "sold": 459,
+                    "returned": 30,
+                    "undispatched": 0,
+                    "onVehicle": 0,
+                    "wasted": 0,
+                    "quarantined": 0
+                },
+                "deliveries": [
+                    {
+                        "customer": "Maame Serwaa Provisions",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 25,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 30000
+                    },
+                    {
+                        "customer": "Golden Spoon Chop Bar",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 28,
+                        "returned": 2,
+                        "outcome": "partial",
+                        "valueMinor": 33600
+                    },
+                    {
+                        "customer": "Kiosk Ama",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 20,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 24000
+                    },
+                    {
+                        "customer": "Market Stall 14",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 24,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 28800
+                    },
+                    {
+                        "customer": "Nii Armah Provisions",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 12,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 14400
+                    },
+                    {
+                        "customer": "Sister Efua",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 10,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 12000
+                    },
+                    {
+                        "customer": "Tema Station Kiosk",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 30,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 36000
+                    },
+                    {
+                        "customer": "Alhaji Fuseini",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 25,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 30000
+                    },
+                    {
+                        "customer": "Mama Adjei",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 20,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 24000
+                    },
+                    {
+                        "customer": "Official Town Shop",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 40,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 48000
+                    },
+                    {
+                        "customer": "Zongo Junction Store",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 36,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 43200
+                    },
+                    {
+                        "customer": "Community 22 Kiosk",
+                        "tripNo": "T-1201-A",
+                        "vehicle": "GT-4521-24",
+                        "rider": "Musah Ibrahim",
+                        "delivered": 0,
+                        "returned": 28,
+                        "outcome": "skipped",
+                        "skipReason": "shop_closed",
+                        "valueMinor": 0
+                    },
+                    {
+                        "customer": "Sebrepor Cold Store",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 30,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 36000
+                    },
+                    {
+                        "customer": "Kwame Asare",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 25,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 30000
+                    },
+                    {
+                        "customer": "Afienya Junction Shop",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 20,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 24000
+                    },
+                    {
+                        "customer": "Michel Camp Canteen",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 35,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 42000
+                    },
+                    {
+                        "customer": "Gbetsile Kiosk",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 25,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 30000
+                    },
+                    {
+                        "customer": "Katamanso Store",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 20,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 24000
+                    },
+                    {
+                        "customer": "Oyibi Market Stall",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 15,
+                        "returned": 0,
+                        "outcome": "served",
+                        "valueMinor": 18000
+                    },
+                    {
+                        "customer": "Adjei Kojo Provisions",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 19,
+                        "returned": 0,
+                        "outcome": "partial",
+                        "valueMinor": 22800
+                    }
+                ],
+                "loadedBags": 489,
+                "closingDepotBags": 30
+            },
+            "B-0412-B": {
+                "batch": "B-0412-B",
+                "runNo": "R-0412",
+                "goodBags": 489,
+                "expiryDate": "2026-12-31",
+                "qaReleasedAt": "2026-12-01T16:00:00Z",
+                "costPerGoodBagMinor": 580.0,
+                "disposition": {
+                    "sold": 16,
+                    "returned": 15,
+                    "undispatched": 458,
+                    "onVehicle": 0,
+                    "wasted": 0,
+                    "quarantined": 0
+                },
+                "deliveries": [
+                    {
+                        "customer": "Adjei Kojo Provisions",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 16,
+                        "returned": 5,
+                        "outcome": "partial",
+                        "valueMinor": 19200
+                    },
+                    {
+                        "customer": "Santeo Kiosk",
+                        "tripNo": "T-1201-B",
+                        "vehicle": "GT-8832-22",
+                        "rider": "Kofi Ansah",
+                        "delivered": 0,
+                        "returned": 10,
+                        "outcome": "skipped",
+                        "skipReason": "owner_absent",
+                        "valueMinor": 0
+                    }
+                ],
+                "loadedBags": 31,
+                "closingDepotBags": 473
+            }
+        },
+        "assertions": [
+            "expected.identityA.difference === 0",
+            "every batch: sold + returned + undispatched + onVehicle + wasted === goodBags",
+            "every sale document line has batchAllocations summing to its quantity",
+            "expected.sales.batchAllocatedBags === expected.dispatch.bagsDelivered",
+            "expected.identityB.valueLoadedMinor === expected.identityB.accountedMinor - expected.identityB.varianceMinor",
+            "expected.debtorsTotalMinor === expected.moneyPositions.inDebtMinor",
+            "expected.runs[0].costPerGoodBagMinor === 560 and expected.runs[1].costPerGoodBagMinor === 580",
+            "expected.pnl.cogsMinor === sold_from_A x 560 + sold_from_B x 580",
+            "stock ledger closes every location x batch at 0 on vehicles and 503 in depot",
+            "batchTraceability[B].deliveries[].delivered sums to its disposition.sold",
+            "batchTraceability[B].deliveries[].returned sums to its disposition.returned",
+            "batchTraceability[B].deliveries[].valueMinor sums to disposition.sold x retail unitPriceMinor",
+            "a skipped stop appears in batchTraceability with delivered 0 and its planned bags returned"
+        ]
+    },
+    "assertions": [
+        "expected.identityA.difference === 0",
+        "expected.identityB.difference === 0",
+        "expected.identityB.accountedMinor === cash + momoConfirmed + creditInvoiced + unsoldValue",
+        "expected.identityB.valueLoadedMinor === accounted - variance  (variance is NEGATIVE when short)",
+        "expected.debtorsTotalMinor === expected.moneyPositions.inDebtMinor",
+        "expected.run.costPerGoodBagMinor === expected.run.totalRunCostMinor / expected.run.goodBags",
+        "expected.tripSummary[1].varianceMinor < 0 and varianceReason is set",
+        "expected.dispatch.stopsServed + expected.dispatch.stopsSkipped === expected.dispatch.stopsPlanned",
+        "expected.dispatch.bagsDelivered + expected.dispatch.bagsReturned === expected.dispatch.bagsLoaded",
+        "expected.closingDepotStock.closing === expected.closingDepotStock.breakdown.undispatched + expected.closingDepotStock.breakdown.returned",
+        "stock ledger onHandAfter of the last movement === expected.closingDepotStock.closing",
+        "every batch: sum(deliveries[].delivered) === disposition.sold and sum(deliveries[].returned) === disposition.returned",
+        "both batches released on the same date with one shelf life expire on the same date",
+        "rawMaterialMovements: within one item × lot × location, onHandAfter === onHandBefore + delta and each onHandBefore === the previous movement's onHandAfter there — the ledger is per location, not per item",
+        "materials on hand === opening count + purchased − issued  (48.0 + 32.0 − 61.5 === 18.5 kg)",
+        "film on hand by lot: FL-2026-118 17.5 kg + FL-2026-119 1.0 kg === 18.5 kg",
+        "every purchase_in movement names a supplier and a goods_received document; every opening_balance movement names a stock_count document",
+        "no material movement exists without a document reference — a quantity with no paper is a count, and a count is a document",
+        "every run cost line kind is named by a supplier bill — no cost is accrued without paper",
+        "sum(operations.supplierBills[].amountMinor) === run accrual + materials on hand  (690,660 === 557,460 + 133,200)",
+        "no supplier bill is unbilled: every run cost kind and every purchased kilogram has a bill number and a due date",
+        "material issue line: issuedQuantity === consumedQuantity + returnedQuantity + wipQuantity, for every line",
+        "every issue_to_production, transfer_in and consumed_in_production movement names a material_issue_line — no quantity leaves the depot without the run's paper",
+        "work in progress = Σ wipQuantity × unitCostMinor === 0 on the acceptance day: both rolls were drawn to nothing",
+        "plant on hand = depot on hand + work in progress on the machines (film 17.5 + 1.0 + 0.0 === 18.5)",
+        "run material cost = Σ consumedQuantity × unitCostMinor across its issue lines, never issuedQuantity × rate",
+        "the run stores no film lot and no film kilograms: both are read from its material issue lines"
+    ]
+}

@@ -1,0 +1,1564 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Chiga.Core;
+using SharpFlare;
+using SharpFlare.Bindings;
+
+namespace Chiga.Worker;
+
+public sealed record WorkerHealth(string Status, string Service);
+
+public sealed record TenantEventRequest(string Kind, string Payload);
+
+public sealed record CronHeartbeat(string Cron, string ScheduledAt, string RanAt);
+
+public sealed class PlatformSignInRequest
+{
+    public string? Login { get; set; }
+    public string? Password { get; set; }
+}
+
+public sealed record PlatformSessionResponse(
+    string Login,
+    string Name,
+    string CsrfToken,
+    string ExpiresAt);
+
+public sealed record PlatformSessionRecord(
+    string Login,
+    string Name,
+    string CsrfToken,
+    string ExpiresAt);
+
+public sealed record PlatformTenantRow(
+    string Tenant,
+    string Name,
+    string Plan,
+    bool Suspended,
+    string? SuspendedReason,
+    string? SuspendedAt,
+    string? SuspendedBy,
+    string UpdatedAt);
+
+public sealed record PlatformTenantListResponse(
+    int Count,
+    List<PlatformTenantRow> Tenants);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(WorkerHealth))]
+[JsonSerializable(typeof(TenantEventRequest))]
+[JsonSerializable(typeof(CronHeartbeat))]
+[JsonSerializable(typeof(PlatformSignInRequest))]
+[JsonSerializable(typeof(PlatformSessionResponse))]
+[JsonSerializable(typeof(PlatformSessionRecord))]
+[JsonSerializable(typeof(PlatformTenantRow))]
+[JsonSerializable(typeof(PlatformTenantListResponse))]
+[JsonSerializable(typeof(ApiError))]
+internal partial class WorkerJsonContext : JsonSerializerContext;
+
+[Worker]
+public sealed class Worker : WorkerEntrypoint
+{
+    private const string TenantBinding = "TENANTS";
+    private const string BackupBinding = "BACKUPS";
+    private const string EventQueue = "EVENTS";
+    private const string AssetBinding = "ASSETS";
+    private const string PassportBinding = "PASSPORTS";
+    private const string OpsBinding = "OPS";
+    private const string OpsTenantPrefix = "ops:tenant:";
+    private const string OpsReminderKind = "ops.reminder.sweep";
+    private const string TelemetryKind = "production.telemetry";
+    private const string PlatformCookieName = "__Host-chiga_platform_session";
+    private const string PlatformSessionPrefix = "platform:session:";
+    private const string PlatformLoginVar = "PLATFORM_OPERATOR_LOGIN";
+    private const string PlatformPasswordVar = "PLATFORM_OPERATOR_PASSWORD";
+    private const string PlatformNameVar = "PLATFORM_OPERATOR_NAME";
+    private const string CsrfHeaderName = "x-csrf-token";
+
+    private static readonly CfRouter Router = new CfRouter()
+        .Get("/health", _ => CfResponse.Json(
+            new WorkerHealth("ok", "chiga-worker"),
+            WorkerJsonContext.Default.WorkerHealth))
+        .Get("/api/v1/tenants/:tenant/health", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/backup", ctx => GuardedOpsAsync(ctx, () => ForwardToTenantAsync(ctx), requireCsrf: true))
+        .Get("/api/v1/tenants/:tenant/backup/export", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/retention/purge", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/restore", ctx => GuardedOpsAsync(ctx, () => ForwardToTenantAsync(ctx), requireCsrf: true))
+        .Get("/api/v1/tenants/:tenant/opening", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/opening/customer-debt", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/opening/supplier-balance", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/opening/cash", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/opening/finished-goods", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/opening/lock", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payroll", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payroll/employees", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/payroll/employees", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payroll/advances", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/payroll/advances", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payroll/runs", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/payroll/runs", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payroll/runs/:runNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/replenishment", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/replenishment/settings", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/replenishment/settings", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/replenishment/orders", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/replenishment/orders", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/replenishment/orders/:poNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/replenishment/orders/:poNo/send", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/replenishment/orders/:poNo/receive", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/statement-imports", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/statement-imports", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/statement-imports/:batchNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/statement-imports/:batchNo/lines/:lineNo/accept", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/statement-imports/:batchNo/lines/:lineNo/reject", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/returnables", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/returnables/deposits", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/returnables/returns", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/consignments", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/consignments/aging", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/consignments", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/consignments/:consignmentNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/consignments/:consignmentNo/settle", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/consignments/:consignmentNo/return", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/recurring", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/recurring", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/recurring/:templateNo/post", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/fixed-assets", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/fixed-assets", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/fixed-assets/depreciation", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/loans", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/loans", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/loans/:loanNo/payments", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/tax-breadth/paye", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/tax-breadth/paye", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/tax-breadth/corporate", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/tax-breadth/corporate", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/tax-breadth/filings", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/pricing/guardrails", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/pricing/guardrails", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/pricing/overrides", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/pricing/overrides", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/pricing/overrides/:overrideNo/decide", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/meta/:key", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/meta/:key", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/events", ctx => EnqueueTenantEventAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/events", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/connect", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/telemetry/connect", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/telemetry", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/telemetry/events", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/branding", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/public/onboarding", ctx => CreateShopAsync(ctx))
+        .Get("/api/v1/public/tenants/:tenant/batches/:batchCode/passport",
+            ctx => ServePassportAsync(ctx, html: false))
+        .Get("/passport/:tenant/:batchCode", ctx => ServePassportAsync(ctx, html: true))
+        .Post("/api/v1/ops/sessions", ctx => PlatformSignInAsync(ctx))
+        .Get("/api/v1/ops/session", ctx => PlatformSessionAsync(ctx))
+        .Post("/api/v1/ops/sign-out", ctx => PlatformSignOutAsync(ctx))
+        .Get("/api/v1/ops/health", ctx => GuardedOpsAsync(ctx, () => ServeOpsHealthAsync(ctx)))
+        .Get("/api/v1/ops/alerts", ctx => GuardedOpsAsync(ctx, () => ServeOpsAlertsAsync(ctx)))
+        .Get("/api/v1/ops/telemetry", ctx => GuardedOpsAsync(ctx, () => ServeOpsTelemetryAsync(ctx)))
+        .Get("/api/v1/ops/backup", ctx => GuardedOpsAsync(ctx, () => ServeOpsBackupAsync(ctx)))
+        .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
+        .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx)))
+        .Post("/api/v1/ops/tenants/:tenant/suspend", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "suspend"), requireCsrf: true))
+        .Post("/api/v1/ops/tenants/:tenant/resume", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "resume"), requireCsrf: true))
+        .Put("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "edit"), requireCsrf: true))
+        .Post("/api/v1/ops/backup/:tenant/import", ctx => GuardedOpsAsync(ctx, () => ImportTenantAsync(ctx), requireCsrf: true))
+        .Get("/api/v1/tenants/:tenant/ops/alerts", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/settings", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/settings/:key", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/configuration/settings/:key", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/retention", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/retention", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/product-lines", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/product-lines", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/product-lines/:code", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/configuration/product-lines/:code", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/products", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/products", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/products/:sku", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/configuration/products/:sku", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/price-lists", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/price-lists", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/tax-rates", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/tax-rates", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/tax-rates/:id", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/tax-rates/:id/close", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/credit-terms", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/credit-terms", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/configuration/rate-cards", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/configuration/rate-cards", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/customers", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/customers", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/customers/:code", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/vehicles", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/vehicles", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/vehicles/:plate", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/riders", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/riders", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/riders/:code", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/dispatch/riders/:code", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/dispatch/riders/:code/account", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/riders/:code/active", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/routes", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/routes", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/routes/:name/versions", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/routes/:name", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/load-outs", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/load-outs", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/load-outs/:tripNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/load-outs/:tripNo/confirm", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/daily", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/delivery-list/:batchCode", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/rider/today", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/rider/sync", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/rider/devices", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/rider/devices/:deviceId/wiped", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/rider/stops/:stopId", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/devices", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/dispatch/devices/:deviceId/revoke", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/fixture/load", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/day-close", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/day-close/:date", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/day-close/:date/proof", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/day-close/:date/close", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/day-close/:date/reopen", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/day-close/:date/signatures", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/day-close/:date/signatures/prepare", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/day-close/:date/signatures/approve", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/day/:date", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/periods", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/period", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/period/close", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/period/reopen", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/signatures", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/signatures/prepare", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/close/signatures/approve", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/period-close", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/reporting/period-close/close", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/reporting/period-close/reopen", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/audit", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/audit/trail", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/audit/export", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/dispatch/summary", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/film-norm", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/batches", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/batches/:batchCode", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/batches/:batchCode/allocations", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/batches/:batchCode/recalls", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/recalls/:recallNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/recalls/:recallNo/close", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/recalls/:recallNo/credit", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/recalls/:recallNo/notices", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/recalls/:recallNo/notices", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/position", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/materials", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/goods-received", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/stock/goods-received", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/goods-received/:docNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/material-issues", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/material-issues/:docNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/counts", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/stock/counts", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/counts/:docNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/stock/transfers", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/stock/transfers", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payables/suppliers", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/payables/suppliers", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payables/bills", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/payables/bills", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payables/bills/outstanding", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payables/bills/:docNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payables/register", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payables/payouts", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/payables/payouts", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payables/payouts/:voucherNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/tax/return", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/tax/register", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/tax/filings", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/tax/filings", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/tax/filings/:filingNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/tax/return/file", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/utilities", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/utilities/schedules", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/utilities/schedules", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/utilities/accruals", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/utilities/accruals", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/qa-reasons", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/qc-specs", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/qc-specs", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/qc-specs/:id", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/qc-specs/:id/corrections", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/runs", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/runs/:runNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/release", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/runs/:runNo/release", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/hold", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/reject", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/issues", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/cost-lines", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/cost-lines/from-issues", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/production/reject-reasons", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/production/reject-reasons/:code", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/treated", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/filled", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/sealed", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/packed", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/production/runs/:runNo/submit", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/settlement/trips", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/settlement/trips/:tripNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/settlement/trips/:tripNo/post", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/sales/documents", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/sales/documents", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/sales/documents/:docNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/credit-notes/:docNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/credit-notes", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/payments/:paymentNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/payments", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/receivables/debtors", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/receivables/customers/:code/statement", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/receivables/write-offs", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/receivables/write-offs", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/receivables/write-offs/:docNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/cashbook", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/accounts", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/money/accounts", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/accounts/:code", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/movements", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/money/movements", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/movements/:movementNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/transfers", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/money/transfers", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/transfers/:transferNo", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/reconciliations", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/money/reconciliations", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/reconciliations/open", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/money/reconciliations/:reconciliationNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/money/reconciliations/:reconciliationNo/lock", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/money/reconciliations/:reconciliationNo/accept", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/approvals", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/approvals/decisions/:decisionNo", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/approvals/credit/:requestNo/decision", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/approvals/variance/:tripNo/resolve", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/owner/money-view", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/close/overview", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/overview", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/overview", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/reports", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/customer-statement", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/customer-statement/:customer", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/reports/customer-statement", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/reports/customer-statement/:customer", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/day-close-pack", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/day-close-pack/:date", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/reports/day-close-pack", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/reports/day-close-pack/:date", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/trial-balance", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/reports/trial-balance", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/documents/:kind", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/reports/documents/:kind", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/cost-trend", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/route-margin", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reports/open-variances", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/ledger", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/ledger/accounts", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/ledger/accounts/:code", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/ledger", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/ledger/accounts", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/ledger/accounts/:code", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/trial-balance", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/trial-balance", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/statements", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/reporting/statements", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/access/bootstrap", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/access/sessions", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/access/session", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/access/sign-out", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/access/catalog", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/access/roles", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/access/roles", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/access/roles/:role/grants/:permission", ctx => ForwardToTenantAsync(ctx))
+        .Delete("/api/v1/tenants/:tenant/access/roles/:role/grants/:permission", ctx => ForwardToTenantAsync(ctx))
+        .Put("/api/v1/tenants/:tenant/access/roles/:role/members/:user", ctx => ForwardToTenantAsync(ctx))
+        .Delete("/api/v1/tenants/:tenant/access/roles/:role/members/:user", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/access/users", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/access/users", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/access/users/:user/revoke", ctx => ForwardToTenantAsync(ctx));
+
+    public override async Task<CfResponse> FetchAsync(CfRequest request, CfEnv env, CfExecutionContext ctx)
+    {
+        CfResponse response;
+        if (IsShellRequest(request))
+        {
+            response = await ServeShellAsync(request, env);
+        }
+        else
+        {
+            response = await Router.RunAsync(request, env, ctx);
+        }
+
+        return WithOriginHeaders(response, request);
+    }
+
+    private static bool IsShellRequest(CfRequest request)
+    {
+        var method = request.Method;
+        var isRead = string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(method, "HEAD", StringComparison.OrdinalIgnoreCase);
+        return isRead && !ShellPolicy.IsBypassPath(request.Path);
+    }
+
+    private static async Task<CfResponse> ServeShellAsync(CfRequest request, CfEnv env)
+    {
+        var path = request.Path;
+        var method = string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase)
+            ? "HEAD"
+            : "GET";
+        using var assets = env.GetAssets(AssetBinding);
+
+        if (ShellPolicy.ServesShellDocument(path)
+            || string.Equals(path, ShellPolicy.ShellDocumentPath, StringComparison.OrdinalIgnoreCase))
+        {
+            // Asset hosting canonicalizes /index.html to / with a redirect;
+            // fetch / so the shell document is a direct 200 and can be cached
+            // for an offline navigation without a redirected response.
+            using var indexRequest = CfRequest.Create(
+                "https://assets.local/",
+                method,
+                new CfHeaders(),
+                null,
+                null,
+                null);
+            var index = await assets.FetchAsync(indexRequest);
+            if (!index.Ok)
+            {
+                index.Dispose();
+                return CfResponse.Error("Shell · unavailable", 503);
+            }
+            return index;
+        }
+
+        if (!ShellPolicy.IsStaticAssetPath(path))
+        {
+            return CfResponse.NotFound();
+        }
+
+        var response = await assets.FetchAsync(request);
+        if (response.Status == 404)
+        {
+            response.Dispose();
+            return CfResponse.NotFound();
+        }
+
+        return response;
+    }
+
+    private static CfResponse WithOriginHeaders(CfResponse response, CfRequest request)
+    {
+        // A WebSocket upgrade response has its own protocol headers.
+        if (response.Status == 101)
+        {
+            return response;
+        }
+
+        // Responses returned by a Durable Object stub or the Static Assets
+        // binding carry immutable Fetch headers; copy them into a mutable
+        // collection so the origin policy can be added without touching the
+        // original and without dropping Set-Cookie.
+        var path = request.Path;
+        var immutable = ShellPolicy.CacheControlFor(path)
+            .Contains("immutable", StringComparison.OrdinalIgnoreCase);
+        var headers = new CfHeaders();
+        foreach (var pair in response.Headers.GetAll())
+        {
+            if (string.Equals(pair.Key, "set-cookie", StringComparison.OrdinalIgnoreCase)
+                || IsHopByHopHeader(pair.Key))
+            {
+                continue;
+            }
+            if (!immutable && (string.Equals(pair.Key, "etag", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(pair.Key, "last-modified", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            headers.Set(pair.Key, pair.Value);
+        }
+        foreach (var cookie in response.Headers.GetSetCookie())
+        {
+            headers.Append("set-cookie", cookie);
+        }
+        if (ShellPolicy.ServesShellDocument(path)
+            || string.Equals(path, ShellPolicy.ShellDocumentPath, StringComparison.OrdinalIgnoreCase))
+        {
+            headers.Set("content-type", "text/html; charset=utf-8");
+        }
+        else if (string.Equals(path, "/manifest.webmanifest", StringComparison.OrdinalIgnoreCase))
+        {
+            headers.Set("content-type", "application/manifest+json; charset=utf-8");
+        }
+        else if (string.Equals(path, "/sw.js", StringComparison.OrdinalIgnoreCase))
+        {
+            headers.Set("content-type", "text/javascript; charset=utf-8");
+        }
+
+        var isHttps = request.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        foreach (var header in ShellPolicy.SecurityHeaders(isHttps))
+        {
+            headers.Set(header.Key, header.Value);
+        }
+        headers.Set("Cache-Control", ShellPolicy.CacheControlFor(path));
+
+        var stream = response.BodyStream;
+        if (stream is null)
+        {
+            return CfResponse.Empty(response.Status, headers);
+        }
+
+        return CfResponse.Stream(
+            stream,
+            response.Status,
+            headers.Get("content-type") ?? "application/octet-stream",
+            headers);
+    }
+
+    private static bool IsHopByHopHeader(string name)
+    {
+        var lower = name.ToLowerInvariant();
+        return lower is "connection" or "keep-alive" or "proxy-authenticate"
+            or "proxy-authorization" or "te" or "trailer" or "transfer-encoding"
+            or "upgrade";
+    }
+
+    private static async Task<CfResponse> ForwardToTenantAsync(CfRouteContext ctx)
+    {
+        var tenant = ctx.GetRequiredParam("tenant");
+        using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+        return await stub.FetchAsync(ctx.Request);
+    }
+
+    /// <summary>
+    /// The public batch passport. KV serves the cached projection when it
+    /// exists; a miss asks the tenant DO and stores the same JSON. QA release
+    /// and recall raise delete the key, so a recall shows on the next read.
+    /// The cached value is the passport record only — no customer, rider,
+    /// price or ledger field is ever part of it.
+    /// </summary>
+    private static async Task<CfResponse> ServePassportAsync(CfRouteContext ctx, bool html)
+    {
+        var tenant = ctx.GetRequiredParam("tenant");
+        var batchCode = ctx.GetRequiredParam("batchCode");
+        var key = PassportCache.Key(tenant, batchCode);
+        using var kv = ctx.Env.GetKv(PassportBinding);
+        var raw = await kv.GetTextAsync(key, PassportCache.TtlSeconds);
+        var hit = !string.IsNullOrWhiteSpace(raw);
+        if (!hit)
+        {
+            using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+            using var internalRequest = CfRequest.Create(
+                $"https://tenant.internal/api/v1/tenants/" +
+                $"{Uri.EscapeDataString(tenant)}/public/passport/" +
+                $"{Uri.EscapeDataString(batchCode)}",
+                "GET",
+                new CfHeaders(),
+                null,
+                null,
+                null);
+            using var response = await stub.FetchAsync(internalRequest);
+            raw = await response.TextAsync();
+            if (response.Status != 200 || string.IsNullOrWhiteSpace(raw))
+            {
+                return CfResponse.Json(raw ?? string.Empty, response.Status);
+            }
+            await kv.PutAsync(
+                key,
+                raw,
+                new CfKvPutOptions { ExpirationTtl = PassportCache.TtlSeconds });
+        }
+        var headers = new CfHeaders();
+        headers.Set("x-passport-cache", hit ? "hit" : "miss");
+        if (!html)
+        {
+            return CfResponse.Json(raw!, 200, headers);
+        }
+        var passport = JsonSerializer.Deserialize(
+            raw!,
+            PassportJsonContext.Default.BatchPassportResponse);
+        if (passport is null)
+        {
+            return CfResponse.NotFound("Passport · not found");
+        }
+        return CfResponse.Html(PassportPage.RenderHtml(passport), 200, headers);
+    }
+
+    private static async Task<CfResponse> CreateShopAsync(CfRouteContext ctx)
+    {
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        OnboardingRequest? request;
+        try
+        {
+            request = JsonSerializer.Deserialize(
+                body,
+                ConfigurationJsonContext.Default.OnboardingRequest);
+        }
+        catch (JsonException)
+        {
+            return RefuseSetup(400, "Setup · unreadable");
+        }
+
+        OnboardingPlan plan;
+        try
+        {
+            plan = SetupStore.Validate(request);
+        }
+        catch (ConfigurationRefusalException refused)
+        {
+            return RefuseSetup(refused.Status, refused.State);
+        }
+
+        using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(plan.ShopCode);
+        var headers = new CfHeaders();
+        headers.Set("content-type", "application/json");
+        using var internalRequest = CfRequest.Create(
+            "https://tenant.internal/internal/onboarding",
+            "POST",
+            headers,
+            body,
+            null,
+            null);
+        var response = await stub.FetchAsync(internalRequest);
+        if (response.Status == 201)
+        {
+            await RegisterTenantAsync(ctx.Env, plan.ShopCode);
+        }
+        return response;
+    }
+
+    private static CfResponse RefuseSetup(int status, string state)
+        => CfResponse.Json(new ApiError(state), AccessJsonContext.Default.ApiError, status);
+
+    private static async Task<CfResponse> EnqueueTenantEventAsync(CfRouteContext ctx)
+    {
+        var tenant = ctx.GetRequiredParam("tenant");
+        var request = await ctx.Request.JsonAsync(WorkerJsonContext.Default.TenantEventRequest);
+        if (request is null || string.IsNullOrWhiteSpace(request.Kind))
+        {
+            return CfResponse.BadRequest("Event · kind required");
+        }
+
+        var envelope = new TenantEventEnvelope(
+            tenant,
+            request.Kind,
+            request.Payload ?? string.Empty,
+            DateTimeOffset.UtcNow.ToString("O"));
+
+        await ctx.Env.GetQueue(EventQueue).SendJsonAsync(
+            envelope,
+            TenantJsonContext.Default.TenantEventEnvelope);
+
+        return CfResponse.Json(
+            envelope,
+            TenantJsonContext.Default.TenantEventEnvelope,
+            202);
+    }
+
+    public override async Task ScheduledAsync(CfScheduledEvent scheduledEvent, CfEnv env, CfExecutionContext ctx)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var heartbeat = new CronHeartbeat(
+            scheduledEvent.Cron,
+            scheduledEvent.ScheduledTime.ToString("O"),
+            now.ToString("O"));
+        var json = JsonSerializer.Serialize(heartbeat, WorkerJsonContext.Default.CronHeartbeat);
+        using var bucket = env.GetBucket(BackupBinding);
+        await bucket.PutAsync(
+            "ops/cron-heartbeat.json",
+            json,
+            new SharpFlare.Bindings.CfR2PutOptions { ContentType = "application/json" });
+
+        // The daily reminder schedule fans one queue message per registered
+        // tenant; the queue consumer runs the sweep in that tenant's own DO.
+        // The cron itself writes no tenant row.
+        if (!string.Equals(scheduledEvent.Cron, OpsWatchdog.ReminderSchedule, StringComparison.Ordinal))
+        {
+            return;
+        }
+        var (tenants, _) = await ListRegisteredTenantsAsync(env);
+        var queue = env.GetQueue(EventQueue);
+        foreach (var tenant in tenants)
+        {
+            var envelope = new TenantEventEnvelope(
+                tenant,
+                OpsReminderKind,
+                OpsWatchdog.ReminderSchedule,
+                now.ToString("O"));
+            await queue.SendJsonAsync(
+                envelope,
+                TenantJsonContext.Default.TenantEventEnvelope);
+        }
+    }
+
+    public override async Task QueueAsync(CfMessageBatch batch, CfEnv env, CfExecutionContext ctx)
+    {
+        foreach (var message in batch.Messages)
+        {
+            var body = message.BodyText;
+            if (string.IsNullOrEmpty(body))
+            {
+                message.Retry();
+                continue;
+            }
+
+            var envelope = message.DeserializeBody(TenantJsonContext.Default.TenantEventEnvelope);
+            if (envelope is null || string.IsNullOrWhiteSpace(envelope.Tenant))
+            {
+                message.Retry();
+                continue;
+            }
+
+            try
+            {
+                var isReminder = string.Equals(
+                    envelope.Kind,
+                    OpsReminderKind,
+                    StringComparison.Ordinal);
+                var isTelemetry = string.Equals(
+                    envelope.Kind,
+                    TelemetryKind,
+                    StringComparison.Ordinal);
+                var target = isReminder
+                    ? "https://tenant.internal/internal/ops/sweep"
+                    : isTelemetry
+                        ? "https://tenant.internal/internal/telemetry/events"
+                        : "https://tenant.internal/internal/events";
+                var payload = isReminder
+                    ? JsonSerializer.Serialize(
+                        new OpsSweepRequest
+                        {
+                            Schedule = envelope.Payload,
+                            At = envelope.At,
+                        },
+                        OpsJsonContext.Default.OpsSweepRequest)
+                    : isTelemetry
+                        ? envelope.Payload
+                        : body;
+                var headers = new CfHeaders();
+                headers.Set("content-type", "application/json");
+                using var stub = env.GetDurableObject(TenantBinding).GetByName(envelope.Tenant);
+                using var request = CfRequest.Create(
+                    target,
+                    "POST",
+                    headers,
+                    payload,
+                    null,
+                    null);
+                using var response = await stub.FetchAsync(request);
+                if (response.Ok)
+                {
+                    message.Ack();
+                }
+                else
+                {
+                    message.Retry();
+                }
+            }
+            catch
+            {
+                message.Retry();
+            }
+        }
+    }
+
+    private static async Task RegisterTenantAsync(CfEnv env, string tenant)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                OpsTenantPrefix + tenant.Trim().ToLowerInvariant(),
+                "1");
+        }
+        catch
+        {
+            // The shop is already committed; a registry miss is retried by the next onboarding.
+        }
+    }
+
+    private static async Task<(List<string> Tenants, bool Ok)> ListRegisteredTenantsAsync(CfEnv env)
+    {
+        var tenants = new List<string>();
+        var ok = true;
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            string? cursor = null;
+            do
+            {
+                var page = await kv.ListAsync(OpsTenantPrefix, 1000, cursor);
+                foreach (var key in page.Keys)
+                {
+                    var name = key.Name;
+                    if (name.StartsWith(OpsTenantPrefix, StringComparison.Ordinal)
+                        && name.Length > OpsTenantPrefix.Length)
+                    {
+                        tenants.Add(name[OpsTenantPrefix.Length..]);
+                    }
+                }
+                cursor = page.ListComplete ? null : page.Cursor;
+            } while (cursor is not null);
+        }
+        catch
+        {
+            // A registry outage leaves the watchdog unable to prove tenant
+            // health; it reports degraded rather than passing on zero tenants.
+            ok = false;
+        }
+        tenants.Sort(StringComparer.OrdinalIgnoreCase);
+        return (tenants, ok);
+    }
+
+    private static async Task<(CronHeartbeat? Beat, DateTimeOffset? At)> ReadCronHeartbeatAsync(CfEnv env)
+    {
+        try
+        {
+            using var bucket = env.GetBucket(BackupBinding);
+            using var obj = await bucket.GetAsync("ops/cron-heartbeat.json");
+            if (obj is null)
+            {
+                return (null, null);
+            }
+            var text = await obj.TextAsync();
+            var beat = JsonSerializer.Deserialize(
+                text,
+                WorkerJsonContext.Default.CronHeartbeat);
+            if (beat is null)
+            {
+                return (null, null);
+            }
+            if (DateTimeOffset.TryParse(
+                    beat.ScheduledAt,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out var scheduled))
+            {
+                return (beat, scheduled);
+            }
+            if (DateTimeOffset.TryParse(
+                    beat.RanAt,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out var ran))
+            {
+                return (beat, ran);
+            }
+            return (beat, null);
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
+
+    private static async Task<OpsHealthResponse> BuildOpsHealthAsync(
+        CfEnv env,
+        DateTimeOffset now)
+    {
+        var (beat, lastCron) = await ReadCronHeartbeatAsync(env);
+        var (tenants, registryOk) = await ListRegisteredTenantsAsync(env);
+        var healthy = 0;
+        var openAlerts = 0;
+        foreach (var tenant in tenants)
+        {
+            try
+            {
+                using var stub = env.GetDurableObject(TenantBinding).GetByName(tenant);
+                using var healthRequest = CfRequest.Create(
+                    $"https://tenant.internal/api/v1/tenants/" +
+                    $"{Uri.EscapeDataString(tenant)}/health",
+                    "GET",
+                    new CfHeaders(),
+                    null,
+                    null,
+                    null);
+                using var healthResponse = await stub.FetchAsync(healthRequest);
+                if (healthResponse.Status == 200)
+                {
+                    var healthJson = await healthResponse.TextAsync();
+                    var health = JsonSerializer.Deserialize(
+                        healthJson,
+                        TenantJsonContext.Default.TenantHealthResponse);
+                    if (health is not null && health.State == "Healthy")
+                    {
+                        healthy++;
+                    }
+                }
+                using var alertsRequest = CfRequest.Create(
+                    "https://tenant.internal/internal/ops/alerts",
+                    "GET",
+                    new CfHeaders(),
+                    null,
+                    null,
+                    null);
+                using var alertsResponse = await stub.FetchAsync(alertsRequest);
+                if (alertsResponse.Status == 200)
+                {
+                    var alertsJson = await alertsResponse.TextAsync();
+                    var alerts = JsonSerializer.Deserialize(
+                        alertsJson,
+                        OpsJsonContext.Default.OpsAlertsResponse);
+                    if (alerts is not null)
+                    {
+                        openAlerts += alerts.OpenCount;
+                    }
+                }
+            }
+            catch
+            {
+                // An unreachable tenant counts as unhealthy and contributes no alerts.
+            }
+        }
+        var target = tenants.Count switch
+        {
+            0 => "—",
+            1 => "tenant:" + tenants[0],
+            _ => $"{tenants.Count} tenants",
+        };
+        var schedule = string.IsNullOrWhiteSpace(beat?.Cron)
+            ? OpsWatchdog.ReminderSchedule
+            : beat!.Cron;
+        return OpsWatchdog.Evaluate(
+            now,
+            lastCron,
+            schedule,
+            target,
+            tenants.Count,
+            healthy,
+            openAlerts,
+            env.TryGetVar("WATCHDOG_TLS_HOST"),
+            env.TryGetVar("WATCHDOG_TLS_EXPIRES_ON"),
+            registryOk);
+    }
+
+    private static CfResponse PlatformRefuse(int status, string state)
+        => CfResponse.Json(new ApiError(state), WorkerJsonContext.Default.ApiError, status);
+
+    private static async Task<(PlatformSessionRecord? Session, CfResponse? Refused)> RequirePlatformAsync(
+        CfRouteContext ctx,
+        bool requireCsrf)
+    {
+        var token = ctx.Request.GetCookie(PlatformCookieName);
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return (null, PlatformRefuse(401, "Platform · signed out"));
+        }
+        PlatformSessionRecord? record = null;
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(
+                PlatformSessionPrefix + AccessCrypto.HashToken(token),
+                null);
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                record = JsonSerializer.Deserialize(
+                    raw,
+                    WorkerJsonContext.Default.PlatformSessionRecord);
+            }
+        }
+        catch
+        {
+            record = null;
+        }
+        if (record is null)
+        {
+            return (null, PlatformRefuse(401, "Platform · signed out"));
+        }
+        if (DateTimeOffset.TryParse(
+                record.ExpiresAt,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var expiry)
+            && expiry <= DateTimeOffset.UtcNow)
+        {
+            return (null, PlatformRefuse(401, "Platform · signed out"));
+        }
+        if (requireCsrf && !AccessCrypto.FixedTimeEquals(
+                ctx.Request.Headers.Get(CsrfHeaderName),
+                record.CsrfToken))
+        {
+            return (null, PlatformRefuse(403, "Platform · not permitted"));
+        }
+        return (record, null);
+    }
+
+    private static async Task<CfResponse> GuardedOpsAsync(
+        CfRouteContext ctx,
+        Func<Task<CfResponse>> handler,
+        bool requireCsrf = false)
+    {
+        var (_, refused) = await RequirePlatformAsync(ctx, requireCsrf);
+        if (refused is not null)
+        {
+            return refused;
+        }
+        return await handler();
+    }
+
+    private static async Task<CfResponse> PlatformSignInAsync(CfRouteContext ctx)
+    {
+        var login = ctx.Env.TryGetVar(PlatformLoginVar)?.Trim();
+        var password = ctx.Env.TryGetVar(PlatformPasswordVar);
+        if (string.IsNullOrWhiteSpace(login) || string.IsNullOrEmpty(password))
+        {
+            return PlatformRefuse(503, "Platform · not configured");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        PlatformSignInRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body,
+                WorkerJsonContext.Default.PlatformSignInRequest);
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Platform · unreadable");
+        }
+        var suppliedLogin = payload?.Login?.Trim();
+        var suppliedPassword = payload?.Password;
+        if (!AccessCrypto.FixedTimeEquals(suppliedLogin, login)
+            || !AccessCrypto.FixedTimeEquals(suppliedPassword, password))
+        {
+            return PlatformRefuse(401, "Platform · credentials invalid");
+        }
+        var name = ctx.Env.TryGetVar(PlatformNameVar)?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = "Platform Operator";
+        }
+        var token = AccessCrypto.NewToken();
+        var csrf = AccessCrypto.NewToken();
+        var expires = DateTimeOffset.UtcNow.Add(AccessStore.SessionLifetime);
+        var record = new PlatformSessionRecord(login, name, csrf, expires.ToString("O"));
+        using (var kv = ctx.Env.GetKv(OpsBinding))
+        {
+            await kv.PutAsync(
+                PlatformSessionPrefix + AccessCrypto.HashToken(token),
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.PlatformSessionRecord),
+                new CfKvPutOptions
+                {
+                    ExpirationTtl = (int)AccessStore.SessionLifetime.TotalSeconds,
+                });
+        }
+        var response = CfResponse.Json(
+            new PlatformSessionResponse(login, name, csrf, record.ExpiresAt),
+            WorkerJsonContext.Default.PlatformSessionResponse);
+        response.WithCookie(PlatformCookieName, token, new CfCookieOptions
+        {
+            Path = "/",
+            HttpOnly = true,
+            Secure = true,
+            SameSite = CfSameSiteMode.Lax,
+            MaxAge = AccessStore.SessionLifetime,
+        });
+        return response;
+    }
+
+    private static async Task<CfResponse> PlatformSessionAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+        return CfResponse.Json(
+            new PlatformSessionResponse(
+                session!.Login,
+                session.Name,
+                session.CsrfToken,
+                session.ExpiresAt),
+            WorkerJsonContext.Default.PlatformSessionResponse);
+    }
+
+    private static async Task<CfResponse> PlatformSignOutAsync(CfRouteContext ctx)
+    {
+        var (_, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null)
+        {
+            return refused;
+        }
+        var token = ctx.Request.GetCookie(PlatformCookieName);
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            try
+            {
+                using var kv = ctx.Env.GetKv(OpsBinding);
+                await kv.DeleteAsync(PlatformSessionPrefix + AccessCrypto.HashToken(token));
+            }
+            catch
+            {
+                // The cookie still expires at the session end.
+            }
+        }
+        var response = CfResponse.Empty(204);
+        response.DeleteCookie(PlatformCookieName);
+        return response;
+    }
+
+    private static async Task<CfResponse> ServeOpsHealthAsync(CfRouteContext ctx)
+    {
+        var health = await BuildOpsHealthAsync(ctx.Env, DateTimeOffset.UtcNow);
+        return CfResponse.Json(health, OpsJsonContext.Default.OpsHealthResponse);
+    }
+
+    private static async Task<CfResponse> ServeOpsAlertsAsync(CfRouteContext ctx)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var health = await BuildOpsHealthAsync(ctx.Env, now);
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        var rows = new List<PlatformAlertRowResponse>();
+        foreach (var tenant in tenants)
+        {
+            try
+            {
+                using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+                using var request = CfRequest.Create(
+                    "https://tenant.internal/internal/ops/alerts",
+                    "GET",
+                    new CfHeaders(),
+                    null,
+                    null,
+                    null);
+                using var alertsReply = await stub.FetchAsync(request);
+                if (alertsReply.Status != 200)
+                {
+                    continue;
+                }
+                var alerts = JsonSerializer.Deserialize(
+                    await alertsReply.TextAsync(),
+                    OpsJsonContext.Default.OpsAlertsResponse);
+                if (alerts is null)
+                {
+                    continue;
+                }
+                foreach (var row in alerts.Rows)
+                {
+                    rows.Add(new PlatformAlertRowResponse(
+                        row.Kind,
+                        row.KindLabel,
+                        tenant,
+                        row.Subject,
+                        row.Basis,
+                        row.State,
+                        row.StateLabel));
+                }
+            }
+            catch
+            {
+                // The health check already records an unreachable tenant.
+            }
+        }
+
+        var healthCheck = health.Checks.FirstOrDefault(
+            check => check.Check == "Health check");
+        if (healthCheck is not null)
+        {
+            rows.Add(new PlatformAlertRowResponse(
+                "health_check",
+                "Health check",
+                "platform",
+                healthCheck.Target,
+                $"{healthCheck.Observed} · {OpsWatchdog.FormatTime(now)}",
+                healthCheck.Ok ? "resolved" : "open",
+                healthCheck.Ok ? "Clear" : "Open"));
+        }
+        var sslCheck = health.Checks.FirstOrDefault(
+            check => check.Check == "SSL certificate");
+        rows.Add(new PlatformAlertRowResponse(
+            "ssl_expiry",
+            "SSL expiry",
+            "platform",
+            health.Ssl.Host,
+            sslCheck?.Observed ?? "—",
+            health.Ssl.Ok ? "resolved" : "open",
+            health.Ssl.Ok ? "Clear" : "Open"));
+
+        var kindOrder = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["bill_due"] = 0,
+            ["recall_follow_up"] = 1,
+            ["revocation_expiry"] = 2,
+            ["health_check"] = 3,
+            ["ssl_expiry"] = 4,
+        };
+        var ordered = rows
+            .OrderBy(row => kindOrder.TryGetValue(row.Kind, out var rank) ? rank : 9)
+            .ThenBy(row => row.State == "open" ? 0 : 1)
+            .ThenBy(row => row.Tenant, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(row => row.Subject, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var open = ordered.Count(row => row.State == "open");
+        var clear = ordered.Count - open;
+        var next = new DateTimeOffset(
+            now.Year,
+            now.Month,
+            now.Day,
+            6,
+            0,
+            0,
+            TimeSpan.Zero);
+        if (next <= now)
+        {
+            next = next.AddDays(1);
+        }
+        var checks = new List<OpsCheckResponse>
+        {
+            new(
+                $"Check · {open} open + {clear} clear = {ordered.Count} alerts",
+                ordered.Count.ToString(CultureInfo.InvariantCulture),
+                open + clear == ordered.Count),
+        };
+        var response = new PlatformAlertsResponse(
+            now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            OpsWatchdog.FormatDate(now),
+            open,
+            clear,
+            health.Cron.Schedule,
+            health.Cron.LastRunAt,
+            health.Cron.LastRunLabel,
+            OpsWatchdog.FormatTime(next),
+            ordered,
+            checks,
+            OpsWatchdog.AlertsNote);
+        return CfResponse.Json(
+            response,
+            OpsJsonContext.Default.PlatformAlertsResponse);
+    }
+
+    private static async Task<CfResponse> ServeOpsTelemetryAsync(CfRouteContext ctx)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        var rows = new List<PlatformTelemetryRowResponse>();
+        var derivations = new List<PlatformTelemetryDerivationResponse>();
+        var accepted = 0;
+        var duplicate = 0;
+        foreach (var tenant in tenants)
+        {
+            try
+            {
+                using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+                using var request = CfRequest.Create(
+                    "https://tenant.internal/internal/telemetry",
+                    "GET",
+                    new CfHeaders(),
+                    null,
+                    null,
+                    null);
+                using var reply = await stub.FetchAsync(request);
+                if (reply.Status != 200)
+                {
+                    continue;
+                }
+                var telemetry = JsonSerializer.Deserialize(
+                    await reply.TextAsync(),
+                    TelemetryJsonContext.Default.TelemetryResponse);
+                if (telemetry is null)
+                {
+                    continue;
+                }
+                accepted += telemetry.AcceptedCount;
+                duplicate += telemetry.DuplicateCount;
+                var target = "tenant:" + tenant;
+                foreach (var row in telemetry.Rows)
+                {
+                    rows.Add(new PlatformTelemetryRowResponse(
+                        target,
+                        row.Machine,
+                        row.Channel,
+                        row.ChannelLabel,
+                        row.Sequence,
+                        row.Reading,
+                        row.ReadingLabel,
+                        row.Unit,
+                        row.RunNo,
+                        row.State,
+                        row.StateLabel,
+                        row.RecordedLabel));
+                }
+                foreach (var run in telemetry.Runs)
+                {
+                    derivations.Add(new PlatformTelemetryDerivationResponse(
+                        target,
+                        run.RunNo,
+                        run.BatchCode,
+                        run.Machine,
+                        run.Bags,
+                        run.FilmKg,
+                        run.FilmGramsPerBag,
+                        run.FilmNormGramsPerBag,
+                        run.TolerancePercent,
+                        run.DeviationPercent,
+                        run.NormState,
+                        run.NormStateLabel,
+                        run.WaterPulses,
+                        run.EcgPulses));
+                }
+            }
+            catch
+            {
+                // A tenant that cannot be read contributes no telemetry rows.
+            }
+        }
+        var channelOrder = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["sealer_count"] = 0,
+            ["film_kg"] = 1,
+            ["water_pulse"] = 2,
+            ["ecg_pulse"] = 3,
+        };
+        rows = rows
+            .OrderBy(row => row.State == "accepted" ? 0 : 1)
+            .ThenBy(row => row.Tenant, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(row => row.Machine, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(row => channelOrder.TryGetValue(row.Channel, out var rank) ? rank : 9)
+            .ThenBy(row => row.Sequence)
+            .ToList();
+        var checks = new List<TelemetryCheckResponse>
+        {
+            new(
+                $"Check · {accepted} accepted + {duplicate} duplicate = " +
+                $"{accepted + duplicate} events",
+                (accepted + duplicate).ToString(CultureInfo.InvariantCulture),
+                accepted + duplicate == rows.Count),
+        };
+        var response = new PlatformTelemetryResponse(
+            now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            OpsWatchdog.FormatDate(now),
+            accepted,
+            duplicate,
+            rows,
+            derivations,
+            checks,
+            TelemetryStore.Note);
+        return CfResponse.Json(
+            response,
+            TelemetryJsonContext.Default.PlatformTelemetryResponse);
+    }
+
+    private static async Task<CfResponse> PlatformTenantListAsync(CfRouteContext ctx)
+    {
+        var (tenants, ok) = await ListRegisteredTenantsAsync(ctx.Env);
+        var rows = new List<PlatformTenantRow>();
+        foreach (var tenant in tenants)
+        {
+            var response = await TenantAdminRequestAsync(ctx, tenant, "GET", null, null);
+            if (response.Status != 200)
+            {
+                continue;
+            }
+            var admin = JsonSerializer.Deserialize(
+                await response.TextAsync(),
+                TenantJsonContext.Default.TenantAdminResponse);
+            if (admin is null)
+            {
+                continue;
+            }
+            rows.Add(new PlatformTenantRow(
+                admin.Tenant,
+                admin.Name,
+                admin.Plan,
+                admin.Suspended,
+                admin.SuspendedReason,
+                admin.SuspendedAt,
+                admin.SuspendedBy,
+                admin.UpdatedAt));
+        }
+        return CfResponse.Json(
+            new PlatformTenantListResponse(rows.Count, rows),
+            WorkerJsonContext.Default.PlatformTenantListResponse);
+    }
+
+    private static async Task<CfResponse> PlatformTenantGetAsync(CfRouteContext ctx)
+    {
+        var tenant = ctx.GetRequiredParam("tenant").Trim();
+        if (tenant.Length == 0)
+        {
+            return PlatformRefuse(400, "Tenant · required");
+        }
+        using var response = await TenantAdminRequestAsync(ctx, tenant, "GET", null, null);
+        var raw = await response.TextAsync();
+        return CfResponse.Json(raw, response.Status);
+    }
+
+    private static async Task<CfResponse> PlatformTenantUpdateAsync(
+        CfRouteContext ctx, string action)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var tenant = ctx.GetRequiredParam("tenant").Trim();
+        if (tenant.Length == 0)
+        {
+            return PlatformRefuse(400, "Tenant · required");
+        }
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        if (!tenants.Contains(tenant, StringComparer.OrdinalIgnoreCase))
+        {
+            return PlatformRefuse(404, "Tenant · not found");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        TenantAdminUpdateRequest payload;
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            payload = new TenantAdminUpdateRequest();
+        }
+        else
+        {
+            var parsed = JsonSerializer.Deserialize(
+                body, TenantJsonContext.Default.TenantAdminUpdateRequest);
+            payload = parsed ?? new TenantAdminUpdateRequest();
+        }
+        payload.Actor = session.Login;
+        if (action == "suspend")
+        {
+            payload.Suspended = true;
+        }
+        else if (action == "resume")
+        {
+            payload.Suspended = false;
+        }
+        using var response = await TenantAdminRequestAsync(
+            ctx,
+            tenant,
+            "PUT",
+            JsonSerializer.Serialize(payload, TenantJsonContext.Default.TenantAdminUpdateRequest),
+            session.Login);
+        var raw = await response.TextAsync();
+        return CfResponse.Json(raw, response.Status);
+    }
+
+    private static async Task<CfResponse> TenantAdminRequestAsync(
+        CfRouteContext ctx,
+        string tenant,
+        string method,
+        string? body,
+        string? operatorName)
+    {
+        using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+        var headers = new CfHeaders();
+        if (body is not null)
+        {
+            headers.Set("content-type", "application/json");
+        }
+        if (!string.IsNullOrWhiteSpace(operatorName))
+        {
+            headers.Set("x-platform-operator", operatorName);
+        }
+        using var request = CfRequest.Create(
+            "https://tenant.internal/internal/platform/tenant",
+            method,
+            headers,
+            body,
+            null,
+            null);
+        return await stub.FetchAsync(request);
+    }
+
+    private static async Task<CfResponse> ServeOpsBackupAsync(CfRouteContext ctx)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        var rows = new List<BackupTenantRowResponse>();
+        foreach (var tenant in tenants)
+        {
+            try
+            {
+                using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+                using var request = CfRequest.Create(
+                    "https://tenant.internal/internal/backup",
+                    "GET",
+                    new CfHeaders(),
+                    null,
+                    null,
+                    null);
+                using var reply = await stub.FetchAsync(request);
+                if (reply.Status != 200)
+                {
+                    continue;
+                }
+                var summary = JsonSerializer.Deserialize(
+                    await reply.TextAsync(),
+                    BackupJsonContext.Default.TenantBackupSummaryResponse);
+                if (summary is null)
+                {
+                    continue;
+                }
+                rows.Add(new BackupTenantRowResponse(
+                    "tenant:" + tenant,
+                    summary.SnapshotLabel,
+                    summary.BackupLabel,
+                    summary.RestoreLabel,
+                    summary.AuditExportLabel,
+                    summary.RetentionLabel,
+                    summary.PurgeLabel,
+                    summary.State,
+                    summary.StateLabel,
+                    summary.Checks));
+            }
+            catch
+            {
+                // A registry tenant that cannot be read contributes no row.
+            }
+        }
+        rows = rows
+            .OrderBy(row => row.Tenant, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var response = new BackupOverviewResponse(
+            now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            OpsWatchdog.FormatDate(now),
+            rows.Count,
+            rows.Count(row => row.BackupLabel != "—"),
+            rows.Count(row => row.State == "verified"),
+            rows.Count(row => row.AuditExportLabel != "—"),
+            rows.Count(row => row.RetentionLabel.EndsWith(" set", StringComparison.Ordinal)),
+            rows.Count(row => row.State == "blocked"),
+            rows,
+            TenantTransferStore.BackupNote);
+        return CfResponse.Json(
+            response,
+            BackupJsonContext.Default.BackupOverviewResponse);
+    }
+
+    private static async Task<CfResponse> ImportTenantAsync(CfRouteContext ctx)
+    {
+        var tenant = ctx.GetRequiredParam("tenant").Trim();
+        if (tenant.Length == 0)
+        {
+            return CfResponse.BadRequest("Backup · tenant required");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+        var headers = new CfHeaders();
+        headers.Set("content-type", "application/json");
+        using var request = CfRequest.Create(
+            "https://tenant.internal/internal/backup/import",
+            "POST",
+            headers,
+            body,
+            null,
+            null);
+        using var reply = await stub.FetchAsync(request);
+        var raw = await reply.TextAsync();
+        if (reply.Status is >= 200 and < 300)
+        {
+            await RegisterTenantAsync(ctx.Env, tenant);
+        }
+        return CfResponse.Json(raw, reply.Status);
+    }
+}

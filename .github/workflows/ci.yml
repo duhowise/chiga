@@ -1,0 +1,43 @@
+name: CI
+
+# Every gate is a command with a pass condition. `scripts/ci.sh` is that list,
+# so a local run and a CI run prove the same thing — a workflow that repeats the
+# commands inline is a second definition waiting to drift.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: Chiga · format · build · test · design · copy · acceptance · backup · runtime · pwa
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install the FigCraft CLI
+        run: npm install --global figcraft-cli@0.20.0
+
+      - name: Install PWA test dependencies
+        run: npm ci --prefix tests/e2e
+
+      - name: Run every Chiga gate
+        run: sh scripts/ci.sh all

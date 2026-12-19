@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Chiga.Core/Chiga.Core.csproj" />
+    <Project Path="src/Chiga.Worker/Chiga.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Chiga.Tests/Chiga.Tests.csproj" />
+  </Folder>
+</Solution>

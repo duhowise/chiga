@@ -1,0 +1,308 @@
+#!/bin/sh
+# Every gate, in the order a defect is cheapest to fix.
+#
+#   sh scripts/ci.sh              # everything
+#   sh scripts/ci.sh test         # one gate (see the case below)
+#   sh scripts/ci.sh --keep-going # run every gate and report every failure
+#
+# A gate is a command with a pass condition, never a claim. The script stops at
+# the first failure and names it, so a red run names its own cause.
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+KEEP_GOING=0
+GATE="all"
+for arg in "$@"; do
+    case "$arg" in
+        --keep-going) KEEP_GOING=1 ;;
+        *) GATE="$arg" ;;
+    esac
+done
+
+FAILED=""
+PASSED=""
+
+gate() {
+    name="$1"
+    shift
+    printf '\n=== %s ===\n' "$name"
+    if "$@"; then
+        PASSED="$PASSED $name"
+        printf '  ok  %s\n' "$name"
+    else
+        FAILED="$FAILED $name"
+        printf '  FAIL  %s\n' "$name"
+        if [ "$KEEP_GOING" -eq 0 ]; then
+            report
+            exit 1
+        fi
+    fi
+}
+
+report() {
+    printf '\n--- gates ---\n'
+    [ -n "$PASSED" ] && printf 'passed:%s\n' "$PASSED"
+    if [ -n "$FAILED" ]; then
+        printf 'failed:%s\n' "$FAILED"
+    else
+        printf 'failed: none\n'
+    fi
+}
+
+# --- build and static gates -------------------------------------------------
+
+build_solution() {
+    dotnet build Chiga.slnx --nologo -v q
+}
+
+test_dotnet() {
+    dotnet test tests/Chiga.Tests/Chiga.Tests.csproj --nologo --logger "console;verbosity=minimal"
+}
+
+format_dotnet() {
+    dotnet format Chiga.slnx --verify-no-changes --no-restore
+}
+
+design_gate() {
+    python3 scripts/design-gate.py design
+}
+
+copy_gate() {
+    python3 scripts/copy-audit.py
+}
+
+parity_gate() {
+    python3 scripts/parity-audit.py
+}
+
+a11y_gate() {
+    node scripts/run-pwa-tests.mjs specs/a11y.spec.mjs
+}
+
+# --- runtime gates ----------------------------------------------------------
+
+acceptance_gate() {
+    node scripts/run-acceptance.mjs
+}
+
+backup_gate() {
+    node scripts/smoke-backup.mjs
+}
+
+tenant_smoke() {
+    node scripts/smoke-tenant-do.mjs
+}
+
+access_smoke() {
+    node scripts/smoke-access.mjs
+}
+
+configuration_smoke() {
+    node scripts/smoke-configuration.mjs
+}
+
+products_smoke() {
+    node scripts/smoke-products.mjs
+}
+
+pricing_smoke() {
+    node scripts/smoke-pricing.mjs
+}
+
+dispatch_smoke() {
+    node scripts/smoke-dispatch.mjs
+}
+
+production_smoke() {
+    node scripts/smoke-production.mjs
+}
+
+costing_smoke() {
+    node scripts/smoke-costing.mjs
+}
+
+qa_smoke() {
+    node scripts/smoke-qa.mjs
+}
+
+batch_smoke() {
+    node scripts/smoke-batch.mjs
+}
+
+credit_smoke() {
+    node scripts/smoke-recall-credit.mjs
+}
+
+stock_smoke() {
+    node scripts/smoke-stock.mjs
+}
+
+stock_count_smoke() {
+    node scripts/smoke-stock-count.mjs
+}
+
+loadout_smoke() {
+    node scripts/smoke-loadout.mjs
+}
+
+dispatch_day_smoke() {
+    node scripts/smoke-dispatch-day.mjs
+}
+
+settlement_smoke() {
+    node scripts/smoke-settlement.mjs
+}
+
+approvals_smoke() {
+    node scripts/smoke-approvals.mjs
+}
+
+sale_documents_smoke() {
+    node scripts/smoke-sale-documents.mjs
+}
+
+cashbook_smoke() {
+    node scripts/smoke-cashbook.mjs
+}
+
+receivables_smoke() {
+    node scripts/smoke-receivables.mjs
+}
+
+payables_smoke() {
+    node scripts/smoke-payables.mjs
+}
+
+tax_smoke() {
+    node scripts/smoke-tax.mjs
+}
+
+close_smoke() {
+    node scripts/smoke-close.mjs
+}
+
+reporting_smoke() {
+    node scripts/smoke-reporting.mjs
+}
+
+payroll_smoke() {
+    node scripts/smoke-payroll.mjs
+}
+
+rider_smoke() {
+    node scripts/smoke-rider.mjs
+}
+
+pwa_gate() {
+    node scripts/run-pwa-tests.mjs specs/pwa-shell.spec.mjs specs/product-ui.spec.mjs specs/product-ui-actions.spec.mjs specs/rider-handset.spec.mjs
+}
+
+passport_smoke() {
+    node scripts/smoke-passport.mjs
+}
+
+ops_smoke() {
+    node scripts/smoke-ops.mjs
+}
+
+telemetry_smoke() {
+    node scripts/smoke-telemetry.mjs
+}
+
+backup_admin_smoke() {
+    node scripts/smoke-backup-admin.mjs
+}
+
+case "$GATE" in
+    build) build_solution ;;
+    test) test_dotnet ;;
+    format) format_dotnet ;;
+    design) design_gate ;;
+    copy) copy_gate ;;
+    parity) parity_gate ;;
+    a11y) a11y_gate ;;
+    acceptance) acceptance_gate ;;
+    backup) backup_gate ;;
+    tenant) tenant_smoke ;;
+    access) access_smoke ;;
+    configuration) configuration_smoke ;;
+    products) products_smoke ;;
+    pricing) pricing_smoke ;;
+    dispatch) dispatch_smoke ;;
+    production) production_smoke ;;
+    costing) costing_smoke ;;
+    qa) qa_smoke ;;
+    batch) batch_smoke ;;
+    credit) credit_smoke ;;
+    stock) stock_smoke ;;
+    stock-count) stock_count_smoke ;;
+    loadout) loadout_smoke ;;
+    dispatch-day) dispatch_day_smoke ;;
+    settlement) settlement_smoke ;;
+    approvals) approvals_smoke ;;
+    sale-documents) sale_documents_smoke ;;
+    cashbook) cashbook_smoke ;;
+    receivables) receivables_smoke ;;
+    payables) payables_smoke ;;
+    tax) tax_smoke ;;
+    close) close_smoke ;;
+    reporting) reporting_smoke ;;
+    payroll) payroll_smoke ;;
+    rider) rider_smoke ;;
+    pwa) pwa_gate ;;
+    passport) passport_smoke ;;
+    ops) ops_smoke ;;
+    telemetry) telemetry_smoke ;;
+    backup-admin) backup_admin_smoke ;;
+    all)
+        gate "build · Chiga.slnx" build_solution
+        gate "format · dotnet format --verify-no-changes" format_dotnet
+        gate "test · xUnit" test_dotnet
+        gate "design · identities, audit, measure, overlap" design_gate
+        gate "copy · operator-visible state words" copy_gate
+        gate "parity · design frame parity records" parity_gate
+        gate "acceptance · Ashaiman Tuesday 35 checks in a fresh tenant" acceptance_gate
+        gate "backup · R2 backup/restore smoke" backup_gate
+        gate "tenant · DO migrations, isolation, queue, websocket, cron" tenant_smoke
+        gate "access · sessions, CSRF, permissions, roles" access_smoke
+        gate "configuration · onboarding, shop settings, retention" configuration_smoke
+        gate "products · product line grammar, products, forms" products_smoke
+        gate "pricing · price lists, tax rates, credit terms" pricing_smoke
+        gate "dispatch · customers, vehicles, riders, routes" dispatch_smoke
+        gate "production · runs, material issues, film norm, CPGB" production_smoke
+        gate "costing · rate cards, cost lines, reject reasons" costing_smoke
+        gate "qa · qc specs, release checklist, hold and expiry" qa_smoke
+        gate "batch · batch trace, recall open and notice register" batch_smoke
+        gate "credit · recall close, credit note/refund and day-close blocker" credit_smoke
+        gate "stock · material ledger, goods received, bills and lot parity" stock_smoke
+        gate "stock-count · counts, variance reason, transfers and custody" stock_count_smoke
+        gate "loadout · snapshot, FEFO, credit gate and pending approval" loadout_smoke
+        gate "dispatch-day · daily tie-out, 19 of 21 stops and delivery list" dispatch_day_smoke
+        gate "settlement · stop outcomes, signed variance and locked document" settlement_smoke
+        gate "approvals · credit override, self-approval refusal and variance resolution" approvals_smoke
+        gate "sale-documents · receipts, invoices, credit notes and payments" sale_documents_smoke
+        gate "cashbook · accounts, paired transfers, reconciliation and locks" cashbook_smoke
+        gate "receivables · debtors, payments, statements and write-offs" receivables_smoke
+        gate "payables · bills, payouts and utility accrual schedules" payables_smoke
+        gate "tax · return, register tie and filing lock" tax_smoke
+        gate "close · day close, period snapshot and audit trail" close_smoke
+        gate "reporting · owner view, ledger, trial balance, statements and report documents" reporting_smoke
+        gate "payroll · staff, advance, payroll run, deductions and employer cost" payroll_smoke
+        gate "rider · handset today, stop capture, pending credit and replay" rider_smoke
+        gate "pwa · Playwright install, update, offline, rider vault and headers" pwa_gate
+        gate "passport · public batch status, KV cache invalidation and no PII/ledger" passport_smoke
+        gate "ops · cron heartbeat, queue reminder sweep, idempotence and watchdog" ops_smoke
+        gate "telemetry · websocket/queue ingest, duplicate rejected, film g/bag" telemetry_smoke
+        gate "backup-admin · export/import fresh object, retention gate, audit export" backup_admin_smoke
+        gate "a11y · axe, contrast, keyboard and reduced-motion" a11y_gate
+        report
+        [ -z "$FAILED" ] || exit 1
+        printf '\nall gates green\n'
+        ;;
+    *)
+        printf 'unknown gate: %s (build, test, format, design, copy, parity, a11y, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, rider, pwa, passport, ops, telemetry, backup-admin, parity, a11y, all)\n' "$GATE" >&2
+        exit 2
+        ;;
+esac

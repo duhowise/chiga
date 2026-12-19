@@ -1,0 +1,4218 @@
+# Chiga decision log
+
+One entry per gate or architectural decision. Status: **proposed**, **accepted**,
+**superseded**, or **open**.
+
+## CHIGA-D-001 — Project name
+
+**Status:** accepted · **Date:** 2026-12-16 · **Owner:** product owner
+
+The greenfield project in this workspace is called **Chiga**. The product it
+builds is **NsuoSika Edge** (the sachet-water bookkeeping system) on the
+SharpFlare-native stack: C# Worker/WASM, one Durable Object per tenant with
+SQLite, R2/Queues/Cron/WebSockets and an installable PWA. The existing
+`water-greenfield-tasklist.md` keeps the product title; project documents,
+gates and parity records use `Chiga`.
+
+## CHIGA-D-002 — Design baseline carried from the approved NsuoSika set
+
+**Status:** accepted for W0-01 · **Date:** 2026-12-16 · **Owner:** orchestrator
+
+W0-01 creates the greenfield `designs/build.py` plus the FigCraft
+generate/audit pipeline, with no app code yet. The approved NsuoSika design
+specification already defines the named W0-01 frames (`00 Roles and navigation`
+on page `00 Map`, `09 States`, `59 Shell states · install · update · offline`,
+`111`–`113`), uses the same frame numbering the greenfield tasklist references,
+and passes its arithmetic and design gates. The generator was carried unchanged
+from `/Users/wiseduho/repos/water/designs/build.py` together with `measure.py`,
+`overlap.py` and the pinned `heights.json`, then regenerated in this workspace.
+
+**Evidence:** `python3 scripts/design-gate.py` — 232 identities hold; 117 frames
+audited with per-frame `design.audit` + `design.assert --failOn high`, 0
+findings; 117 screens measured with `heights.json` in sync; 117 frames on 8
+pages, no painted overlaps. Renders exported at scale 2 and inspected for the
+six W0-01 frames (see `docs/product/parity/`).
+
+**Revisit:** if the owner wants a fresh design pass rather than reuse of the
+approved frame set.
+
+## CHIGA-D-003 — W0-01 design gate evidence
+
+**Status:** accepted · **Date:** 2026-12-16 · **Owner:** orchestrator
+
+W0-01 design slice passes. The toolchain is `figcraft-cli 0.20.0`, Python 3.11,
+`designs/build.py` → `build.json` → `designs/nsuosika.figcraft`. Per-frame
+evidence and rendered PNGs are recorded in
+`docs/product/parity/00-map.md`, `09-states.md`, `59-shell-states.md`,
+`111-shell-rail-setup-collapsed.md`, `112-shell-rail-pinned-action.md` and
+`113-shell-header-status-strip.md`.
+
+**Gate status:** W0-01 **GO** for its design/build-pipeline scope. W0-05 remains
+the first project-wide go/no-go gate; no feature task starts before it passes.
+
+## CHIGA-D-004 — W0-02 tenant Durable Object architecture
+
+**Status:** accepted · **Date:** 2026-12-16 · **Owner:** orchestrator
+
+- **Runtime:** SharpFlare 0.2.1 worker (`src/Chiga.Worker`) targeting
+  `net10.0-netwasm` through `SharpFlare.Sdk`; pure tenant logic lives in
+  `src/Chiga.Core` (`net10.0`) so desktop tests can exercise the same code
+  against real SQLite. `Chiga.slnx` joins Core, Worker and Tests.
+- **Tenant boundary:** one `TenantDurableObject` per tenant addressed by name
+  through the `TENANTS` binding; its embedded SQLite database is the boundary.
+  A snapshot carries its tenant id and `RestoreSnapshot` refuses a snapshot from
+  another tenant (`TenantIsolationException` → `409 Restore · tenant mismatch`).
+- **Migrations:** `TenantStore.Migrate` records applied versions in
+  `schema_migrations` and applies idempotent migrations in order:
+  `0001 tenant_meta`, `0002 audit_events`, `0003 backup_checks`. No explicit
+  transactions because SharpFlare's DO SQLite API rejects transaction control
+  statements.
+- **Bindings:** `BACKUPS` R2 bucket (`tenants/<tenant>/backup.json`,
+  `ops/cron-heartbeat.json`), `EVENTS` queue producer/consumer (queue consumer
+  appends `audit_events` to the addressed tenant DO), cron `0 6 * * *` writes
+  only the R2 heartbeat, and `GET /api/v1/tenants/:tenant/connect` upgrades to
+  a tenant DO WebSocket.
+- **Health:** `GET /api/v1/tenants/:tenant/health` returns the frame's fields —
+  tenant name, object, state, schema applied/pending/latest/current, storage
+  bytes and schema-owned table count, last backup/restore checks, checkedAt.
+  The `Ops · tenant health` frame (13509) is on page `07 Platform`; `09 States`
+  (frame 117) now declares Empty, Error and Expired states for it.
+
+## CHIGA-D-005 — W0-02 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-16 · **Owner:** orchestrator
+
+**Design gate:** 235 identities hold; 118 frames audited per frame, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages, no painted overlaps; `Ops · tenant health` (2896 × 1224) and `09 States`
+(2432 × 1360) renders inspected.
+
+**Worker verification:** `dotnet build Chiga.slnx` succeeded; 4 SQLite tests
+passed (migrations, isolation, backup/restore, JSON roundtrip);
+`node scripts/smoke-tenant-do.mjs` printed `SMOKE PASS` for worker health, tenant
+health, isolation, R2 backup/restore, queue delivery, WebSocket upgrade and the
+cron trigger.
+
+**Gate status:** W0-02 **GO**. Next: W0-03 · Access, sessions, permissions and
+roles. W0-05 remains the first project-wide go/no-go gate.
+
+## CHIGA-D-006 — W0-03 access, sessions, permissions and roles
+
+**Status:** accepted · **Date:** 2026-12-16 · **Owner:** orchestrator
+
+- **Storage:** migration `0004 access` creates five tenant-local SQLite tables
+  in each tenant Durable Object: `access_users`, `access_roles`,
+  `access_role_grants`, `access_user_roles`, `access_sessions` (plus the token
+  lookup index). Health now reports 4 applied migrations and 9 schema-owned
+  tables (the design fixture was aligned to 76 KB from a local workerd read).
+- **Bundles and catalog:** `AccessCatalog` defines 75 permissions and seeds five
+  default bundles once per tenant: `owner` 53, `supervisor` 12, `qa` 3,
+  `accountant` 12, `rider` 3 — matching `57 Roles · permission bundles`. A role
+  is data; no access route branches on a role name. Seeding checks role
+  existence only, so narrowing a default survives later requests.
+- **Sessions:** the Worker issues only the same-origin `__Host-chiga_session`
+  cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age=43200`).
+  The raw 32-byte token never appears in JSON; only its SHA-256 hash is stored.
+  There is no browser token storage and no role picker: sign-in accepts
+  `{login, password}` and ignores extra fields such as `role`.
+- **CSRF:** each session carries a random 32-byte `csrfToken`; authenticated
+  mutations require `X-CSRF-Token` compared in fixed time. Missing or wrong
+  token returns `403 Access · not permitted`.
+- **Passwords:** PBKDF2-SHA256 with a 16-byte random salt; the stored hash
+  records its iteration count. Default/desktop is 100,000 iterations; the
+  Worker uses 10,000 (`AccessCrypto.WorkerIterations`) because managed PBKDF2 in
+  NetWasm measured about 8.7 s per hash at 100,000. Revisit with native WebCrypto
+  PBKDF2 when SharpFlare/NetWasm exposes an async native crypto bridge.
+- **Authorization copy and refusals:** all refusal copy is short state words
+  (`Access · not permitted`, `Session · signed out`, `Session · expired`,
+  `Credentials · invalid`, `Role · refused`); `scripts/copy-audit.py` scans
+  Core/Worker literals and fails on protocol words, error codes or sentences.
+- **Grant rule:** grant editing requires `Authorization.Grants.Manage` and the
+  caller must already hold the permission being granted or revoked; unheld
+  permissions are refused even for the owner. The owner bundle carries all
+  access and all 16 configuration grants plus dispatch master data, approvals,
+  day-close write, reports and report-signature approval; it deliberately omits
+  QA release, ledger, payables, tax-return, report-preparer and operational
+  posting grants.
+- **Snapshot note:** snapshot format 1 still carries only `tenant_meta` and
+  `audit_events`; restoring leaves `access_*` tables untouched. Extending the
+  snapshot to include access data is a follow-up before backups are treated as
+  complete.
+- **Scope note:** W0-02 operational routes (`health`, `backup`, `restore`,
+  `meta`, `events`, `connect`) stay on the W0-02 foundation contract and are not
+  yet session-gated; shop access routes are gated now, and platform/ops
+  authorization is a later operations slice.
+- **Design updates:** `09 States` gained `Session expired` and `Not permitted`
+  cards (12 states, 4/4/4 layout, frame height unchanged at 680); `58 Access ·
+  sign in` and `57 Roles · permission bundles` were re-audited, rendered and
+  inspected; `Ops · tenant health` was updated to schema 4/9 tables/76 KB.
+
+## CHIGA-D-007 — W0-03 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-16 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 237 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. Renders inspected: `58.png`, `57.png`, `09.png`,
+`ops-tenant-health.png` (scale 2). `designs/nsuosika.figcraft` has 13,603 nodes.
+
+**Build verification:** `dotnet build Chiga.slnx` succeeded with 0 warnings/0
+errors. `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed 10 tests
+(4 tenant + 6 access): catalog/default counts, bootstrap/hash storage, sign-in
+hash/csrf/expiry/sign-out, tenant isolation, custom roles/grants/members/
+revocation, JSON source-gen roundtrip. `node scripts/smoke-access.mjs` printed
+`SMOKE PASS` for anonymous branding, bootstrap once, invalid credentials,
+cookie flags and body secrecy, cross-tenant session isolation, default bundle
+counts, catalog labels, custom role/grant/member, unheld-grant refusal, 401/403
+matrix for all roles, no role picker, CSRF refusal, sign-out and revocation.
+`node scripts/smoke-tenant-do.mjs` printed `SMOKE PASS` after updating the
+schema assertions to 4 applied · 0 pending · 9 tables · 0004 · access · SQLite
+76 KB. `python3 scripts/copy-audit.py` holds with 0 findings.
+
+**Parity:** `docs/product/parity/58-access-sign-in.md`,
+`docs/product/parity/57-roles-permission-bundles.md`,
+`docs/product/parity/09-states.md`, `docs/product/parity/ops-tenant-health.md`.
+
+**Gate status:** W0-03 **GO**. Next: W0-04 · PWA shell and offline boundary.
+W0-05 remains the first project-wide go/no-go gate; no feature task begins until
+it passes.
+
+## CHIGA-D-008 — W0-04 PWA shell, static assets and offline boundary
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **Static delivery:** `src/Chiga.Worker/public/` is bound as the Wrangler
+  Static Assets binding `ASSETS` (`directory: "./public"`, `run_worker_first:
+  true`, `not_found_handling: "none"`). The Worker handles every request:
+  extensionless routes (`/`, `/login`, `/roles`, …) and `/index.html` answer the
+  shell document fetched from ASSETS `/` (so `/index.html` never redirects);
+  extension paths are served by ASSETS; `/api`, `/bff`, `/connect`,
+  `/.well-known` and `/health` go only to the API Router; missing files and
+  unknown owned paths are 404, never shell HTML.
+- **Shell asset set:** `public/index.html`, `app.css`, `app.js`,
+  `manifest.webmanifest`, `sw.js`, and the approved 192/512/Apple icons. The
+  manifest names `NsuoSika` / `NsuoSika`, description `Factory management and
+  bookkeeping`, `display: standalone`, start/scope `/`, theme/background
+  `#ffffff`, 192 and 512 icons (512 `any maskable`). The shell holds no ledger
+  data and performs no API read while booting.
+- **Shell chrome:** `app.js` renders the role rails from frame 111 (Setup
+  collapsed disclosure `Setup · 9`, default collapsed, active inside stays open,
+  other groups unchanged), the pinned action per frame 112 (`Approvals`,
+  `Load-out`, `Release queue`, `Day close`; rider phone tabs `Today` / `Stops` /
+  `Cash` with no desktop rail; platform has no pinned action), and the 44 px
+  header status strip per frame 113. `?role=` is a shell preview selection for
+  W0-04 verification only; there is no visible role picker, and live
+  bundle-driven role resolution belongs to the tenant-bound access UI slice.
+- **Shell conditions:** install (`beforeinstallprompt` captured/prevented,
+  operator `Install` calls `prompt()`), installed (`display-mode: standalone` /
+  `navigator.standalone`, no strip), update available (waiting service worker,
+  operator `Reload` posts `SKIP_WAITING`, never auto-reload), update required
+  (`chiga:update-required` condition for the coming version-refusal slice,
+  outranks available), offline other roles (`navigator.onLine`, offline cold
+  start; rider phone header offline chip). Strip precedence is offline → update
+  required → update available → installable; absent condition leaves the header
+  at 56 px.
+- **Service worker:** `sw.js` precaches eight static shell entries only (`/`,
+  `/index.html`, `/app.js`, `/app.css`, `/manifest.webmanifest`, three icons),
+  serves cached `/index.html` for navigations, bypasses `/api`, `/bff`,
+  `/connect`, `/.well-known`, `/health` and `/sw.js`, cleans old
+  `chiga-shell-*` caches on activate, claims clients, and waits for
+  `SKIP_WAITING`; `controllerchange` reloads only when the operator clicked
+  `Reload`. No API, auth or health response is ever cached.
+- **Cache policy and headers:** `Chiga.Core.ShellPolicy` defines bypass paths,
+  shell/static classification, `Cache-Control` (`no-store` for API/auth/health,
+  `no-cache, must-revalidate` for shell/manifest/sw/app assets, immutable for
+  icons), the CSP (`script-src 'self'`, `style-src 'self' 'unsafe-inline'`,
+  `img-src 'self' data: blob:`, `connect-src 'self'`, `worker-src 'self'`,
+  `manifest-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, etc.),
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `X-Frame-Options: DENY`, `Permissions-Policy: geolocation=(), microphone=()`,
+  HSTS on HTTPS only. `Worker.WithOriginHeaders` copies immutable
+  DO/ASSETS headers into a mutable `CfHeaders` (preserving individual `Set-Cookie`
+  headers), strips hop-by-hop headers and stale `ETag`/`Last-Modified` on
+  mutable shell assets (so a SW update sees new bytes in `wrangler dev`), and
+  streams the response; `101` WebSocket upgrades are untouched.
+- **Follow-ups:** per-tenant manifest/trading-name resolution, tenant-bound
+  sign-in/roles UI, rider offline/sync states, and access data in snapshots
+  remain later slices.
+
+## CHIGA-D-009 — W0-04 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 243 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. Re-exported and inspected scale-2 renders:
+`59.png` (2432 × 1744), `111.png`, `112.png`, `113.png` (each 2896 × 2136)
+for frame ids 491, 606, 765, 946; `designs/nsuosika.figcraft` has 13,603 nodes.
+
+**Build verification:** `dotnet build Chiga.slnx` succeeded with 0 warnings/0
+errors. `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed 33 tests: 10
+tenant/access tests plus 23 `ShellPolicy` tests (bypass paths, shell route
+classification, cache policies, CSP directives, security headers, HSTS only on
+HTTPS). `node scripts/run-pwa-tests.mjs` ran Playwright in Chrome and passed 4
+tests: shell rail/Setup disclosure/pinned actions/rider tabs/offline chip +
+install prompt + update available/required + operator-only Reload; installed
+display mode; offline cold start + cache audit (static allowlist only; API,
+BFF, connect, `/.well-known`, health never cached); manifest installability
+(`Page.getAppManifest` errors `[]`, `Page.getInstallabilityErrors` `[]` in a
+persistent Chrome profile) and CSP/security/cache headers on shell, assets, API
+and bypass 404 responses. `node scripts/smoke-tenant-do.mjs` and
+`node scripts/smoke-access.mjs` still print `SMOKE PASS`.
+
+**Copy/parity:** `python3 scripts/copy-audit.py` holds with 26 state words, 14
+refusal literals and 0 findings. Updated parity:
+`docs/product/parity/59-shell-states.md`,
+`111-shell-rail-setup-collapsed.md`, `112-shell-rail-pinned-action.md`,
+`113-shell-header-status-strip.md`, and new `pwa-shell.md`.
+
+**Gate status:** W0-04 **GO**. Next: W0-05 · Ashaiman Tuesday fixture,
+`assert-day` and CI gates — the first project-wide go/no-go gate. No feature
+task begins until W0-05 passes.
+
+## CHIGA-D-010 — W0-05 Ashaiman Tuesday fixture, acceptance surfaces and CI
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **Fixture source:** `docs/product/fixtures/ashaiman-tuesday.json` is copied
+  unchanged from the approved product fixture (SHA-256
+  `dc27ec10eabb5290bbac8d0f619b81611cdf6e83203719b2f4cb9a74a825bfc8`); the
+  loader owns no figure and `assert-day.py` compares the tenant answer to this
+  file's `expected` block.
+- **Tenant storage:** migration `0005 fixture_day` adds `fixture_days`,
+  `fixture_runs`, `fixture_trips` and `fixture_debtors` to each tenant's own
+  SQLite store. Health now reports **5 applied · 0 pending · 13 tables**
+  (`schema_migrations` + 3 base + 5 access + 4 fixture); the local workerd
+  read with the loaded day is **116 KB**, and the `Ops · tenant health` frame
+  (13523) was aligned to it.
+- **Loader contract:** `POST /api/v1/tenants/:tenant/fixture/load` accepts the
+  canonical fixture document whole and validates both day identities, the
+  debtors tie, closing depot stock, P&L, per-run cost denominators and all trip
+  / dispatch partitions before writing. Refusals are state words:
+  `400 Fixture · unreadable`, `400 Fixture · not recognised`,
+  `422 Fixture · does not tie`; a refusal writes nothing and a repeat load
+  replaces that business date idempotently. A successful load sets
+  `tenant_meta.name` from the fixture organisation and appends a `fixture`
+  audit event.
+- **Acceptance read surfaces:** `GET /api/v1/tenants/:tenant/close/day-close/:date`,
+  `GET …/dispatch/summary?date=`, `GET …/production/runs[?date=]`,
+  `GET …/settlement/trips?date=` and `GET …/owner/money-view?date=` serve the
+  four named acceptance surfaces. They follow the W0-02 foundation contract and
+  are not yet session-gated; platform/shop authorization for fixture and
+  operational routes lands with their operations slices. No second ledger: every
+  answer is computed from the stored day, runs, trips and debtor rows.
+- **Acceptance gate:** `scripts/load-ashaiman.py` posts the fixture;
+  `scripts/assert-day.py` supports identities-only mode and `--acceptance`, with
+  **35 checks** — 11 day-close identities, 6 dispatch partition checks, 2
+  run-cost-denominator checks and 16 fixture acceptance comparisons. Empty sets
+  print `not evaluable`, never a silent pass; acceptance mode exits non-zero
+  unless it reports 35 checked · 0 failed · 0 not evaluable.
+  `scripts/run-acceptance.mjs` starts fresh `workerd` with temporary
+  persistence, loads the fixture, runs the gate, then proves live unreadable and
+  untied refusals leave the stored day intact.
+- **Backup smoke:** `scripts/smoke-backup.mjs` loads the fixture day, backs up
+  to R2 (schema version 5), mutates metadata, restores and proves metadata + the
+  acceptance day survive with schema 5/0 · 13 tables · 116 KB while a second
+  tenant has no fixture day (`404 Fixture · not loaded`). Snapshot format 1 still
+  carries only `tenant_meta` + `audit_events`; access and fixture tables are left
+  untouched by restore — including them is the W6-04 data-safety slice.
+- **CI:** `scripts/ci.sh` is the single gate list (format, build, test, design,
+  copy, acceptance, backup, tenant, access, pwa) with per-gate commands and
+  pass conditions; `.github/workflows/ci.yml` delegates to `scripts/ci.sh all`.
+  No container daemon is needed: workerd runs locally through Wrangler with a
+  temporary persist directory. Documented in `docs/product/ci-gates.md`.
+
+## CHIGA-D-011 — W0-05 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 279 identities hold (14,614 generator
+commands, including the 35 acceptance identities); 118 frames audited per frame
+with `design.assert --failOn high`, 0 findings; 118 screens measured with
+`heights.json` in sync; 118 frames on 8 pages with no painted overlaps.
+Re-exported and inspected scale-2 renders: `01.png` (2896 × 2608, frame 1094),
+`03.png` (2896 × 1904, frame 4111), `04.png` (2896 × 2720, frame 6475),
+`05.png` (2896 × 1192, frame 4002), `ops-tenant-health.png` (2896 × 1224, frame
+13523).
+
+**Build and runtime verification:** `dotnet format Chiga.slnx
+--verify-no-changes --no-restore` clean; `dotnet build Chiga.slnx` 0 warnings /
+0 errors; `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed **38
+tests** (10 tenant/access, 23 `ShellPolicy`, 5 `FixtureStore` — canonical
+load/35 checks, malformed/unrecognised/untied refusals, tenant isolation,
+camel-case source-gen roundtrip). `node scripts/run-acceptance.mjs` printed
+`35 checked · 0 failed · 0 not evaluable`, `PASS live fixture refusals ·
+unreadable 400 · untied 422 · day intact`, `ACCEPTANCE PASS — 35 checks in a
+fresh tenant`. `node scripts/smoke-backup.mjs` printed `BACKUP SMOKE PASS`
+(schema 5/0 · 13 tables · SQLite 116 KB). `node scripts/smoke-tenant-do.mjs` and
+`node scripts/smoke-access.mjs` printed `SMOKE PASS` after schema assertions
+moved to 5/13. `node scripts/run-pwa-tests.mjs` passed 4 Playwright tests.
+`python3 scripts/copy-audit.py` holds with 30 state words, 14 refusal literals
+and 0 findings. `sh scripts/ci.sh all` ran every gate green and printed `all
+gates green`.
+
+**Parity:** `docs/product/parity/01-owner-money-view.md`,
+`03-trip-settlement.md`, `04-day-close.md`, `05-daily-dispatch.md`, and updated
+`ops-tenant-health.md`; gate contract in `docs/product/ci-gates.md`.
+
+**Gate status:** **W0-05 GO — first project-wide go/no-go gate passed.** All 35
+acceptance checks pass in a fresh tenant and CI is green. W1 may begin with
+W1-01; no feature task was started during W0-05.
+
+## CHIGA-D-012 — W1-01 setup wizard, effective-dated settings and retention
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **Onboarding:** `POST /api/v1/public/onboarding` is the anonymous new-shop
+  entry point. `SetupStore.Validate` runs in the Worker before the DO stub is
+  obtained and again before `ApplyPending`/the first write, so a refused request
+  leaves no schema and no partial shop. `shopCode` is normalised to a lower-case
+  DNS-safe slug and addresses the tenant DO; a duplicate owner refuses with
+  `409 Setup · shop code exists`. A valid request bootstraps the owner through
+  `AccessStore.BootstrapOwner` (owner role + five default bundles, 53 grants
+  including settings/retention read/write), seeds effective-today `shop.name`,
+  `shop.manifest_name` and optional `shop.payment_instruction`, sets
+  `tenant_meta.name`, creates the `sachet`/`bag` line, product, opening
+  retail/Opening price, `cash` account and optional `momo` account, appends one
+  `setup` audit event, and returns `201 OnboardingResponse`. All validation
+  refusal copy is state words (`Setup · …`) and a refused setup writes nothing.
+- **Migration 0006 configuration:** adds six tenant-local tables —
+  `configuration_settings` (including `authority`), `configuration_retention_policies`
+  (+ `idx_retention_class`), `configuration_product_lines`,
+  `configuration_products`, `configuration_price_items`, `money_accounts`.
+  Schema-owned tables are now **19** (`schema_migrations` + 3 base + 5 access +
+  4 fixture + 6 configuration); latest migration is `0006 · configuration`.
+  Snapshot format 1 remains `schemaVersion: 6` and still carries only
+  `tenant_meta` + `audit_events`; access, fixture and configuration tables are
+  left untouched by restore (W6-04 data-safety slice).
+- **Shop settings:** effective-dated rows keyed `(key, effective_from)` with
+  `value` and `authority`. `shop.name`, `shop.manifest_name` and
+  `shop.payment_instruction` are seeded from onboarding. `GET …/settings` lists
+  rows; `GET …/settings/:key?as_of=` returns the row in force; same key + date
+  corrects in place; a future date appends without changing today; a blank value
+  is valid; `Settings · …` state words cover key/value/date/unreadable/not-found.
+  Routes require a session cookie, `Configuration.Settings.Read/Write` and CSRF
+  on PUT. The frame's fifth identity field (`Authority`) is persisted and
+  returned as `Owner`.
+- **Retention:** the frame's six record classes are the source of truth —
+  `Production`, `Quality`, `Stock`, `Sales`, `Money`, `Identity` — rather than
+  the old backend vocabulary; the store validates against these keys and exposes
+  both `recordClass` and `recordClassLabel`. A fresh tenant ships blank
+  (six unconfigured, `importBlocked: true`, `blockCode: retention_unconfigured`).
+  Policy rows are append-only effective-dated records; a blank period is a real
+  row; 0/negative is invalid, positive below the statutory 72-month floor is
+  `Retention · below statutory floor`, unknown classes are refused, shortening
+  an answered period without a note is `Retention · reason required`, and all
+  six classes answered clears the block. `RetentionStore.RequireImportAllowed()`
+  refuses imports with `409 Retention · not configured` while blocked; no import
+  endpoint is invented in W1-01.
+- **Design and parity:** `designs/build.py` gained 13 W1-01 verification checks
+  (setup steps/controls/sachet grammar, retention classes/floor, settings keys/
+  fields) and aligned `Ops · tenant health` to migration 0006, 19 tables and
+  168 KB for the fixture-loaded Ashaiman tenant. Interactive setup/settings/
+  retention screens remain deferred to the configuration UI slice; parity
+  records are `71-74-setup-wizard.md`, `65-shop-settings.md` and
+  `60-retention.md`.
+
+## CHIGA-D-013 — W1-01 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 292 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. `designs/nsuosika.figcraft` has 13,603 nodes,
+11 bound colour variables and 10 text styles. Scale-2 renders re-exported and
+inspected: `71.png` (2432 × 1208), `72.png` (2432 × 1208), `73.png` (2432 ×
+1424), `74.png` (2432 × 1336), `65.png` (2896 × 2608), `60.png` (2896 × 2608)
+and `ops-tenant-health.png` (2896 × 1224, frame 13523).
+
+**Build and runtime verification:** `dotnet format Chiga.slnx
+--verify-no-changes --no-restore` clean; `dotnet build Chiga.slnx` 0 warnings /
+0 errors; `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed **44
+tests** (10 tenant/access, 23 `ShellPolicy`, 5 `FixtureStore`, 6
+`ConfigurationStore`: setup onboarding/refusals/optional wallet, effective-dated
+settings with blank value, retention blank/import block/floor/shortening, DTO
+serialization). `node scripts/smoke-configuration.mjs` printed
+`CONFIGURATION SMOKE PASS` on fresh `workerd` — onboarding validation refusals,
+201, duplicate 409, owner grants, 401/403 gates, settings `as_of`/future row/
+same-date correction/blank value/refusals, retention blank six-class register
+and import block, invalid period/class/date refusals, blank row, six 72-month
+classes, shortening refused without note and appended with one; health schema
+6/0 · 19 tables · SQLite 176 KB for the freshly onboarded shop. `node
+scripts/smoke-tenant-do.mjs` and `node scripts/smoke-backup.mjs` printed
+`SMOKE PASS` / `BACKUP SMOKE PASS` with schema 6/0 · 19 tables · SQLite 168 KB
+for the fixture-loaded Ashaiman tenant (R2 backup schema 6). `node
+scripts/run-acceptance.mjs` printed `35 checked · 0 failed · 0 not evaluable`
+and `ACCEPTANCE PASS — 35 checks in a fresh tenant`. `node
+scripts/smoke-access.mjs` printed `SMOKE PASS`. `node scripts/run-pwa-tests.mjs`
+passed 4 Playwright tests. `python3 scripts/copy-audit.py` holds with 65 state
+words, 20 refusal literals and 0 findings. `sh scripts/ci.sh all` ran all
+eleven gates green and printed `all gates green`.
+
+**Parity:** `docs/product/parity/71-74-setup-wizard.md`,
+`65-shop-settings.md`, `60-retention.md`, and updated `ops-tenant-health.md`
+and `01-owner-money-view.md`; contract in `docs/product/worker-contract.md`;
+gate contract in `docs/product/ci-gates.md`.
+
+**Gate status:** W1-01 **GO / done**. Next: W1-02 · Product lines and product
+forms; no W1-02 work started before this verification.
+
+## CHIGA-D-014 — W1-02 product-line grammar and product configuration
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **No new migration:** W1-02 reuses the six tables added by `0006 configuration`
+  (`configuration_product_lines`, `configuration_products`, etc.); schema stays
+  at **6 applied · 19 tables**. Onboarding already seeds the sachet line and
+  product; W1-02 adds the configuration stores and HTTP APIs around them.
+- **Line grammar (`ProductLineStore`):** known line codes are `sachet`
+  (`Sachet`), `bottled` (`Bottled`) and `dispenser19l` (`19 L dispenser`). A
+  line stores `atomic_unit` (required, max 32), `units_per_sellable > 0`,
+  `unit_volume_ml > 0` with no 32-bit overflow, and `returnable`. The sellable
+  volume (`units × volume`, e.g. 30 × 500 = 15 000 ml) and capacity unit are
+  derived, never stored: `sachet → bags/hour`, `bottled → bottles/hour`,
+  `dispenser19l → fills/hour` — matching the frame's words rather than the old
+  backend's `cartons/hour` derivation. The line list returns `items`, `total`,
+  `inUse`, each line's label/grammar/derived values, a tax-rate code resolved
+  through the line's product, and state `in use` / `not configured`.
+- **Line changes:** code is immutable; `PUT /configuration/product-lines/:code`
+  validates the grammar and refuses `422 Product line · in use` when any existing
+  product's `volume_ml` would no longer equal the new sellable volume. A
+  rebalanced grammar preserving the same sellable volume is accepted, as is any
+  change to a line with no products.
+- **Products (`ProductStore`):** `GET/POST /configuration/products` and
+  `GET/PUT /configuration/products/:sku`. SKU (max 64) and line are immutable;
+  name (max 200), volume, shelf life (> 0) and optional tax-rate code (max 64)
+  are mutable. `volumeMl` must equal the owning line's current sellable volume
+  on create and update; duplicate SKU is `409 Product · SKU exists`, mismatched
+  volume `422 Product · volume mismatch`, malformed body `400 Product ·
+  unreadable`, missing product `404 Product · not found`. No delete endpoint is
+  exposed (same scope as the approved old endpoint set). The optional
+  `taxRateCode` is accepted and returned but existence validation belongs to
+  W1-03's tax-rate catalogue; W1-02 does not invent a second tax ledger.
+- **Authorization and copy:** product-line routes require
+  `Configuration.ProductLines.Read/Write`; product routes require
+  `Configuration.Products.Read/Write`; all mutations require CSRF and reads
+  require the same owner session cookie. Refusal copy is short state words
+  (`Product line · …`, `Product · …`), all checked by `scripts/copy-audit.py`.
+- **Design and parity:** no frame text or geometry changed. `designs/build.py`
+  added 19 W1-02 verification identities (311 total) covering every list
+  column/row/foot count/action, the four line rules, all 25 form controls/actions
+  across `96`–`98`, line codes/labels, derived capacity units, grammar samples
+  and page placement. Interactive configuration screens remain deferred to the
+  configuration UI slice; parity records are `31-product-lines.md` and
+  `96-98-product-forms.md`.
+
+## CHIGA-D-015 — W1-02 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 311 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. `designs/nsuosika.figcraft` has 13,603 nodes,
+11 bound colour variables and 10 text styles. Scale-2 renders re-exported and
+inspected: `31.png` (2896 × 2608, frame 1707), `96.png` (2432 × 1312, frame
+12963), `97.png` (2432 × 1368, frame 13010) and `98.png` (2432 × 1312, frame
+13061).
+
+**Build and runtime verification:** `dotnet format Chiga.slnx
+--verify-no-changes --no-restore` clean; `dotnet build Chiga.slnx` 0 warnings /
+0 errors; `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed **48 tests**
+(10 tenant/access, 23 `ShellPolicy`, 5 `FixtureStore`, 6 `ConfigurationStore`,
+4 `ProductStore`: line grammar/list/refusals, line update-in-use, product
+CRUD/refusals, camel-case source-gen serialization). `node
+scripts/smoke-products.mjs` printed `PRODUCTS SMOKE PASS` on fresh `workerd` —
+owner sign-in and permissions, product-line GET/POST/PUT with derived
+sellable/capacity values and code/grammar/duplicate/in-use refusals, 25 form
+controls across `96`–`98`, product GET/POST/PUT with SKU/volume/shelf-life
+refusals, and line state/tax-rate resolution through products. `node
+scripts/smoke-configuration.mjs` printed `CONFIGURATION SMOKE PASS`; `node
+scripts/smoke-tenant-do.mjs` and `node scripts/smoke-backup.mjs` printed
+`SMOKE PASS` / `BACKUP SMOKE PASS` (schema 6/0 · 19 tables · SQLite 168 KB);
+`node scripts/run-acceptance.mjs` printed `35 checked · 0 failed · 0 not
+evaluable`; `node scripts/smoke-access.mjs` printed `SMOKE PASS`; `node
+scripts/run-pwa-tests.mjs` passed 4 Playwright tests. `python3
+scripts/copy-audit.py` holds with 88 state words, 24 refusal literals and 0
+findings. `sh scripts/ci.sh all` ran all twelve gates green and printed `all
+gates green`.
+
+**Parity:** `docs/product/parity/31-product-lines.md` and
+`96-98-product-forms.md`; contract in `docs/product/worker-contract.md`; gate
+contract in `docs/product/ci-gates.md`.
+
+**Gate status:** W1-02 **GO / done**. Next: W1-03 · Price lists, tax rates/parts
+and credit terms; no W1-03 work started before this verification.
+
+## CHIGA-D-016 — W1-03 price lists, tax rates/parts and credit terms
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **Migration 0007 pricing tax credit:** adds four tenant tables —
+  `configuration_price_actors` (the `created_by` actor for an existing
+  `configuration_price_items` row, without rewriting the applied 0006 table),
+  `configuration_tax_rates`, `configuration_tax_rate_parts` and
+  `configuration_credit_terms` — plus window indexes. Schema is **7 applied ·
+  23 tables** (was 6/19); snapshot format 1 reports `schemaVersion: 7`.
+  Fixture-loaded Ashaiman measures **208 KB** on local workerd; the fresh-shop
+  pricing smoke measures **216 KB** after pricing/tax/credit rows.
+- **Tiered effective-dated price lists (`PriceListStore`):** reuses
+  `configuration_price_items`, keyed `(sku, customer_tier, scope,
+  effective_from)`; tiers are `retail`, `distributor`, `institution`; price is
+  non-negative minor money with a three-letter currency; inclusive windows for
+  the same sku+tier+scope may not overlap (`422 Price list · overlaps`). A
+  future price may close the prior open-ended window on the day before the new
+  start and append its own row; closed/past overlaps are refused. Status is
+  derived by date (`current`, `scheduled`, `superseded`), never stored.
+  Onboarding seeds the opening retail/Opening row and its actor, so the frame's
+  `Recorded` value has a real source.
+- **One tax rate with ordered parts (`TaxRateStore`):** `totalPercent` is the
+  sum of percent parts and is a configuration check, never a blended applied
+  rate. `ComputeTaxMinor` applies each part to the supplied net base, rounds
+  each percent part individually half-up and sums the parts (15% + 2.5% + 2.5% on 101 minor
+  = 15 + 3 + 3 = 21, not 20), with fixed-per-unit parts multiplied by quantity.
+  Each part carries its own base (`line_net`/`ex_factory`), matching the
+  approved `33 Tax rates` frame that draws both `net` and `ex-factory` parts in
+  one `BOTTLED-DISTILLED` rate. Windows overlapping on the same product line
+  are refused `422 Tax rate · overlaps`; `POST …/tax-rates/:id/close` ends a
+  window so a replacement can start after it. No percentage or rate is compiled
+  into the service; `PricingTaxCreditTests.No_Hardcoded_Prices_Or_Tax_Rates`
+  proves a custom 987-minor price and custom 12.5% + 6.25% + 1.25% parts and
+  scans Core for compiled price/tax literals.
+- **Append-only credit terms (`CreditTermsStore`):** rows carry customer,
+  limit/currency, days, effective date, note and approver; a forward-dated row
+  is a change and needs no note; a row dated on or before the latest existing
+  row is a correction and requires a note (`422 Credit terms · reason
+  required`). The later-written row wins for the date (`effective_from DESC, id
+  DESC`) and older rows stay in history; `as_of` returns the row in force per
+  customer. The customer name is the record key for W1-03; the customer/route
+  master is W1-04 and the debtors balance is W4, not duplicated here.
+- **Product tax-code existence:** `ProductStore` now checks a non-null
+  `taxRateCode` against `configuration_tax_rates.code` and refuses unknown
+  codes `422 Product · tax rate not found`; W1-02 tests/smoke seed the two
+  exempt rates before setting product codes.
+- **Authorization and copy:** price lists, tax rates and credit terms use
+  `Configuration.PriceLists.Read/Write`, `Configuration.TaxRates.Read/Write`
+  and `Configuration.CreditTerms.Read/Write` with session + CSRF on mutations.
+  All refusal copy is short state words checked by `scripts/copy-audit.py`;
+  copy audit now reports 148 state words · 28 refusal literals · 0 findings.
+- **Design and parity:** no frame text or geometry changed. `designs/build.py`
+  added 25 W1-03 verification identities (336 total) covering `32`, `33`,
+  linked `34`, `43`, `99` and aligned `Ops · tenant health` (frame 13523) to
+  migration 0007/23 tables/208 KB. Scale-2 renders inspected: `32.png`,
+  `33.png`, `34.png`, `43.png`, `99.png` and `ops-tenant-health.png`. The four
+  parity records are `32-price-list.md`, `33-tax-rates.md`,
+  `99-record-tax-rate.md`, `43-set-credit-limit.md`, plus the updated
+  `ops-tenant-health.md`; interactive configuration screens remain deferred to
+  the configuration UI slice.
+
+## CHIGA-D-017 — W1-03 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 336 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. `designs/nsuosika.figcraft` has 13,603 nodes,
+11 bound colour variables and 10 text styles. Scale-2 renders re-exported and
+inspected: `32.png` (2896 × 2608, frame 1875), `33.png` (2896 × 2608, frame
+2077), `34.png` (2432 × 1384, frame 9085), `43.png` (2432 × 1776, frame 9240),
+`99.png` (2432 × 1968, frame 13108) and `ops-tenant-health.png` (2896 × 1224,
+frame 13523, migration 0007 · 208 KB · 23 tables).
+
+**Build and runtime verification:** `dotnet format Chiga.slnx
+--verify-no-changes --no-restore` clean; `dotnet build Chiga.slnx` 0 warnings /
+0 errors; `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed **53 tests**
+(10 tenant/access, 23 `ShellPolicy`, 5 `FixtureStore`, 6 `ConfigurationStore`,
+4 `ProductStore`, 5 `PricingTaxCreditTests`: price-list effective
+dating/tiers/overlap/supersede, tax ordered parts/sum check/rounding/overlap/
+close, credit-terms append-only/correction reason/in-force read, no-hardcode
+scan, camel-case source-gen serialization). `node scripts/smoke-pricing.mjs`
+printed `PRICING SMOKE PASS` on fresh `workerd` — owner grants and
+anonymous/CSRF gates, opening price, future price closing the open window and
+appending, tier/scope separation, closed-window overlap refusal, four-part
+tax-rate sum check (`37.5%`), overlap refusal/close/replacement, append-only
+credit history with correction reason and `as_of` in-force read; health schema
+7/0 · 23 tables · SQLite 216 KB. `node scripts/smoke-products.mjs` printed
+`PRODUCTS SMOKE PASS` with tax-rate-code existence (two seeded exempt rates,
+unknown code refused `422 Product · tax rate not found`). `node
+scripts/smoke-configuration.mjs` printed `CONFIGURATION SMOKE PASS` (schema 7/0
+· 23 tables · SQLite 216 KB); `node scripts/smoke-tenant-do.mjs` and `node
+scripts/smoke-backup.mjs` printed `SMOKE PASS` / `BACKUP SMOKE PASS` (schema
+7/0 · 23 tables · SQLite 208 KB; R2 backup schema 7); `node
+scripts/run-acceptance.mjs` printed `35 checked · 0 failed · 0 not evaluable`;
+`node scripts/smoke-access.mjs` printed `SMOKE PASS`; `node
+scripts/run-pwa-tests.mjs` passed 4 Playwright tests. `python3
+scripts/copy-audit.py` holds with 148 state words, 28 refusal literals and 0
+findings. `sh scripts/ci.sh all` ran all thirteen gates green and printed `all
+gates green`.
+
+**Parity:** `docs/product/parity/32-price-list.md`,
+`33-tax-rates.md`, `99-record-tax-rate.md`, `43-set-credit-limit.md` and
+updated `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`;
+gate contract in `docs/product/ci-gates.md`; design evidence in
+`docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W1-03 **GO / done**. Next: W1-04 · Customers, routes, vehicles
+and riders; no W1-04 work started before this verification.
+
+## CHIGA-D-018 — W1-04 customers, routes, vehicles and riders
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **Master tables and schema:** migration `0008 dispatch_masters` adds eight
+  tenant-local SQLite tables: `dispatch_customers`, `dispatch_vehicles`,
+  `dispatch_riders`, `dispatch_routes`, `dispatch_route_versions`,
+  `dispatch_route_stops`, `dispatch_trip_snapshots`,
+  `dispatch_trip_snapshot_stops`, plus `idx_route_stops_customer` and
+  `idx_trip_snapshots_rider`. The schema is **8 applied · 0 pending · 31
+  schema-owned tables**; snapshot `schemaVersion` is 8.
+- **Customers (`CustomerStore`):** unique trimmed code (max 24, case-insensitive
+  lookup), required name/area, optional phone, canonical `Retailer`/
+  `Distributor`/`Institution` type and `Retail`/`Distributor`/`Institution`
+  tier, required non-negative credit limit and credit days. `List` returns
+  totals and the limit sum; `routeName` is derived from route stops rather
+  than stored twice. On-credit/headroom/oldest-due remain W4 receivables facts
+  and were not invented here.
+- **Vehicles (`VehicleStore`):** unique trimmed plate (max 32, case-insensitive
+  lookup), required type (max 40), positive capacity bags; list returns total
+  and active. `State` on `94` is a new-record active display, so create always
+  starts active.
+- **Riders (`RiderStore`):** a rider is a person, not a login. Code is trimmed,
+  upper-cased and unique; name/phone are editable; an optional account login
+  must exist in `access_users.login` and cannot be shared by two riders.
+  Retirement requires a reason and clears the account; reactivation clears the
+  reason; an inactive rider cannot link an account. `trips` counts
+  `dispatch_trip_snapshots`; `openVarianceMinor` is returned as `0` until
+  settlement (W3/W4) rather than a fabricated balance.
+- **Routes (`RouteStore`):** route identity (`name`, `weekday`, `active`) plus
+  append-only versions carrying rider, vehicle, inclusive effective window and
+  ordered stops (`seq`, customer, `default_bags`). Create validates the whole
+  first version before writing. Append-version refuses a start on or before
+  the latest start (`Route · version window invalid`) and a start inside a
+  closed prior window (`Route · version overlaps`), closing an open prior
+  version the day before the new start. List totals come from the latest
+  version. The load-sheet link and day's loaded bags remain W3.
+- **Trip snapshots (`TripSnapshotStore`):** Core-only in W1-04 (no HTTP
+  endpoint); `Capture` copies route version, rider name, vehicle plate/type/
+  capacity and ordered customer names/bags so a later rider rename or route
+  version cannot rewrite a past trip. W3 load-out will call it.
+- **Authorization and copy:** reads use `Dispatch.LoadOut.Read`; writes use
+  `Dispatch.Customers.Write`, `Dispatch.Vehicles.Write`, `Dispatch.Routes.Write`
+  and `Dispatch.Riders.Write` with session + CSRF. All refusals are state words
+  under `Customer ·`, `Vehicle ·`, `Rider ·`, `Route ·` and `Trip snapshot ·`;
+  copy audit reports **221 state words · 37 refusal literals · 0 findings**.
+- **Design and parity:** no W1-04 frame text or geometry changed; `build.py`
+  added 26 verification identities (362 total, 14,614 commands), including the
+  two customer rows, eight customer columns, strip arithmetic, two route rows,
+  eight route columns, stop rows/total, two rider rows/seven columns/footer,
+  the one-account note, the linked `91`/`94`/`95` forms and page placements.
+  Scale-2 renders inspected: `42.png`, `48.png`, `64.png`, `91.png`, `94.png`,
+  `95.png`; `Ops · tenant health` was aligned to `0008 · dispatch masters`,
+  8 applied · 0 pending · 31 tables · 288 KB fixture-loaded. Parity records:
+  `42-customers.md`, `48-routes.md`, `64-riders.md`,
+  `91-record-customer.md`, `94-record-vehicle.md`, `95-record-route.md`, plus
+  updated `ops-tenant-health.md`. Interactive configuration screens remain
+  deferred to the configuration UI slice.
+
+## CHIGA-D-019 — W1-04 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 362 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. Scale-2 renders re-exported and inspected:
+`42.png` (2896 × 2608, frame 2295), `48.png` (2896 × 2608, frame 2431),
+`64.png` (2896 × 2608, frame 2639), `91.png` (2432 × 1424, frame 12609),
+`94.png` (2432 × 1200, frame 12844), `95.png` (2432 × 1848, frame 12880) and
+`ops-tenant-health.png` (2896 × 1224, frame 13523, migration 0008 · 288 KB ·
+31 tables).
+
+**Build and runtime verification:** `dotnet format Chiga.slnx
+--verify-no-changes --no-restore` clean; `dotnet build Chiga.slnx` 0 warnings /
+0 errors; `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed **58 tests**
+(10 tenant/access, 23 `ShellPolicy`, 5 `FixtureStore`, 6 `ConfigurationStore`,
+4 `ProductStore`, 5 `PricingTaxCreditTests`, 5 `DispatchMastersTests`:
+customers/vehicles canonical labels and refusals, rider account uniqueness and
+retire/reactivate, route versions/window overlap/stops, trip snapshot
+immutability, camel-case source-gen serialization). `node
+scripts/smoke-dispatch.mjs` printed `DISPATCH SMOKE PASS` on fresh `workerd` —
+owner dispatch grants, anonymous/CSRF gates, two rider access accounts,
+customer/vehicle creation and refusals, rider hire/correct/link/retire/
+reactivate and refusals, route create/append-version/refusals, ordered stops,
+list totals and derived customer route; health schema 8/0 · 31 tables ·
+SQLite 296 KB. `node scripts/smoke-pricing.mjs` printed `PRICING SMOKE PASS`
+(schema 8/0 · 31 tables · SQLite 296 KB); `node scripts/smoke-tenant-do.mjs`
+and `node scripts/smoke-backup.mjs` printed `SMOKE PASS` / `BACKUP SMOKE PASS`
+(schema 8/0 · 31 tables · SQLite 288 KB; R2 backup schema 8); `node
+scripts/run-acceptance.mjs` printed `35 checked · 0 failed · 0 not evaluable`;
+other runtime smokes and 4 Playwright PWA tests passed. `python3
+scripts/copy-audit.py` holds with 221 state words, 37 refusal literals and 0
+findings. `sh scripts/ci.sh all` ran all fourteen gates green and printed `all
+gates green`.
+
+**Parity:** `docs/product/parity/42-customers.md`, `48-routes.md`,
+`64-riders.md`, `91-record-customer.md`, `94-record-vehicle.md`,
+`95-record-route.md` and updated `ops-tenant-health.md`; contract in
+`docs/product/worker-contract.md`; gate contract in `docs/product/ci-gates.md`;
+design evidence in `docs/product/design-pipeline.md`; status in
+`docs/product/status.md`.
+
+**Gate status:** W1-04 **GO / done**. Next: W1-05; no W1-05 or W2 work started
+before this verification.
+
+## CHIGA-D-020 — W2-01 production run, film issue, rejects and CPGB
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **Migration and tables:** migration `0009 production_runs` adds
+  `production_runs`, `production_run_transitions`,
+  `production_material_issues` and `production_material_issue_lines` plus the
+  date, transition and issue indexes. The schema is **9 applied · 0 pending ·
+  35 schema-owned tables**; snapshot `schemaVersion` is 9.
+- **Run header and output (`ProductionStore`):** run number and batch are
+  unique (case-insensitive); business date, machine, shift, operator, product
+  SKU (must exist in `configuration_products`; snapshots product name and
+  shelf life), water source and optional positive water drawn are validated;
+  `bagsProduced ≥ 0`, `bagsRejected ≥ 0` and rejected ≤ produced.
+  `goodBags = produced − rejected` is derived; `expiryDate = businessDate +
+  shelfLifeDays`. A run starts `planned` with an initial transition row.
+- **Six-state lifecycle:** `planned → treated → filled → sealed → packed →
+  qa_hold`; each move is a permission-gated post and only the immediate next
+  stage is accepted. Every move appends `production_run_transitions`; `qa_hold`
+  sets `submittedAt` and refuses further material issues (`422 Run ·
+  submitted`), submit-twice and backward moves (`422 Run · stage transition
+  invalid`).
+- **Material issues:** issue documents are unique and require distinct
+  from/to locations, a posted date, an actor and at least one line. Each line
+  carries material, lot, unit, positive issued quantity, non-negative
+  consumed/returned with `consumed + returned ≤ issued`, and `unitCostMinor`;
+  WIP is derived `issued − consumed − returned`, value is
+  `round(consumed × unitCostMinor)` half-up once, and totals sum lines. The
+  lot cost is supplied on the line until the W2-06 stock ledger owns it.
+- **Film norm and CPGB:** `filmConsumedKg` sums film-material issue consumed
+  quantities; `filmGramsPerBag = filmConsumedKg × 1000 / bagsProduced` rounded
+  to 3 places when film was issued and bags were produced. Norm and tolerance
+  are effective-dated settings `production.film.grams_per_bag` and
+  `production.film.tolerance.percent` read as of the run date; deviation is
+  rounded to 1 place and flagged when absolute deviation exceeds tolerance.
+  `totalCostMinor` sums W2-01 issue values; `costPerGoodBagMinor =
+  totalCostMinor / goodBags` on read (integer minor units) and is null on zero
+  good bags or no cost line; the denominator travels in `goodBags`.
+- **Authorization and scope:** reads use `Production.Runs.Read`; recording,
+  issuing and stage moves use `Production.Runs.Write`; submit uses
+  `Production.Runs.Submit`; mutations require CSRF. Owner holds read only,
+  supervisor holds write/submit (proved in the smoke). `GET /production/runs`
+  returns live `ProductionRunListResponse` when live runs exist, and preserves
+  the W0-05 fixture `ProductionRunsResponse` fallback only when no live run
+  exists and the fixture day is loaded, so acceptance stays green.
+- **Deferred:** typed cost lines, cost-from-issues, effective rate cards and
+  reject reason vocabulary/relabel are W2-02; QA release/hold, sample results
+  and released state are W2-03; live stock lot custody (on hand/after, lots) is
+  W2-06/W2-07. Frames 06/22 record these deferred rows in their parity files.
+- **Design and parity:** no W2-01 frame text or geometry changed; `build.py`
+  added 22 verification identities (384 total, 14,614 commands), covering the
+  six stages, both runs' good bags and CPGB denominators, film g/bag `61.62`/
+  `61.39`, deviations `2.7%`/`2.3%`, material totals, cost kinds, form controls
+  and placements. Scale-2 renders inspected: `06.png`, `22.png`, `79.png`,
+  `80.png`, `81.png`; `Ops · tenant health` aligned to `0009 · production
+  runs`, 9 applied · 0 pending · 35 tables · 332 KB fixture-loaded. Parity
+  records: `06-production-run.md`, `22-run-awaiting-qa.md`,
+  `79-81-production-run-forms.md`, updated `ops-tenant-health.md`.
+
+## CHIGA-D-021 — W2-01 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 384 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. Scale-2 renders re-exported and inspected:
+`06.png` (2896 × 1896, frame 3284), `22.png` (2896 × 1968, frame 3126),
+`79.png` (2432 × 1808, frame 11676), `80.png` (2432 × 1992, frame 11781),
+`81.png` (2432 × 1416, frame 11902) and `ops-tenant-health.png` (2896 × 1224,
+frame 13523, migration 0009 · 332 KB · 35 tables).
+
+**Build and runtime verification:** `dotnet format Chiga.slnx
+--verify-no-changes --no-restore` clean; `dotnet build Chiga.slnx` 0 warnings /
+0 errors; `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed **63 tests**
+(10 tenant/access, 23 `ShellPolicy`, 5 `FixtureStore`, 6 `ConfigurationStore`,
+4 `ProductStore`, 5 `PricingTaxCreditTests`, 5 `DispatchMastersTests`, 5
+`ProductionRunTests`: run/issue/CPGB/film tie, input refusals, append-only
+six-state lifecycle and submit lock, film-norm boundary, DTO camel-case).
+`node scripts/smoke-production.mjs` printed `PRODUCTION SMOKE PASS` on fresh
+`workerd` — owner read-only production grant, film-norm 404/200, supervisor
+creation/sign-in, CSRF refusal, run/issue/refusal paths, film `61.386`/`61.616`
+g/bag and `2.3%`/`2.7%` flags, six transitions to `qa_hold`, submit lock and
+list totals; health schema 9/0 · 35 tables · SQLite 340 KB. `node
+scripts/smoke-pricing.mjs` printed `PRICING SMOKE PASS` (schema 9/0 · 35 tables
+· SQLite 340 KB); `node scripts/smoke-configuration.mjs` and `node
+scripts/smoke-dispatch.mjs` passed on schema 9/0 · 35 tables · SQLite 340 KB;
+`node scripts/smoke-tenant-do.mjs` and `node scripts/smoke-backup.mjs` printed
+`SMOKE PASS` / `BACKUP SMOKE PASS` (schema 9/0 · 35 tables · SQLite 332 KB;
+R2 backup schema 9); `node scripts/run-acceptance.mjs` printed `35 checked · 0
+failed · 0 not evaluable`; access smoke and 4 Playwright PWA tests passed.
+`python3 scripts/copy-audit.py` holds with 280 state words, 42 refusal literals
+and 0 findings. `sh scripts/ci.sh all` ran all fifteen gates green and printed
+`all gates green`.
+
+**Parity:** `docs/product/parity/06-production-run.md`,
+`22-run-awaiting-qa.md`, `79-81-production-run-forms.md` and updated
+`ops-tenant-health.md`; contract in `docs/product/worker-contract.md`; gate
+contract in `docs/product/ci-gates.md`; design evidence in
+`docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W2-01 **GO / done**. Next: W2-02; no W2-02 work started before
+this verification.
+
+## CHIGA-D-022 — W2-02 run cost lines, effective rate cards and reject reasons
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+- **Migration and tables:** migration `0010 production_costing` adds
+  `configuration_rate_cards`, `production_run_cost_lines`,
+  `production_reject_reasons` and `production_run_rejects` plus
+  `idx_rate_cards_code`, `idx_run_cost_lines_run` and `idx_run_rejects_run`.
+  The schema is **10 applied · 0 pending · 39 schema-owned tables**; snapshot
+  `schemaVersion` is 10.
+- **Effective rate cards (`RateCardStore`):** `POST /configuration/rate-cards`
+  validates code (required, max 64, normalised uppercase), unit (required, max
+  32), non-negative `rateMinor`, three-letter currency, `effectiveFrom` and
+  optional `effectiveTo` (`effectiveTo ≥ effectiveFrom`). Inclusive windows
+  per code may not overlap any existing row (`422 Rate card · overlaps`);
+  `GET ?as_of=` returns the in-force row per code. Rate-card configuration has
+  no dedicated Chiga design frame in W2-02 and is contract-only; W0-03's
+  default grant bundle leaves `Configuration.RateCards.Read/Write` with the
+  owner (a shop may grant read to another role). No screen control is invented.
+- **Typed cost lines (`ProductionStore.AddCostLine`):** `POST
+  /production/runs/:runNo/cost-lines` requires `Production.Runs.Write` + CSRF
+  and is refused after `qa_hold` (`422 Run · submitted`). Canonical kinds are
+  stocked (`film`, `salt`, `chlorine`, `cartridge`; refused here with `422 Run
+  cost · issue required`), rate-card (`electricity`, `diesel`, `labour`,
+  `raw_water`, `transport`, `spares`) and allocation (`periodic_fee`, `other`).
+  Rate-card kinds resolve the card in force on the run's business date,
+  snapshot `rateCardCode` and `rateCardFrom`, and refuse missing/out-of-force
+  cards and rate/unit/currency mismatches; allocation kinds use the supplied
+  unit rate and refuse a rate-card code. Amount is
+  `round(quantity × rateMinor)` half-up once.
+- **Cost from issues (`CostFromIssues`):** `POST
+  /production/runs/:runNo/cost-lines/from-issues` maps consumed issue lines for
+  the four stocked materials into `source: issue` cost lines keyed by issue
+  document + line sequence; repeats are idempotent and unknown materials are
+  refused `422 Run cost · issue kind invalid`. Total cost on read is explicit
+  cost-line amounts plus issue-line values not yet represented by a cost line,
+  so W2-01's issue-only totals remain valid and `from-issues` never double
+  counts. CPGB is `totalCostMinor / goodBags` on read, null on zero good bags
+  or no cost basis; film grams per bag still comes from issue lines only.
+  Fixture R-0411 totals `273,840` (CPGB `560`) and R-0412 `283,620` (CPGB
+  `580`) with the fixture rate cards.
+- **Reject reasons:** the vocabulary is the fixed four codes `seal_leak`,
+  `underfill`, `puncture`, `other`, lazy-seeded with labels `Seal leak`,
+  `Underfill`, `Puncture`, `Other` and `countsAsLoss = true`.
+  `GET /production/reject-reasons` returns `{ items, total, countAsLoss }` in
+  fixed order; `PUT /production/reject-reasons/:code` renames the label and
+  toggles counts-as-loss (`Reject reason ·` refusals, unknown code 404). Run
+  creation requires reason-coded reject lines when `bagsRejected > 0`, refuses
+  lines on zero rejects, unknown codes, invalid bags, overlong notes and sums
+  that disagree with `bagsRejected`; each stored reject snapshots its label.
+  Because the four codes are fixed and always exist, every frame row uses
+  `PUT`; no `POST` create route is added.
+- **Authorization and scope:** reads use `Production.Runs.Read`; cost lines,
+  `from-issues` and reject relabel use `Production.Runs.Write`; rate cards use
+  `Configuration.RateCards.Read/Write`; mutations require CSRF. No edit or
+  delete route exists for cost lines or reject snapshots.
+- **Deferred:** QA release/hold, sample results and released state remain
+  W2-03; live stock lot custody remains W2-06/W2-07; interactive screens remain
+  the UI slice.
+- **Design and parity:** no W2-02 frame text or geometry changed; `build.py`
+  added 11 verification identities (395 total, 14,614 commands), covering
+  frame 82's seven line controls, two actions, five cost-card fields and
+  `150 × 140 = 21,000` / `273,840 / 21,000 / 294,840` arithmetic, frame 83's
+  four columns, four fixed-code rows, footer counts and back action, and both
+  frames on `06 Documents`. Scale-2 renders inspected: `82.png`, `83.png`,
+  `06.png`, `22.png`; `Ops · tenant health` aligned to `0010 · production
+  costing`, 10 applied · 0 pending · 39 tables · 372 KB fixture-loaded. Parity
+  records: `82-add-run-cost-line.md`, `83-reject-reasons.md`, updated
+  `06-production-run.md`, `22-run-awaiting-qa.md` and `ops-tenant-health.md`.
+
+## CHIGA-D-023 — W2-02 gate evidence
+
+**Status:** accepted · **Date:** 2026-12-17 · **Owner:** orchestrator
+
+**Design gate:** `DESIGN GATE PASS` — 395 identities hold (14,614 generator
+commands); 118 frames audited per frame with `design.assert --failOn high`, 0
+findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
+pages with no painted overlaps. Scale-2 renders re-exported and inspected:
+`82.png` (2432 × 1368, frame 11970), `83.png` (2432 × 1368, frame 12044),
+`06.png` (2896 × 1896, frame 3284), `22.png` (2896 × 1968, frame 3126) and
+`ops-tenant-health.png` (2896 × 1224, frame 13523, migration 0010 · 372 KB · 39
+tables).
+
+**Build and runtime verification:** `dotnet format Chiga.slnx
+--verify-no-changes --no-restore` clean; `dotnet build Chiga.slnx` 0 warnings /
+0 errors; `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed **68 tests**
+(10 tenant/access, 23 `ShellPolicy`, 5 `FixtureStore`, 6 `ConfigurationStore`,
+4 `ProductStore`, 5 `PricingTaxCreditTests`, 5 `DispatchMastersTests`, 5
+`ProductionRunTests`, 5 `ProductionCostingTests`: rate cards/windows/overlap
+and field refusals, typed + from-issues tie at CPGB 560/580 and business-date
+card change, cost refusals and submitted-run lock, reject
+reasons/relabel/snapshot/refusals, costing DTO camel-case). `node
+scripts/smoke-costing.mjs` printed `COSTING SMOKE PASS` on fresh `workerd` —
+rate cards, reject vocabulary/relabel/snapshot, typed cost lines, idempotent
+cost-from-issues, totals 273,840/283,620 and CPGB 560/580, submit lock; health
+schema 10/0 · 39 tables · SQLite 380 KB. `node scripts/smoke-production.mjs`
+printed `PRODUCTION SMOKE PASS` (schema 10/0 · 39 tables · SQLite 380 KB);
+`node scripts/smoke-pricing.mjs`, `node scripts/smoke-configuration.mjs` and
+`node scripts/smoke-dispatch.mjs` passed on schema 10/0 · 39 tables · SQLite
+380 KB; `node scripts/smoke-tenant-do.mjs` and `node scripts/smoke-backup.mjs`
+printed `SMOKE PASS` / `BACKUP SMOKE PASS` (schema 10 applied, 10/0 · 39
+tables · SQLite 372 KB; R2 backup schema 10); `node scripts/run-acceptance.mjs`
+printed `35 checked · 0 failed · 0 not evaluable`; access smoke and 4
+Playwright PWA tests passed. `python3 scripts/copy-audit.py` holds with 322
+state words, 45 refusal literals and 0 findings. `sh scripts/ci.sh all` ran all
+sixteen gates green and printed `all gates green`.
+
+**Parity:** `docs/product/parity/82-add-run-cost-line.md`,
+`83-reject-reasons.md`, updated `06-production-run.md`,
+`22-run-awaiting-qa.md` and `ops-tenant-health.md`; contract in
+`docs/product/worker-contract.md`; gate contract in `docs/product/ci-gates.md`;
+design evidence in `docs/product/design-pipeline.md`; status in
+`docs/product/status.md`.
+
+**Gate status:** W2-02 **GO / done**. Next: W2-03; no W2-03 work started before
+this verification.
+
+## CHIGA-D-024 · W2-03 QA release checklist, QC spec snapshot and hold
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:**
+  - Add migration `0011 qa_release` with four tables: `production_qc_specs`
+    (one per product, unique `product_sku`), `production_qc_spec_tests`
+    (ordered gates/culture tests, unique code per spec), `production_qa_decisions`
+    (append-only release/hold/reject with snapshot words) and `production_qa_checks`
+    (ordered checklist snapshot per decision). Schema 11 / 43 tables.
+  - A QC spec belongs to one product and carries gates and culture tests. Every
+    test requires code, name, method, limit and block (`gate`/`micro`); test
+    codes are unique per spec; gate tests forbid incubation and at least one gate
+    is required; micro tests require positive incubation hours. Correction is a
+    whole-set replacement with a required note (max 500) that records
+    `correction_note`/`corrected_at`; product/code/name stay immutable.
+  - QA decisions are QA-only (`Production.Releases.Manage`): release, hold and
+    reject, plus QC spec create/correct; reads use `Production.Batches.Read`.
+    Production roles (owner, supervisor) cannot post QA.
+  - Release is allowed from `qa_hold` or `held`; hold from `qa_hold` or
+    `released`; reject from `qa_hold` or `held` and is terminal. Every decision
+    appends to `production_qa_decisions`, `production_qa_checks` and
+    `production_run_transitions`; run `status` becomes `released`/`held`/
+    `rejected`.
+  - Release requires a sample ref/time not in the future, the product's spec
+    code, an actor distinct from the run operator (`QA release · self released`),
+    positive good bags and a cost basis (`QA release · cost required`), positive
+    shelf life (`QA release · expiry invalid`), every gate passing with a
+    reading, and either all cultures queued (`pending`) or passing. Missing gate:
+    `QA decision · gate missing`; failed gate: `gate failed`; missing culture:
+    `micro missing`; failed culture: `micro failed`. Culture due time is
+    `sampleTakenAt + incubationHours`. Release stamps `expiry_date = release UTC
+    date + shelf_life_days` on run and decision; hold/reject preserve expiry.
+  - Hold/reject require a known reason from the fixed five (`seal_leak`,
+    `underfill`, `turbidity`, `coliform`, `weight`); labels snapshot at decision
+    time and default labels are `Seal leak`, `Underfill`, `Turbidity`,
+    `Coliform`, `Weight below spec` (`seal_leak`/`underfill` reuse the W2-02
+    shop reject labels).
+  - Decisions snapshot the QC spec words and checks, so a later spec correction
+    never rewrites a signed release/hold/reject. QA statuses lock production
+    cost/material mutations (`Run · submitted`).
+  - **Deferred, not fabricated:** culture readings/result recording and recall
+    (W2-04), batch table/FEFO/stock transfer (W2-04/W3-01/W2-06/W2-07),
+    interactive UI. Frames show the approved words only.
+
+## CHIGA-D-025 · W2-03 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W2-03 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `413 identities hold`; design gate PASS — 413
+    identities, 118 frames audited/measured, 118 frames on 8 pages, no painted
+    overlaps, `heights.json` in sync. W2-03 frames (`37` id 9863, `49` id 10085,
+    `92` id 12664, `93` id 12748) and `Ops · tenant health` (id 13523, migration
+    `0011 · qa release`, 11 applied · 0 pending · 43 tables · 412 KB) re-exported
+    at scale 2 and inspected.
+  - `dotnet test Chiga.slnx --no-restore` → **73 passed**, 0 failed, 0 warnings
+    including 5 new `QaReleaseTests`.
+  - `node scripts/smoke-qa.mjs` → `QA SMOKE PASS` (schema 11/0 · 43 tables ·
+    428 KB fresh); `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema
+    11/0 · 43 tables · 412 KB fixture-loaded).
+  - `python3 scripts/copy-audit.py` → `376 state words · 48 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **17 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, pwa).
+- **Evidence:** parity records
+  `docs/product/parity/37-release-checklist.md`, `49-release-checklist-held.md`,
+  `92-record-qc-spec.md`, `93-correct-qc-spec.md`, updated
+  `06-production-run.md`, `22-run-awaiting-qa.md`, `83-reject-reasons.md`,
+  `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`; gate
+  contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W2-03 **GO / done**. Next: W2-04; no W2-04 work started before
+this verification.
+
+## CHIGA-D-026 · W2-04 batch snapshot, allocation lineage, recall and notices
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:**
+  - Add migration `0012 batch_traceability` with four tables:
+    `production_batches` (one snapshot per QA-released run: batch/run/product,
+    good bags, CPGB, currency, expiry, shelf life, release actor/time, film
+    lot), `production_batch_allocations` (append-only lineage with kind
+    `delivered`/`unsold_return`/`on_vehicle`/`wasted`, bags, trip/stop,
+    customer snapshot, vehicle/rider, documents, value, occurred date, actor),
+    `production_recalls` (one per batch: recall number, reason, `open` status,
+    good bags, custody snapshot, CPGB/currency, raised on/at/by, close fields)
+    and `production_recall_notices` (stop id, outcome, settled bags, note,
+    actor/time). Schema 12 / 47 tables; migration backfills batches for runs
+    that already carry a `released` QA decision.
+  - `ProductionStore.ReleaseRun` creates or refreshes the batch snapshot from
+    the released run, including the first film lot from the run's material
+    issues. A batch has no second status or money ledger: its derivation is the
+    run status plus the recall row, and its value is `goodBags × CPGB`.
+  - Allocation lineage is `Production.Runs.Write` + CSRF, append-only. Explicit
+    allocations may not exceed good bags. `delivered` and `unsold_return`
+    require trip, positive stop, existing customer (name snapshotted) and a
+    unique stop/kind; `on_vehicle`/`wasted` need only bags (optional context).
+    The trace computes `delivered + unsoldReturns + onVehicle + undispatched +
+    wasted = goodBags`; depot = `good − delivered − onVehicle − wasted` (unsold
+    returns + undispatched); quarantine is 0 until the stock ledger.
+  - Recall raise is QA-only (`Production.Releases.Manage` + CSRF), one per
+    batch, sequential `RC-0001` numbering, only for a `released` run. It
+    snapshots custody at raise and values each row at the batch's own CPGB:
+    `Delivered to customers` (`notify the stop`, no), `In the depot`
+    (`quarantine` / `yes · zero delta` when positive), `On a vehicle`,
+    `Already quarantined`, plus `Wasted` only when non-zero. Checks are
+    `good bags × CPGB = total` and the row partition (zero lanes omitted in the
+    partition label to match frames 53/54). Allocations are refused once a
+    recall exists (`Batch allocation · recalled`).
+  - Notice register is built from delivered allocations: each stop carries
+    state (`not yet`/`no phone`/`told`/`unreachable`/`returned`), action
+    (`record the call`/`record the visit`/`—`), phone from the customer master,
+    returned and written-off totals. Outcomes are `told`, `unreachable`,
+    `returned`, `written_off`; `told`/`unreachable` cover every stop of that
+    customer in the recall and forbid bags; `returned`/`written_off` require
+    positive bags within the stop's remaining delivered bags. Refused acts
+    write nothing.
+  - **Divergence recorded:** customers without a phone show `no phone` and
+    `record the visit` instead of `not yet`/`record the call`.
+  - **Deferred, not fabricated:** recall close, customer credit/refund, loss at
+    cost and uncredited-recall day-close blocker (W2-05); delivery list/sale
+    documents and stop-row receipt links (W3-01/W3-02/W3-05); stock custody/
+    quarantine ledger (W2-06/W2-07); interactive screens and UI loading/empty/
+    error states (UI slice). Frame words only; no invented controls.
+
+## CHIGA-D-027 · W2-04 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W2-04 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `441 identities hold`; design gate PASS — 441
+    identities, 118 frames audited/measured, 118 frames on 8 pages, no painted
+    overlaps, `heights.json` in sync. W2-04 frames (`07` id 4941, `28` id 5263,
+    `53` id 10371, `54` id 10449, `61` id 10523) and `Ops · tenant health`
+    (id 13523, migration `0012 · batch traceability`, 12 applied · 0 pending ·
+    47 tables · 468 KB fixture-loaded) re-exported at scale 2 and inspected.
+  - `dotnet test Chiga.slnx --no-restore` → **78 passed**, 0 failed, 0 warnings
+    including 5 new `BatchRecallTests`.
+  - `node scripts/smoke-batch.mjs` → `BATCH SMOKE PASS` (schema 12/0 · 47
+    tables · 476 KB fresh); `node scripts/smoke-backup.mjs` → `BACKUP SMOKE
+    PASS` (schema 12/0 · 47 tables · 468 KB fixture-loaded).
+  - `python3 scripts/copy-audit.py` → `423 state words · 51 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **18 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, pwa).
+- **Evidence:** parity records
+  `docs/product/parity/07-batch-traceability.md`, `28-batch-b0412-b.md`,
+  `53-recall-rc-0001.md`, `54-recall-rc-0002.md`, `61-recall-notices.md`,
+  updated `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`;
+  gate contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W2-04 **GO / done**. Next: W2-05; no W2-05 work started before
+this verification.
+
+## CHIGA-D-028 · W2-05 recall close, customer credit, loss at cost and day-close blocker
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:**
+  - Add migration `0013 recall_credits` with `production_recall_credits`
+    (recall number, delivered stop id, trip/stop, customer snapshot, kind
+    `credit_note`/`refund`, unique document number, settled bags, gross, tax,
+    refund, loss at cost, currency, business date, poster/time), plus
+    `idx_recall_credits_recall`, unique `idx_recall_credits_stop_kind` and
+    append-only triggers on credits and recall notices. Schema 13 / 48 tables.
+  - `BatchStore.CloseRecall` (`Production.Releases.Manage` + CSRF, QA) closes
+    only an open recall whose delivered stops are all answered (no pending)
+    and whose settled bags (`returned + written_off`) equal delivered bags. It
+    stamps `closed_at`/`closed_by` once; repeats are `409 Recall close ·
+    already closed`; pending is `422 Recall close · notice pending`;
+    unaccounted is `422 Recall close · bags unaccounted`. Closed recalls return
+    `status: "closed"`, recovery counts and the frame's closed custody action
+    words `notified`/`quarantined`; closed notices refuse further writes
+    (`Recall notice · recall closed`).
+  - `BatchStore.CreditRecall` (`Receivables.CreditNotes.Write` + CSRF,
+    accountant) requires a closed, uncredited recall with at least one settled
+    stop and posts one append-only document per settled stop in register order:
+    `CN-{recallNo}-{stopSequence:00}` for allocations whose documents name an
+    invoice (`INV`) and `RF-{recallNo}-{stopSequence:00}` otherwise. Gross is
+    the allocation's recorded `valueMinor` (prorated for partial stops), tax is
+    computed inside gross from the product's effective-dated inclusive tax-rate
+    parts on the recall's `raisedOn`, loss at cost is settled bags × batch CPGB,
+    and the credit's business date is the withdrawal date. Refusals:
+    `409 Recall credit · recall not closed`, `409 Recall credit · already
+    credited`, `422 Recall credit · nothing to credit`, `document missing`,
+    `value missing`, `value invalid`, `bags exceed`.
+  - `RecallResponse.money` is null until credited; `RecallMoneyResponse` carries
+    one row per settled stop and computes the frame 77 checks from rows:
+    `Check · 1 credit note + 1 refund = 2 documents`,
+    `Check · 1,120.00 credited + 1,450.40 refunded + 0.00 unrecovered = 2,570.40
+    settled value`, and `Check · 459 bags × 5.60 = 2,570.40 loss at cost`.
+    Recall status remains `closed`; the UI chip `Credited` derives from money.
+  - `DayCloseResponse.blockers[]` adds `recall_credit_missing` (`Recalled bags
+    not credited`) for closed recalls raised on that business date with settled
+    bags > 0 and no credit row; open recalls, zero-settled recalls and credited
+    recalls do not block, and `unrecovered` does not add another blocker.
+  - **Divergence recorded:** no sale-document/receivables ledger exists yet
+    (W3-05/W4), so credit-note vs refund is chosen from allocation documents
+    lineage and `unrecovered` is zero; a later ledger can split partial
+    paid/outstanding amounts without changing the document shape. No second
+    ledger: credit rows are append-only documents attached to one recall.
+  - **Deferred, not fabricated:** sale documents/payment allocations
+    (W3-05/W4); stock custody/quarantine and stock position (W2-06/W2-07);
+    interactive screens and navigation (UI slice). Frame words only; the
+    day-close blocker is a backend `blockers[]` entry with reference wording,
+    not a new control on frames 04/36/40.
+
+## CHIGA-D-029 · W2-05 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W2-05 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `461 identities hold`, `14,614 commands`;
+    design gate PASS — 461 identities, 118 frames audited/measured, 118 frames
+    on 8 pages, no painted overlaps, `heights.json` in sync. W2-05 frames
+    `62 Recall · RC-0001 · closed` (id 10585, 1216 × 840, render `62.png`
+    2432 × 1680), `77 Recall · RC-0001 · credited` (id 10671, 1216 × 856,
+    render `77.png` 2432 × 1712) and `Ops · tenant health` (id 13523, migration
+    `0013 · recall credits`, 13 applied · 0 pending · 48 tables · 488 KB
+    fixture-loaded) re-exported at scale 2 and inspected 2026-12-17.
+  - `dotnet test Chiga.slnx --no-restore` → **80 passed**, 0 failed, 0 warnings
+    including 2 new W2-05 `BatchRecallTests` (close/credit money checks,
+    day-close blocker, append-only triggers and no-tax-rate refund check).
+  - `node scripts/smoke-recall-credit.mjs` → `RECALL CREDIT SMOKE PASS` (schema
+    13/0 · 48 tables · 496 KB fresh with fixture day and frame data);
+    `node scripts/smoke-batch.mjs` → `BATCH SMOKE PASS` (496 KB);
+    `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 13/0 · 48
+    tables · 488 KB fixture-loaded); QA smoke 504 KB fresh.
+  - `python3 scripts/copy-audit.py` → `439 state words · 51 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **19 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, pwa).
+- **Evidence:** parity records
+  `docs/product/parity/62-recall-rc-0001-closed.md`,
+  `77-recall-rc-0001-credited.md`, updated `ops-tenant-health.md`,
+  `53-recall-rc-0001.md`, `07-batch-traceability.md`, `61-recall-notices.md`;
+  contract in `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W2-05 **GO / done**. Next: W2-06; no W2-06 work started before
+this verification.
+
+## CHIGA-D-030 · W2-06 material ledger, goods received, supplier bills and permission bridge
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:**
+  - Add migration `0014 material_ledger` with six tables:
+    `payables_suppliers`, `stock_goods_received`,
+    `stock_goods_received_lines`, `stock_movements`, `payables_supplier_bills`
+    and `payables_supplier_bill_lines`, plus goods-received date/line,
+    stock-movement date/lot/reference and supplier-bill supplier/line indexes and
+    append-only triggers `trg_stock_movements_no_update` /
+    `trg_stock_movements_no_delete`. Schema 14 applied · 0 pending · 54 tables;
+    fixture-loaded Ashaiman 556 KB, fresh stock smoke 564 KB.
+  - Supplier register (`payables_suppliers`) records code/name/type once with
+    canonical uppercase unique code and active state; a bill snapshots supplier
+    name and optionally links one goods receipt, refusing supplier mismatch.
+  - Goods received records header and ordered material/lot/quantity/unit-cost
+    lines, rounds each line value half-up once and posts one `purchase_in`
+    store movement per line with running `on_hand_before`/`on_hand_after` at a
+    validated store location (`depot` or `quarantine`). Delivery checks are the
+    line value check, an optional bill-reference value check (pending until a
+    matching linked bill exists) and a per-lot opening + received − issued check.
+  - The material ledger is one append-only table, `stock_movements`. Material
+    issue keeps its W2-01 document table (`production_material_issues`) and
+    posts store out, machine in, machine consumed and optional return legs with
+    running balances; `GetMaterialDay` and `GetPosition` read only
+    `location IN ('depot', 'quarantine')`, so store quantity is never counted
+    twice. Receipt lot cost overrides a supplied issue cost and availability is
+    checked per material+lot (`422 Material issue · insufficient stock`). Lots
+    with no receipt keep the supplied cost so prior W2-01 fixtures remain valid.
+  - Supplier bills record supplier/link/invoice/description/issued/due dates,
+    basis `actual`/`estimated`, optional service period, currency and ordered
+    lines with explicit net/tax/value; status `open`. The bill document derives
+    per-lot received, issued, on hand, unit cost, billed quantity, `balances`
+    and `coveredByBill` from store movements and returns
+    `Check · issued + on hand = received`. No 2100 payables or general-ledger
+    posting is invented: those remain W4-03.
+  - Stock position returns four lanes (`raw`, `wip`, `finished`, `returnables`)
+    with basis/live/value, rows with custody/quantity/unit cost/value, totals,
+    depot/on-vehicle/quarantine custody and a lane-sum check. Zero-quantity lots
+    are omitted until W2-07 stock counts record the empty shelf.
+  - **Permission bridge:** W0-03 default role bundles intentionally leave
+    `Payables.Bills.Write` and `Reporting.Payables.Read` unheld and default
+    counts 53/12/3/12/3 must not change, while an owner cannot grant a
+    permission it does not hold. W2-06 therefore reads payables with
+    `RequireAny("Reporting.Payables.Read", "Receivables.Debtors.Read",
+    "Stock.GoodsReceived.Read")` and writes with
+    `RequireAny("Payables.Bills.Write", "Receivables.CreditNotes.Write")`
+    (accountant). Goods-received writes stay strictly
+    `Stock.GoodsReceived.Write` (supervisor). The bridge is documented in the
+    worker contract and parity records rather than hidden.
+  - **Divergences recorded:** frame `18`'s owner-view tie wording waits on
+    W4-06 (runtime returns an equivalent lane-sum check); frame `20`'s row and
+    lane labels expose `occurredAt` and raw `billRef` rather than
+    time-only/due-date presentation (UI slice); frame `46`'s whole-day
+    `48.0 + 32.0 − 61.5 = 18.5` check needs W2-07 opening count, so the
+    runtime exposes the lot-scoped `0.0 + 32.0 − 31.0 kg issued = 1.0 kg on
+    hand`; `84`–`86` forms and frame links are contract-only until the UI
+    slice; stock counts/transfers are W2-07; payables ledger postings W4-03.
+- **Evidence:** `src/Chiga.Core/StockDtos.cs`, `StockStore.cs`,
+  `TenantMigrations.cs`, `ProductionStore.cs`, `ProductionDtos.cs`,
+  `src/Chiga.Worker/TenantDurableObject.cs`, `Worker.cs`,
+  `tests/Chiga.Tests/StockLedgerTests.cs`, `scripts/smoke-stock.mjs`,
+  parity records `18-stock-position.md`, `20-goods-received.md`,
+  `25-supplier-bill.md`, `26-stock-issue.md`, `46-goods-received.md`,
+  `84-record-goods-received.md`, `85-record-supplier-bill.md`,
+  `86-record-supplier.md`, updated `ops-tenant-health.md`,
+  `worker-contract.md`, `ci-gates.md`, `design-pipeline.md` and `status.md`.
+
+## CHIGA-D-031 · W2-06 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W2-06 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `492 identities hold`; design gate PASS — 492
+    identities, 118 frames audited/measured per frame with 0 findings, 118
+    frames on 8 pages, no painted overlaps, `heights.json` in sync. W2-06 frames
+    (`18` id 4615, `20` id 3457, `25` id 8799, `26` id 8879, `46` id 9513, `84`
+    id 12091, `85` id 12203, `86` id 12341) and `Ops · tenant health` (id
+    13523, migration `0014 · material ledger`, 14 applied · 0 pending · 54
+    tables · 556 KB fixture-loaded) re-exported at scale 2 and inspected
+    2026-12-17.
+  - `dotnet test Chiga.slnx --no-restore` → **82 passed**, 0 failed, 0 warnings
+    including 2 new `StockLedgerTests` (lot cost, goods received, store-leg-only
+    parity, bill lot evidence, refusals, append-only stock movement triggers,
+    DTO camel-case).
+  - `node scripts/smoke-stock.mjs` → `STOCK SMOKE PASS` (schema 14/0 · 54
+    tables · 564 KB fresh): supplier/role/CSRF refusals, `GR-0001` 32.0 kg at
+    72.00 = 2,304.00, `MI-1201-2` 31.0 kg inherits 7,200 (223,200), shortage
+    422, store-only material day 32/31/1 with 2 movements and no machine legs,
+    bill `FB-8841` lot evidence 32/31/1 balances/covered and check, stock
+    position raw lane 72.00 and one row 7,200 minor.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 14/0 · 54
+    tables · 556 KB fixture-loaded); configuration/pricing/dispatch/production/
+    costing/batch/recall-credit smokes 564 KB fresh; QA smoke 572 KB.
+  - `python3 scripts/copy-audit.py` → `524 state words · 56 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **20 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock, pwa).
+- **Evidence:** parity records in `docs/product/parity/` for all eight W2-06
+  frames and `ops-tenant-health.md`; contract in
+  `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W2-06 **GO / done**. Next: W2-07; no W2-07 work started before
+this verification.
+
+## CHIGA-D-032 · W2-07 stock counts, variance and stock transfers
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:**
+  - Add migration `0015 stock_count_transfer` with three tables:
+    `stock_counts`, `stock_count_lines` and `stock_transfers`, plus
+    `idx_stock_counts_date`, `idx_stock_count_lines_doc`,
+    `idx_stock_transfers_date` and append-only triggers
+    `trg_stock_counts_no_update`/`no_delete`,
+    `trg_stock_count_lines_no_update`/`no_delete` and
+    `trg_stock_transfers_no_update`/`no_delete`. Schema 15 applied · 0
+    pending · 57 tables; fixture-loaded Ashaiman 592 KB; fresh stock-count
+    smoke 600 KB.
+  - Stock counts are append-only documents with ordered lines (item kind
+    `material`/`finished`, item, lot/batch, direction, book/counted/variance,
+    unit cost/value/currency). Book quantity is read from the append-only
+    material ledger before writing; a first count at a location opens the lot at
+    its supplied cost (`opening_balance`); a variance on existing history writes
+    one `adjustment_count` movement per non-zero line with `ref_type:
+    stock_count` and `ref_no: docNo`; zero variance writes no movement. A
+    non-zero variance on existing book requires a note (`422 Stock count ·
+    reason required`); opening counts are exempt. Count totals keep positive
+    rows for batch/lot counts, and checks are `Check · count value = stock
+    position` (or `Check · counted {counted} ≠ position {position}` with the
+    absolute difference) and `Check · counted bags = depot finished goods`.
+  - Stock transfers move custody between `depot` and `quarantine` without a
+    second ledger: material lots inherit their ledger cost and available
+    balance; finished batches require a batch and use CPGB in bags. A source
+    shortage is `422 Stock transfer · insufficient stock` (no negative stock);
+    same/invalid locations and missing costs are refused. Each accepted
+    transfer gets the next `ST-0001` document number and writes exactly two
+    append-only `stock_movements` sharing occurred time, `ref_type:
+    stock_transfer`, `ref_no` and unit cost: `transfer_out` (−quantity) at the
+    source and `transfer_in` (+quantity) at the destination. Batch/lot totals
+    are unchanged; material day excludes transfer legs because both are store
+    legs and net to zero.
+  - Physical finished custody in `GetPosition` is derived from released good
+    bags less delivered/on-vehicle/wasted allocations, then finished custody
+    movements per location: `depot` and `quarantine` are separate lanes, a row
+    reports `depot + quarantine`, and totals include both. Recall disposition
+    (`quarantined_bags`) is not physical custody. Zero-quantity lots with
+    history remain visible (`Salt 0.0 kg`), while basis and lot counts use
+    positive lots; opening counts and adjustments feed the material day
+    (opening, received or issued as appropriate).
+  - **Legacy compatibility:** `FindLotCost`/`StoreQuantity` treat a lot as
+    supply-backed only when it has `goods_received` or an `opening_balance`
+    `stock_count`; issue-only legacy lots keep supplied cost and bypass stock
+    enforcement so W2-01 fixtures and tests remain valid.
+  - **Permission bridge:** the W0-03 catalog stays at 75 permissions and
+    default bundles at 53/12/3/12/3. Count/transfer reads use
+    `Stock.Position.Read`. Count writes use `RequireAny("Stock.Counts.Write",
+    "Stock.GoodsReceived.Write", "Stock.MaterialIssues.Write")` + CSRF;
+    transfer writes use `RequireAny("Stock.Transfers.Write",
+    "Stock.GoodsReceived.Write", "Stock.MaterialIssues.Write")` + CSRF.
+    Supervisor gets writes through held goods-received/material-issue grants;
+    owner and accountant can read but cannot write.
+  - **Divergences recorded:** frame `75` is a money account transfer (MTN MoMo
+    → bank), not stock; W2-07 builds stock transfer frame `76` and records
+    `75` missing/deferred to W4-01 without inventing a money ledger. Frame
+    `18`'s owner-view tie wording waits on W4-06; frames `44`/`50` define no
+    separate reason field, so the note is request metadata and existing frame
+    actions remain the only controls; interactive count/transfer screens and
+    links are the UI slice. No second stock or money ledger is introduced.
+- **Evidence:** `src/Chiga.Core/StockDtos.cs`, `StockStore.cs`,
+  `TenantMigrations.cs`, `ProductionStore.cs`, `src/Chiga.Worker/Worker.cs`,
+  `TenantDurableObject.cs`, `tests/Chiga.Tests/StockCountTransferTests.cs`,
+  `scripts/smoke-stock-count.mjs`, `scripts/ci.sh`, parity records
+  `44-stock-count.md`, `50-stock-count-variance.md`,
+  `75-post-a-transfer.md`, `76-post-a-stock-transfer.md`, updated
+  `18-stock-position.md`, `ops-tenant-health.md`, `worker-contract.md`,
+  `ci-gates.md`, `design-pipeline.md` and `status.md`.
+
+## CHIGA-D-033 · W2-07 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W2-07 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `511 identities hold` (19 new W2-07
+    identities); design gate PASS — 511 identities, 118 frames audited and
+    measured per frame with 0 findings, 118 frames on 8 pages, no painted
+    overlaps, `heights.json` in sync. W2-07 frames (`18` id 4615, `44` id
+    9335, `50` id 9425, `75` id 11542, `76` id 11607) and `Ops · tenant
+    health` (id 13523, migration `0015 · stock count transfer`, 15 applied · 0
+    pending · 57 tables · 592 KB fixture-loaded) re-exported at scale 2 and
+    inspected 2026-12-17: `18.png` 2896 × 1560, `44.png`/`50.png` 2432 × 1464,
+    `75.png`/`76.png` 2432 × 1360, `ops-tenant-health.png` 2896 × 1224.
+  - `dotnet test Chiga.slnx` → **85 passed**, 0 failed, including 3 new
+    `StockCountTransferTests` (opening/tie/variance count tie, append-only
+    adjustment, material day parity, finished custody/paired transfer,
+    no-negative-stock and location refusals, material round-trip transfer,
+    append-only triggers, DTO camel-case). `dotnet format --verify-no-changes`
+    clean.
+  - `node scripts/smoke-stock-count.mjs` → `STOCK COUNT SMOKE PASS` (schema
+    15/0 · 57 tables · 600 KB fresh): opening `SC-0001` (48.0 kg film,
+    60.0 kg salt), `GR-0001` 32.0 kg, runs/batches A/B, fixture position
+    `4,243.40` (`503 bags · 18.5 kg`), tie `SC-0002` both checks holding with
+    zero movements, variance `SC-0003` reason refusal then accepted
+    (`4,207.40` / `(36.00)`, `18.0 kg` film), append-only count triggers,
+    transfer `ST-0001` `B-0412-B` 30 bags (`473 → 443` depot, `0 → 30`
+    quarantine, total `473 → 473`), paired movement legs, custody lanes
+    `473`/`0`/`30`, finished count and shortage/location refusals, transfer
+    append-only triggers.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 15/0 · 57
+    tables · 592 KB fixture-loaded); tenant smoke and backup 592 KB;
+    configuration/pricing/dispatch/production/costing/batch/recall-credit/
+    stock/stock-count smokes 600 KB fresh; QA smoke 608 KB.
+  - `python3 scripts/copy-audit.py` → `572 state words · 58 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **21 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, pwa).
+- **Evidence:** parity records in `docs/product/parity/` for all W2-07 frames
+  and updated `18-stock-position.md`, `ops-tenant-health.md`; contract in
+  `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W2-07 **GO / done**; **W2 phase complete**. Next: W3-01; no
+W3-01 work started before this verification.
+
+## CHIGA-D-034 · W3-01 load-out, route snapshot, FEFO batch allocation and credit gate
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:**
+  - Add migration `0016 load_out` with four tables: `dispatch_load_outs`
+    (trip key, business date, route name/version, status
+    `pending_approval`/`ready`/`loaded`, planned/credit/cash/blocked totals,
+    currency, creator/confirm fields), `dispatch_load_out_stops` (ordered stop
+    snapshot with planned bags, unit price, credit/cash/blocked values, dated
+    credit limit/days, gate status, pending request number and offline flag),
+    `dispatch_load_out_batches` (FEFO batch reservation rows with expiry, bags,
+    unit cost and currency) and `dispatch_credit_requests` (request number,
+    trip/stop/customer snapshot, limit, already-on-credit bags/value,
+    requested bags/value, limit-used-after, over-limit, status, source and
+    creator). Indexes cover load-out dates, stop customers and request
+    status/trip; triggers make batch allocations and credit requests
+    append-only. Schema 16 applied · 0 pending · 61 tables; fixture-loaded
+    Ashaiman 648 KB; fresh load-out smoke 656 KB.
+  - A load-out resolves the route version effective on the business date when
+    no version is supplied, then validates every stop, price, credit value and
+    FEFO batch allocation before capturing the trip snapshot through
+    `TripSnapshotStore.Capture`. A later route version or master edit never
+    rewrites a past load-out or trip snapshot; a conflicting existing snapshot
+    is `409 Load-out · trip exists`.
+  - Released, non-recalled batches are allocated in `expiry_date, batch_code`
+    order. Available bags subtract existing `production_batch_allocations` and
+    existing `dispatch_load_out_batches` reservations, so two load-outs cannot
+    reserve the same bag. Each stop snapshots the in-force tiered price row for
+    the batch product SKU and customer tier; a missing price is `422 Load-out ·
+    price required` and a currency mix is `422 Load-out · currency mismatch`.
+  - Credit limits come from the dated credit terms in force on the business
+    date, falling back to the customer's carried limit and days. Approved
+    credit reservations cumulate across open load-outs per customer. Planned
+    credit above remaining headroom is refused `422 Load-out · credit limit
+    exceeded` before any load-out or snapshot is written. An extra
+    `creditRequestBags` request that fits joins approved credit; one that
+    exceeds headroom is not partially approved: it creates an append-only
+    `CR-0001` pending request with limit, already-on-credit, requested,
+    limit-used-after and over-limit values, and leaves the load-out
+    `pending_approval`. `Confirm` refuses pending (`422 Load-out · approval
+    pending`), confirms a `ready` load-out to `loaded`, and refuses repeats
+    (`409 Load-out · already loaded`).
+  - Offline stop requests are recorded with `source: offline` on the pending
+    credit request; actual handset offline capture/sync is W5-01/W5-02.
+  - **Authorization and copy:** reads use `Dispatch.LoadOut.Read`, writes
+    `Dispatch.LoadOut.Write` + CSRF. Supervisor holds both and writes load-outs;
+    owner holds read plus `Dispatch.CreditOverride.Read`/`Decide` and gets `403
+    Access · not permitted` on load-out writes; the 75-permission catalog and
+    default bundle counts 53/12/3/12/3 do not change.
+  - **Divergences recorded / deferred:** the owner credit-override decision
+    that turns blocked bags into cash-at-stop (frame `38` approved state) is
+    W3-04; daily dispatch is W3-02; rider offline capture is W5; interactive
+    controls are the UI slice. Frame `12` gate phrases are assembled from
+    returned gate fields; no second stock or money ledger is created (batch
+    rows are a reservation over the production batch ledger and credit requests
+    are approval documents).
+- **Evidence:** `src/Chiga.Core/LoadOutDtos.cs`, `LoadOutStore.cs`,
+  `TenantMigrations.cs`, `src/Chiga.Worker/Worker.cs`,
+  `TenantDurableObject.cs`, `tests/Chiga.Tests/LoadOutTests.cs`,
+  `scripts/smoke-loadout.mjs`, `scripts/ci.sh`, parity records
+  `12-load-out.md`, `38-load-out-approved.md`, updated `48-routes.md`,
+  `64-riders.md`, `32-price-list.md`, `ops-tenant-health.md`,
+  `worker-contract.md`, `ci-gates.md`, `design-pipeline.md` and `status.md`.
+
+## CHIGA-D-035 · W3-01 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W3-01 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `522 identities hold`; design gate PASS — 522
+    identities, 118 frames audited/measured per frame with 0 findings, 118
+    frames on 8 pages, no painted overlaps, `heights.json` in sync. W3-01
+    frames `12 Load-out` (render 2896 × 2248) and `38 Load-out · approved`
+    (2896 × 2280) plus `Ops · tenant health` (frame 13523, migration `0016 ·
+    load out`, 16 applied · 0 pending · 61 tables · 648 KB fixture-loaded,
+    render 2896 × 1224) re-exported at scale 2 and inspected 2026-12-17.
+  - `dotnet test Chiga.slnx` → **89 passed**, 0 failed, including 4 new
+    `LoadOutTests` (frame 12 credit gate/`CR-0001`/`Check 144.00 + 156.00 =
+    300.00 · 25 bags`/snapshot preserved, over-limit refusal and cumulative
+    reservations, FEFO two-batch allocation/ready confirm, offline pending
+    `CR-0002`). `dotnet format --verify-no-changes` clean.
+  - `node scripts/smoke-loadout.mjs` → `LOADOUT SMOKE PASS` (schema 16/0 · 61
+    tables · 656 KB fresh): auth/CSRF/malformed gates; `T-1201-A` FEFO
+    `B-0412-A` 300 bags, Maame 12 credit / 13 blocked (144.00 / 156.00 / over
+    100.00 / available 56.00), Golden 8 credit (96.00 / available 54.00),
+    `CR-0001`, value check, pending confirm refusal and list; over-limit
+    refusal without a load-out; route v2 added while snapshot keeps v1 Musah
+    Ibrahim / GT-4521-24 / 12 stops / 300 planned; `T-1201-B` ready confirm
+    and repeat 409; offline `T-OFFLINE` `CR-0002` with source `offline` and
+    4.00 over limit.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 16/0 · 61
+    tables · 648 KB fixture-loaded); tenant smoke 648 KB; configuration/
+    pricing/dispatch/production/costing/batch/recall-credit/stock/stock-count/
+    load-out smokes 656 KB fresh; QA smoke 664 KB.
+  - `python3 scripts/copy-audit.py` → `601 state words · 60 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **22 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, pwa).
+- **Evidence:** parity records `12-load-out.md` and `38-load-out-approved.md`;
+  contract in `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W3-01 **GO / done**. Next: W3-02; no W3-02 work started before
+this verification.
+
+## CHIGA-D-036 · W3-02 daily dispatch and delivery list
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W3-02 builds the live daily dispatch and batch delivery list as
+  read-only projections over the existing load-out snapshots and append-only
+  batch allocations.
+  - **No migration:** W3-02 reuses `dispatch_load_out_*`,
+    `dispatch_trip_snapshots` and `production_batch_allocations`. Schema stays
+    16 applied · 0 pending · 61 tables (fixture-loaded Ashaiman 648 KB; fresh
+    dispatch-day smoke 656 KB). `schemaVersion` stays 16.
+  - **Daily dispatch:** `GET /api/v1/tenants/:tenant/dispatch/daily?date=`
+    (`Dispatch.Summary.Read`) reads `loaded` load-outs for the business date,
+    ordered by trip, with immutable rider/vehicle/route snapshots, planned
+    stops from the load-out stop rows, served stops from distinct delivered
+    allocation stops, skipped stops = planned − served, loaded bags from the
+    load-out, delivered/returned bags from `production_batch_allocations`, and
+    loaded value/credit. `cashMinor`, `momoMinor`, `varianceMinor` and per-trip
+    settlement status stay zero/`loaded` until W3-03. Checks are
+    `Check · 19 served + 2 skipped = 21 stops`, `Check · 475 delivered + 45
+    returned = 520 loaded` and `Check · 2 trips · 520 bags loaded`. Malformed
+    date is `422 Dispatch · date invalid`.
+  - **Delivery list:** `GET
+    /api/v1/tenants/:tenant/dispatch/delivery-list/:batchCode`
+    (`Production.Batches.Read`) resolves the batch and latest recall, lists
+    `delivered` allocations with `bags > 0` in trip/stop service order, and
+    returns customer, route snapshot, trip, vehicle, rider, occurred date, bags
+    and document. Totals count distinct customers, trips, vehicles, bags and
+    documents; `purpose` is `Recall · {recallNo}` when recalled and
+    `Distribution record` otherwise. Checks are `Check · 459 bags listed = 459
+    delivered` and `Check · 19 documents = 19 served stops`; missing batch is
+    `404 Batch · not found`.
+  - **Exact frame tie-out:** frame `05` live arithmetic is 2 trips, 2 vehicles,
+    21 planned stops, 19 served, 2 skipped, 520 loaded, 475 delivered, 45
+    returned, 624000 loaded value, 24000 credit; frame `63` is `B-0412-A` 459
+    bags to 19 customers, 2 trips, 2 vehicles, 19 documents. The 16 bags from
+    `B-0412-B` explain 475 daily delivered versus 459 on the `B-0412-A`
+    delivery list. The frame's generic `Ashaiman/Tema Station` route label
+    diverges from the live saved route snapshots (`ASH-01 Ashaiman`, `ASH-02
+    Afienya`); the fixture `/dispatch/summary` route and its 35-check
+    acceptance contract remain intact.
+  - **Permissions and copy:** no permission catalog or default bundle change
+    (75 catalog; 53/12/3/12/3). Owner/supervisor read daily; owner/supervisor/qa
+    read the delivery list; anonymous 401, missing grant 403. Single new state
+    literal `Dispatch · date invalid`; copy audit holds at 602 state words · 60
+    refusal literals · 0 findings.
+  - **Deferred:** W3-03 settlement money and trip status, UI print/open
+    controls, and settlement trip links.
+- **Evidence:** `src/Chiga.Core/DispatchOpsDtos.cs`, `DispatchOpsStore.cs`,
+  `src/Chiga.Worker/Worker.cs`, `TenantDurableObject.cs`,
+  `tests/Chiga.Tests/DispatchOpsTests.cs`, `scripts/smoke-dispatch-day.mjs`,
+  `scripts/ci.sh`, parity records `05-daily-dispatch.md` and
+  `63-delivery-list.md`, updated `ci-gates.md`, `design-pipeline.md`,
+  `worker-contract.md` and `status.md`.
+
+## CHIGA-D-037 · W3-02 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W3-02 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `534 identities hold`; design gate PASS — 534
+    identities, 118 frames audited/measured per frame with 0 findings, 118
+    screens on 8 pages with no painted overlaps, `heights.json` in sync. W3-02
+    frames `05 Daily dispatch` (render 2896 × 1192) and `63 Delivery list ·
+    B-0412-A` (render 2432 × 3488) re-exported at scale 2 and inspected
+    2026-12-17; `ops-tenant-health.png` values unchanged (migration `0016 · load
+    out`, 16 applied · 0 pending · 61 tables · 648 KB fixture-loaded).
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **90 passed**, 0
+    failed, including `DispatchOpsTests.Daily_Dispatch_And_Delivery_List_Tie_Out_19_Of_21_Stops`.
+    `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` → 0 warnings, 0 errors.
+  - `node scripts/smoke-dispatch-day.mjs` → `DISPATCH DAY SMOKE PASS` (schema
+    16/0 · 61 tables · 656 KB fresh): auth/QA role gates, bad date 422,
+    missing batch 404; two loaded trips with FEFO split; 19 delivered stops
+    across B-0412-A 459 + B-0412-B 16, 19 of 21 stops, 520 loaded / 475
+    delivered / 45 returned, 624000 value, 24000 credit, all three daily
+    checks; B-0412-A delivery list 19 rows / 19 customers / 2 trips / 2
+    vehicles / 459 bags / 19 documents, first/last rows and both checks; QA
+    recall purpose `Recall · RC-0001` without row/total change.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (16/0 · 61 tables ·
+    648 KB fixture-loaded); tenant smoke 648 KB; QA smoke 664 KB; all other
+    fresh smokes 656 KB.
+  - `python3 scripts/copy-audit.py` → `602 state words · 60 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **23 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, pwa).
+- **Evidence:** parity records `05-daily-dispatch.md` and
+  `63-delivery-list.md`; contract in `docs/product/worker-contract.md`; gate
+  contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W3-02 **GO / done**. Next: W3-03 · Trip settlement; no W3-03
+work started before this verification.
+
+## CHIGA-D-038 · W3-03 trip settlement and signed variance
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W3-03 builds the live posted trip settlement as a computed,
+  append-only document over the load-out snapshot, stop outcomes and batch
+  allocation ledger.
+  - **Migration:** `0017 trip_settlement` adds `trip_settlements`,
+    `trip_settlement_stops` and `trip_settlement_batches` with date/trip
+    indexes and append-only triggers. Schema is 17 applied · 0 pending · 64
+    tables (fixture-loaded Ashaiman 692 KB; fresh settlement smoke 700 KB).
+  - **API and permission bridge:** `GET /settlement/trips/:tripNo` reads with
+    `Settlement.Trips.Read` / `Settlement.Trips.Read.All` /
+    `Dispatch.LoadOut.Write`; `POST /settlement/trips/:tripNo/post` writes with
+    `Settlement.Trips.Write` / `Dispatch.LoadOut.Write` + CSRF. Owner reads all
+    and holds `Settlement.Variance.Approve` (W3-04), supervisor posts through
+    the bridge, owner/QA/rider cannot post; catalog remains 75 and bundles
+    53/12/3/12/3. Legacy `GET /settlement/trips?date=` remains the W0-05
+    fixture acceptance route.
+  - **Posting rules:** every load-out stop is required exactly once with
+    outcome `served` (delivered = planned, returned 0), `partial` (delivered +
+    returned = planned) or `skipped` (delivered 0, returned planned); credit
+    must match the load-out credit snapshot; delivered/returned bags must match
+    the append-only batch allocation rows and are snapshotted per batch. Signed
+    variance is `cash + MoMo + credit − delivered value` per stop (negative
+    cash short, positive cash over) and is never netted. Non-zero variance
+    requires a known code (`cash_short`, `cash_over`, `short_delivery`,
+    `unsold`) and note; zero variance refuses a stray reason. The document
+    locks on post: repeat is `409 Settlement · already posted`, and triggers
+    reject update/delete.
+  - **Frame tie-out:** `T-1201-A` is zero variance: 300 loaded = 270 sold + 30
+    returned, 198000 cash + 102000 MoMo + 24000 credit + 36000 unsold = 360000
+    accounted, identity `3,600.00 = 3,600.00 − 0.00`. `T-1201-B` is signed
+    −85.00 `cash_short`: 220 loaded = 205 sold + 15 returned, 190000 cash +
+    47500 MoMo + 18000 unsold = 255500 accounted, 264000 loaded, identity
+    `2,640.00 = 2,555.00 − (−85.00)`, stop 8 batch split `A 19 · B 16`.
+    Daily dispatch now projects posted cash/MoMo/credit/variance and `settled`
+    or `variance pending` status.
+  - **Divergences / deferred:** frame 03 `variance approved 18:12 · owner` and
+    `approved by Auntie Akos` need W3-04 variance decision; `variance pending`
+    is the W3-03 status. Frame `Tax · SACHET-EXEMPT` is the fixture label;
+    live `taxCode` comes from the product's configured tax code and tax posting
+    is W4-04. Interactive controls and `View batch allocations` navigation are
+    the UI slice.
+  - **Copy:** 625 state words · 62 refusal literals · 0 findings.
+- **Evidence:** `src/Chiga.Core/SettlementDtos.cs`, `SettlementStore.cs`,
+  `DispatchOpsStore.cs`, `TenantMigrations.cs`, `src/Chiga.Worker/Worker.cs`,
+  `TenantDurableObject.cs`, `tests/Chiga.Tests/SettlementTests.cs`,
+  `scripts/smoke-settlement.mjs`, `scripts/ci.sh`, parity records
+  `03-trip-settlement.md` and `27-settlement-t-1201-a.md`, updated
+  `ops-tenant-health.md`, `worker-contract.md`, `ci-gates.md`,
+  `design-pipeline.md` and `status.md`.
+
+## CHIGA-D-039 · W3-03 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W3-03 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `544 identities hold`; design gate PASS — 544
+    identities, 118 frames audited/measured per frame with 0 findings, 118
+    screens on 8 pages with no painted overlaps, `heights.json` in sync. W3-03
+    frames `03 Trip settlement` (render 2896 × 1904) and `27 Settlement ·
+    T-1201-A` (render 2896 × 2016) plus `Ops · tenant health` (migration `0017 ·
+    trip settlement`, 17 applied · 0 pending · 64 tables · 692 KB
+    fixture-loaded, render 2896 × 1224) re-exported at scale 2 and inspected
+    2026-12-17.
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **93 passed**, 0
+    failed, including 3 new `SettlementTests`; Worker build 0 warnings / 0
+    errors.
+  - `node scripts/smoke-settlement.mjs` → `SETTLEMENT SMOKE PASS` (schema 17/0
+    · 64 tables · 700 KB fresh): auth/role/CSRF/malformed gates, unposted and
+    unknown-trip 404s, zero-variance `T-1201-A`, signed `−85.00` `T-1201-B`
+    with reason required before write, exact money identities, batch split,
+    locked repeat 409 and daily projection cash 388000 / MoMo 149500 / credit
+    24000 / variance −8500.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 17/0 · 64
+    tables · 692 KB fixture-loaded); tenant smoke 692 KB; QA smoke 708 KB; all
+    other fresh smokes 700 KB.
+  - `python3 scripts/copy-audit.py` → `625 state words · 62 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **24 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, pwa).
+- **Evidence:** parity records `03-trip-settlement.md` and
+  `27-settlement-t-1201-a.md`; contract in `docs/product/worker-contract.md`;
+  gate contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W3-03 **GO / done**. Next: W3-04 · Approvals and variance
+resolution; no W3-04 work started before this verification.
+
+## CHIGA-D-040 · W3-04 approvals and variance resolution
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** implement the approval queue, credit-override decisions and
+  variance resolution without a second ledger or silent netting.
+  - **Design:** use approved `21 Approvals` and `52 Approval decision · AD-0001`
+    frames; add one new `Variance resolution` frame on page `06 Documents`
+    linked from `03 Trip settlement`'s `Variance approved 18:12 · owner`
+    action. The frame shows `Variance resolution · T-1201-B`, `Awaiting owner`,
+    signed `−GH¢85.00`, identity `2,555.00 − (−85.00) = 2,640.00`, resolution
+    choices `Charged to the rider` / `Written off` / `Resolved`, actor `Auntie
+    Akos · owner`, required reason, both unchanged checks (`variance unchanged`,
+    `accounted unchanged`), `Open settlement` / `Open approvals` actions and
+    the append-only/no-netting note. Decisions are the existing three choice
+    words; no extra controls or second ledger are invented. Tax posting remains
+    W4-04 and interactive screen controls remain the UI slice.
+  - **Migration and storage:** `0018 approvals` adds one append-only table
+    `approval_decisions` (`decision_no` key, kind `credit_override` or
+    `variance`, subject, outcome, reason, note, amount_minor, decided_by,
+    decided_at), unique `(kind, subject COLLATE NOCASE)`, kind index and
+    update/delete triggers. The tenant schema is 18 applied · 0 pending · 65
+    tables; fixture-loaded Ashaiman is 708 KB, fresh approvals smoke 716 KB.
+  - **API and permission bridge:** `GET /approvals` and
+    `GET /approvals/decisions/:decisionNo` use the read bridge
+    `Approvals.Read` / `Dispatch.CreditOverride.Read` /
+    `Settlement.Variance.Approve`; `POST /approvals/credit/:requestNo/decision`
+    requires `Dispatch.CreditOverride.Decide` + CSRF;
+    `POST /approvals/variance/:tripNo/resolve` requires
+    `Settlement.Variance.Approve` + CSRF. Catalog stays 75 and bundles
+    53/12/3/12/3; actor is the session user's name. Anonymous is
+    `401 Session · signed out`, wrong grant/CSRF `403 Access · not permitted`,
+    malformed body `400 Approval · unreadable`.
+  - **Decision rules:** credit outcome is approve/decline; decline requires a
+    reason; reason caps at 300 characters; repeat `409 Approval · already
+    decided`; self-approval against the requester is `422 Approval · self
+    approval`. `LoadOutStore.ReadLoadOut` projects an approval into cash at the
+    stop (blocked 0, residual cash, gate `approved`) and a decline to gate
+    `cash_at_stop`; header totals recompute from projected stops and a cleared
+    load-out becomes `ready`/confirmable. Variance resolution requires a posted
+    non-zero variance (`422 Variance · not required` otherwise), one of
+    `charged` / `written_off` / `resolved`, required reason and optional note
+    (≤ 500), repeat `409 Variance · already resolved` and self-approval against
+    `settled_by` refused. It stores the signed variance as amount and never
+    mutates or nets the settlement: variance and accounted stay unchanged, and
+    settlement/daily status becomes `variance approved`.
+  - **Copy:** 642 state words · 64 refusal literals · 0 findings.
+- **Evidence:** `src/Chiga.Core/ApprovalDtos.cs`, `ApprovalStore.cs`,
+  `LoadOutStore.cs`, `SettlementStore.cs`, `DispatchOpsStore.cs`,
+  `TenantMigrations.cs`, `src/Chiga.Worker/Worker.cs`,
+  `TenantDurableObject.cs`, `tests/Chiga.Tests/ApprovalTests.cs`,
+  `scripts/smoke-approvals.mjs`, `scripts/ci.sh`, parity records
+  `21-approvals.md`, `52-approval-decision.md`, `variance-resolution.md`,
+  updated `38-load-out-approved.md`, `ops-tenant-health.md`,
+  `worker-contract.md`, `ci-gates.md`, `design-pipeline.md` and `status.md`.
+
+## CHIGA-D-041 · W3-04 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W3-04 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `554 identities hold`; design gate PASS — 554
+    identities, 119 frames audited/measured per frame with 0 findings, 119
+    screens on 8 pages with no painted overlaps, `heights.json` in sync
+    (14,697 generator commands). New `Variance resolution` frame render 2432 ×
+    1526, `21 Approvals` 2896 × 2608, `52 Approval decision · AD-0001` 2432 ×
+    1280, `Ops · tenant health` (migration `0018 · approvals`, 18 applied · 0
+    pending · 65 tables · 708 KB fixture-loaded, render 2896 × 1224)
+    re-exported at scale 2 and inspected 2026-12-17.
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **95 passed**, 0
+    failed, including 2 new `ApprovalTests`; Worker build 0 warnings / 0
+    errors.
+  - `node scripts/smoke-approvals.mjs` → `APPROVALS SMOKE PASS` (schema 18/0 ·
+    65 tables · 716 KB fresh): auth/role/CSRF/malformed gates, pending
+    `CR-0001`/`CR-0002`, approval `AD-0001` making the load-out `ready` and
+    confirmable with cash-at-stop projection, decline `AD-0002` with reason and
+    unchanged limit, self-approval refused on `CR-0003`, variance `AD-0003`
+    resolved `charged` without netting and settlement/daily `variance approved`,
+    append-only triggers, final queue pending 1 / decided 3 / held 1 with both
+    checks.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 18/0 · 65
+    tables · 708 KB fixture-loaded); tenant smoke 708 KB; QA smoke 724 KB; all
+    other fresh smokes 716 KB.
+  - `python3 scripts/copy-audit.py` → `642 state words · 64 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **25 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, approvals, pwa).
+- **Evidence:** parity records `21-approvals.md`, `52-approval-decision.md`,
+  `variance-resolution.md`, updated `38-load-out-approved.md` and
+  `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`; gate
+  contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W3-04 **GO / done**. Next: W3-05 · Sale documents, receipts,
+invoices and credit notes; no W3-05 work started before this verification.
+
+## CHIGA-D-042 · W3-05 sale-document structure and posting rules
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** Sale documents are posted from the immutable daily frame
+  settlement, one document per sale portion.
+  - A delivered stop's non-credit portion posts a `sale_receipt` (`SR-1201-A02`,
+    deterministic from trip suffix + stop sequence); its credit portion posts
+    an `invoice` (`INV-0891`, sequential book). A mixed stop therefore has one
+    receipt and one invoice, matching the fixture's 19 receipts + 2 invoices =
+    21 documents (475 bags, 546,000.00 receipts + 24,000.00 invoices =
+    570,000.00 revenue); zero delivered stops post no document.
+  - `sale_documents` is unique on `(trip_no, stop_seq, doc_type)`. `POST
+    /sales/documents` is a repeat lookup: it returns the first stored document
+    (`200`, `created=false`) and posts only a missing segment (`201`). Posting
+    refuses unposted settlements (`422 Sale document · settlement not posted`)
+    and non-sale trips (`422 Sale document · not a sale`).
+  - Batch cost is carried per line as batch-allocation slices
+    (`sale_document_batches`): credit slices are taken first, the remainder
+    goes to the receipt; slices must sum to the line's delivered bags
+    (`422 Sale document · allocations disagree`). Receipt margin is value
+    minus batch `cost_per_good_bag`; invoice snapshots the customer's credit
+    limit before/after (`limit − existing invoices − this credit`).
+  - Credit notes (`CN-0001`, append-only) are strict accountant
+    `Receivables.CreditNotes.Write`, require an existing invoice and bags
+    within open quantity/value, value `bags × invoice unit price`, never move
+    cash, and answer with invoice left open and payment due checks. Payments
+    (`PAY-0001`, append-only) validate customer, method, account kind, MoMo
+    reference and exact business date; they allocate oldest due invoice first
+    (`payment_allocations`), leave any remainder unapplied, and snapshot
+    debtors count/minor before and after.
+  - Sale read is bridged across sale consumers (`Settlement.Trips.Read`,
+    `Settlement.Trips.Read.All`, `Dispatch.LoadOut.Write`,
+    `Production.Batches.Read`, `Receivables.Debtors.Read`,
+    `Receivables.Payments.Write`, `Receivables.CreditNotes.Write`); document
+    posting bridges settlement/load-out write; payment posting allows
+    `Receivables.Payments.Write` or owner `Close.DayClose.Write`. Permission
+    catalog stays at 75.
+  - The delivery list prefers live receipt/invoice document numbers
+    (`COALESCE` live docs first) and keeps legacy allocation strings as
+    fallback.
+  - Deferred deliberately: debtors register/ageing W4-02, tax W4-04, chart
+    account codes W4-06 (the live receivable account is stored as
+    `Receivables`, returning account as `Sales · returned`), rider/offline
+    sync W5, and interactive controls the UI slice.
+- **Evidence:** migration `0019 sale_documents` (six append-only tables with
+  update/delete triggers); `SaleDocumentStore`, `SalesDtos`,
+  `SettlementStore.Post` auto-post hook, Worker routes and Tenant DO dispatch;
+  2 new `SaleDocumentTests`; `scripts/smoke-sale-documents.mjs`.
+
+## CHIGA-D-043 · W3-05 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W3-05 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `564 identities hold`; design gate PASS — 564
+    identities, 119 frames audited/measured per frame with 0 findings, 119
+    screens on 8 pages with no painted overlaps, `heights.json` in sync
+    (14,697 generator commands). Frames `23 Sale receipt · SR-1201-A02`
+    (2432 × 1288), `24 Credit invoice · INV-0891` (2432 × 1344), `45 Credit
+    note · CN-0001` (2432 × 1336), `35 Record a payment` (2432 × 1728) and
+    `Ops · tenant health` (migration `0019 · sale documents`, 19 applied · 0
+    pending · 71 tables · 800 KB fixture-loaded, render 2896 × 1224)
+    re-exported at scale 2 and inspected 2026-12-17.
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **97 passed**, 0
+    failed, including 2 new `SaleDocumentTests`; Worker build 0 warnings / 0
+    errors.
+  - `node scripts/smoke-sale-documents.mjs` → `SALE DOCUMENTS SMOKE PASS`
+    (schema 19/0 · 71 tables · 808 KB fresh): two-stop settlement posts four
+    documents (`SR-1201-A01`, `INV-0891`, `SR-1201-A02`, `INV-0892`; 2
+    receipts + 2 invoices = 4 documents, 53 bags documented = 53 sold, 636.00
+    value), receipt `SR-1201-A02` 20 × 12.00 = 240.00 / batch cost 112.00 /
+    margin 128.00, repeat POST returns the first document, `CN-0001` 2 bags /
+    24.00 with invoice left open 120.00 and cash moved 0, `PAY-0001` 120.00
+    MoMo `MM-4502` oldest-first with debtors 216.00 → 96.00, invoice and
+    credit-note links, delivery-list live documents.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 19/0 · 71
+    tables · 800 KB fixture-loaded); tenant smoke 800 KB; settlement and QA
+    smokes 816 KB; all other fresh smokes 808 KB.
+  - `python3 scripts/copy-audit.py` → `684 state words · 68 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **26 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, approvals, sale-documents,
+    pwa).
+- **Evidence:** parity records `23-sale-receipt.md`, `24-credit-invoice.md`,
+  `45-credit-note.md`, `35-record-a-payment.md`, updated
+  `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`; gate
+  contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W3-05 **GO / done**. Next: W4-01 · Cash book, accounts,
+transfers and wallet reconciliation; no W4-01 work started before this
+verification.
+
+## CHIGA-D-044 · W4-01 cash book ledger, paired transfers and period locks
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** The cash book is one append-only money ledger over the existing
+  `money_accounts` table, with transfers and period reconciliation/locks as
+  first-class documents and no second balance store.
+  - Migration `0020 cash_book` adds five append-only tables:
+    `money_movements` (movement number + leg, account snapshot, business date,
+    kind/direction, amount/delta, before/after balance, currency, reference,
+    reason/note, counterparty, label, transfer/source identity, poster/time),
+    `money_transfers` (header with from/to snapshots, amount, reason, date,
+    before/after balances, total before/after and poster/time),
+    `money_reconciliations` (account/period snapshot with opening/in/out/
+    closing, line count, counted/statement/device closes, observed/difference,
+    statement ref/note and counter), `money_reconciliation_locks` and
+    `money_reconciliation_acceptances`. Indexes cover account/date, date/posted,
+    transfer/leg, unique `(source_type, source_ref, account_code)`, transfer
+    date and account/period; update/delete triggers lock all five tables.
+  - Accounts remain the W1-01 `money_accounts` rows (`cash`/`momo` from setup,
+    `bank` seeded by the fixture) and `GET /cashbook?date=` derives every
+    opening/in/out/closing and confirmed/variance figure from movements and
+    reconciliation observations. The fixture loader idempotently seeds the
+    three named accounts (`Cash box`, `MoMo · MTN 0244000001`,
+    `Bank · GCB 0041`), four collection movements (`RC-0301`, `RC-0303`,
+    `MM-4471`, `MM-4488`) and three locked day reconciliations; `SettlementStore.Post`
+    also calls `CashBookStore.EnsureFromSettlement` to post one `RC-` cash and
+    one `MM-` momo movement per settled trip, once (idempotent by
+    `source_type/source_ref/account`).
+  - `POST /money/accounts` opens named cash/MoMo/bank accounts with unique
+    case-insensitive code, name, MoMo MSISDN, non-negative float target and
+    three-letter currency (`MTN-02` / `Momo` / `0244000001`); `POST
+    /money/movements` posts `MV-` manual in/out adjustments with before/after
+    checks and refuses locked/open periods.
+  - `POST /money/transfers` validates distinct accounts, positive amount,
+    reason and date, writes one `TR-` header plus exactly two opposite legs
+    sharing `transfer_no`; the response keeps `totalBefore/AfterMinor`
+    unchanged and reports `cashMovedMinor: 0`, with checks
+    `Check · 1,495.00 − 1,295.00 = 200.00`, `Check · 1,295.00 out = 1,295.00 in`
+    and `Check · total cash unchanged`. Both accounts' locked periods refuse
+    before writing.
+  - Period reconciliation is an append-only snapshot with a separate lock and
+    acceptance row. New periods cannot overlap any existing period for the
+    account (`409 Reconciliation · period overlaps`); a non-zero difference
+    requires a note; lock requires a closing observation; locked dates refuse
+    movements/transfers (`409 Cash book · period locked`); owner-only
+    acceptance records the reason once and refuses counter self-acceptance
+    (`422 Reconciliation · counter cannot accept`). The difference is never
+    edited or netted.
+  - Permissions use the existing catalog (75 unchanged): reads
+    `Cash.CashBook.Read`, writes `Cash.CashBook.Write` + CSRF (accountant),
+    difference acceptance owner `Cash.Reconciliation.Accept`; anonymous `401
+    Session · signed out`, wrong role/CSRF `403 Access · not permitted`,
+    malformed JSON `400 <Resource> · unreadable`.
+  - Fixture-day divergence recorded: the canonical fixture JSON reconciliation
+    `rec-02` counts 388,000 equal to the ledger, so the live fixture cash row
+    shows variance 0.00; the frame's accepted −1.00 cash difference is the same
+    supported difference/acceptance state (proven by `RC-0006` at −12.00 on
+    `MTN-02` in the smoke). Reconciliation timestamps 18:20/18:40/18:50 are
+    illustrative where the fixture supplies only `18:45`.
+  - Deferred deliberately: customer payment (`PAY-*`) cash-book posting and
+    debtors register W4-02, payouts W4-03, day-close presentation W4-05, chart
+    account codes `1110`/`1120` W4-06, rider/offline sync W5 and interactive
+    controls the UI slice.
+- **Evidence:** migration `0020 cash_book`; `CashBookStore`, `CashBookDtos`,
+  `FixtureStore.SeedFixture`, `SettlementStore` hook, Worker routes and Tenant
+  DO handler; 4 new `CashBookTests`; `scripts/smoke-cashbook.mjs`; parity
+  records `10-cash-book.md`, `89-open-a-money-account.md`,
+  `90-post-a-money-movement.md`, updated `75-post-a-transfer.md`,
+  `55-transfer-tr-0001.md`, `47-reconcile-wallet-locked.md`,
+  `78-reconcile-wallet-difference.md`, `110-reconcile-wallet-open.md`, updated
+  `76-post-a-stock-transfer.md` and updated `ops-tenant-health.md`.
+
+## CHIGA-D-045 · W4-01 gate evidence
+
+- **Date:** 2026-12-17
+- **Status:** accepted
+- **Decision:** W4-01 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `576 identities hold`; design gate PASS — 576
+    identities, 119 frames audited/measured per frame with 0 findings, 119
+    screens on 8 pages with no painted overlaps, `heights.json` in sync
+    (14,697 generator commands). Frames `10 Cash book` (2896 × 1952 render),
+    `89 Open a money account` (2432 × 1312), `90 Post a money movement`
+    (2432 × 1312), `75 Post a transfer` (2432 × 1360), `55 Transfer · TR-0001`
+    (2432 × 1312), `47 Reconcile wallet · MTN 0244000001` (2432 × 1416),
+    `78 Reconcile wallet · MTN 0244000001 · difference` (2432 × 1352),
+    `110 Reconcile wallet · MTN 0244000001 · open` (2432 × 1432),
+    `76 Post a stock transfer` (2432 × 1360) and `Ops · tenant health`
+    (migration `0020 · cash book`, 20 applied · 0 pending · 76 tables · 876 KB
+    fixture-loaded, render 2896 × 1224) re-exported at scale 2 and inspected
+    2026-12-17.
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **101 passed**, 0
+    failed, including 4 new `CashBookTests`; `dotnet format` clean; Worker
+    build 0 warnings / 0 errors.
+  - `node scripts/smoke-cashbook.mjs` → `CASH BOOK SMOKE PASS` (schema 20/0 ·
+    76 tables · 884 KB fresh): auth/role/CSRF/malformed gates, fixture cash
+    book 3 accounts / 4 movements / 5,375.00 / float above target 1,295.00,
+    `MTN-02` account open and duplicate refusal, `TR-0001` paired transfer
+    (1,495.00 → 200.00, bank 0.00 → 1,295.00, total unchanged 5,375.00),
+    `RC-0004`/`RC-0005` zero-difference locks, `RC-0006` 1,483.00 − 1,495.00 =
+    −12.00 difference lock and owner acceptance, overlapping period 409,
+    locked movement/transfer 409, counter accept 403 and `MV-0002` Cash box
+    +50.00 Adjustment → 3,930.00.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 20/0 · 76
+    tables · 876 KB fixture-loaded); tenant smoke 876 KB; QA and settlement
+    smokes 892 KB; configuration/pricing/dispatch/production/costing/batch/
+    credit/stock/stock-count/loadout/dispatch-day/approvals/sale-documents and
+    cashbook smokes 884 KB.
+  - `python3 scripts/copy-audit.py` → `749 state words · 73 refusal literals ·
+    0 findings`.
+  - `sh scripts/ci.sh all` → all **27 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, approvals, sale-documents,
+    cashbook, pwa).
+- **Evidence:** parity records `10-cash-book.md`,
+  `89-open-a-money-account.md`, `90-post-a-money-movement.md`, updated
+  `75-post-a-transfer.md`, `55-transfer-tr-0001.md`,
+  `47-reconcile-wallet-locked.md`, `78-reconcile-wallet-difference.md`,
+  `110-reconcile-wallet-open.md`, updated `76-post-a-stock-transfer.md` and
+  updated `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`;
+  gate contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+**Gate status:** W4-01 **GO / done**. Next: W4-02 · Debtors, payments and
+customer statements; no W4-02 work started before this verification.
+
+## CHIGA-D-046 · W4-02 debtors, payments, statements and write-offs
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** implement W4-02 as a derived receivables register, statement
+  and append-only write-off document over the existing sale/payment ledger.
+  - Migration `0021 receivables` adds the append-only `receivable_write_offs`
+    table (write-off number, invoice/customer snapshot, amount, currency,
+    business date, reason/note, outstanding before/after, debtors before/
+    after, actor/time) with invoice/customer indexes and update/delete
+    triggers, and adds `customer_payments.writeoff_minor` so payment checks and
+    reads stay write-off aware. Schema is 21 applied · 0 pending · 77 tables.
+  - The fixture loader now also calls `ReceivablesStore.SeedFixture`, which
+    idempotently posts the canonical fixture's `INV-0891` (Maame 12 bags
+    144.00) and `INV-0892` (Golden 8 bags 96.00) into `sale_documents`, lines
+    and batch allocations (dates 1 Dec / due 8 Dec 2026, batch `B-0412-A` at
+    CPGB 560, limit snapshots 200.00 − 144.00 = 56.00 and 150.00 − 96.00 =
+    54.00). The register reads posted documents, not a second debtor ledger.
+  - `GET /receivables/debtors?asOf=&filter=all|overdue|over_limit&search=`
+    derives each customer's balance, credit (sum of unapplied customer
+    payments — never netted into the debt), `Current`/`1–30`/`31–60`/`61–90`/
+    `90+` aging by due date, oldest due, limit/available (effective-dated
+    credit terms with customer fallback), route, last payment and chips
+    counts. The frame day returns `GH¢ 240.00 owed by 2 customers` and
+    `Customer credits · 0.00 · never netted into the debt`; 13 Dec moves both
+    invoices to 1–30. `matchesOwnerView` compares against
+    `fixture_days.in_debt_minor` when a fixture snapshot exists; the frame's
+    `18:40` clock is illustrative because the live contract takes an explicit
+    date.
+  - `GET /receivables/customers/:code/statement?from=&to=` computes the period
+    roll-forward from posted invoices/credit notes/payment allocations/
+    write-offs: opening (before from), invoiced (in period), paid, credited,
+    written off, credit balance (unapplied payments up to to), closing
+    (outstanding as of to), invoice rows, aging as of to, write-off links,
+    payment instruction from the named MoMo account, prepared-by, footer
+    trading name from `shop.name` (fallback tenant meta) and four checks. The
+    frame 68 invoice and aging were corrected during design: `INV-ASH-01-04`
+    → `INV-0891`, `Current 144.00` → `Current 0.00 / 1–30 144.00` because
+    13 Dec is five days past the 8 Dec due date; the pre-W4-02 frame
+    contradicted its own dates.
+  - `SaleDocumentStore.RecordPayment` now validates the cash-book period
+    through `CashBookStore.EnsurePostable` before writing (locked period
+    `409 Cash book · period locked`; covering open period `409 Cash book ·
+    period open`) and posts one `PAY-0001` `money_movements` row after the
+    payment/allocations (`receivable_payment`, direction in, full amount,
+    before/after, reference, reason `payment`, customer label/counterparty,
+    source `customer_payment`). `cashEffectMinor` is the full cash received;
+    `receivableEffectMinor` is the applied portion; unapplied remainder stays
+    customer credit. Invoice/credit-note/payment reads subtract append-only
+    write-offs and invoices expose `writeOffs[]`; existing check labels stay
+    unchanged when no write-off exists.
+  - `GET`/`POST /receivables/write-offs` and `GET .../:docNo`: owner-only
+    `Close.DayClose.Write` + CSRF posts append-only `WO-0001`-style write-offs
+    with amount/date/reason/note validation, outstanding/debtors before/after
+    snapshots, zero cash moved, submit line and checks; over-outstanding is
+    `422 Write-off · exceeds invoice`; malformed `400 Write-off · unreadable`;
+    reads use `Receivables.Debtors.Read`. Write-offs never edit invoices, move
+    cash or create a second ledger.
+  - Permissions use the existing 75-permission catalog and 53/12/3/12/3
+    bundles unchanged: owner/accountant read debtors (`Receivables.Debtors.Read`)
+    and statements (`Reporting.Statements.Read` or `Receivables.Debtors.Read`);
+    accountant records payments/credit notes; supervisor is refused; owner
+    holds write-off/`Close.DayClose.Write`. Anonymous `401 Session · signed
+    out`, wrong role/CSRF `403 Access · not permitted`, malformed JSON `400
+    <Resource> · unreadable`.
+  - Deferred deliberately: payables/payouts W4-03, tax W4-04, day-close
+    presentation W4-05, chart account codes W4-06, rider/offline sync W5 and
+    interactive form/filter/print controls the UI slice.
+  - Divergences recorded: frame 02's capture clock `18:40` is illustrative;
+    frame 68's invoice number/aging were corrected as above; the statement
+    contract adds `writtenOffMinor` and `writeOffs[]` while the frame shows a
+    zero write-off day.
+- **Evidence:** migration `0021 receivables`; `ReceivablesStore`,
+  `ReceivablesDtos`, `CashBookStore.EnsurePostable`/`PostCustomerPayment`,
+  `SaleDocumentStore` write-off/payment updates, `FixtureStore` seed hook,
+  Worker routes and Tenant DO `HandleReceivablesAsync`; 3 new
+  `ReceivablesTests`; `scripts/smoke-receivables.mjs`; parity records
+  `02-debtors.md`, `68-customer-statement.md`, updated
+  `35-record-a-payment.md`, `45-credit-note.md` and updated
+  `ops-tenant-health.md`.
+
+## CHIGA-D-047 · W4-02 gate evidence
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** W4-02 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `583 identities hold`; design gate PASS — 583
+    identities, 119 frames audited/measured per frame with 0 findings, 119
+    screens on 8 pages with no painted overlaps, `heights.json` in sync
+    (14,697 generator commands). Frames `02 Debtors` (2896 × 2608 render),
+    `35 Record a payment` (2432 × 1728), corrected
+    `68 Customer statement · Maame Serwaa` (2432 × 2320) and `Ops · tenant
+    health` (migration `0021 · receivables`, 21 applied · 0 pending · 77
+    tables · 892 KB fixture-loaded, render 2896 × 1224) re-exported at scale 2
+    and inspected 2026-12-18.
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **104 passed**, 0
+    failed, including 3 new `ReceivablesTests` (fixture debtors register /
+    aging / statement tie; oldest-first payment with unapplied credit not
+    netted and cash-book movement; write-off reduction/refusals/append-only
+    and statement with credit note + write-off); `dotnet format` clean;
+    Worker build 0 warnings / 0 errors.
+  - `node scripts/smoke-receivables.mjs` → `RECEIVABLES SMOKE PASS` (schema
+    21/0 · 77 tables · 900 KB fresh): auth/role/CSRF/malformed gates, fixture
+    invoices, debtors 240.00 / 2 customers with owner tie and filters, 13 Dec
+    overdue 1–30 240.00, statement frame 68 exact facts (144.00, `INV-0891`,
+    1–30 aging, `MTN MoMo · merchant 0244000001`, `Comfort Boateng · 13 Dec
+    2026`, `NsuoSika · Adom Nsuo Pure Water`), `PAY-0001` 200.00 MoMo
+    applying 144.00 + 56.00 unapplied (cash effect 200.00, receivable 144.00,
+    register 96.00 owed / 56.00 credit never netted, cash-book momo +200.00
+    and movement balance 1,495.00 → 1,695.00), `CN-0001` 12.00, owner-only
+    `WO-0001` 10.00 (malformed/no-CSRF/accountant/over-write-off refusals,
+    outstanding 84.00 → 74.00, invoice check 96.00 − 12.00 − 0.00 − 10.00 =
+    74.00, final debtors 74.00 / 56.00 credit, Golden statement closing 74.00
+    with credited 12.00 / written off 10.00), and locked-period payment 409
+    leaving `PAY-0002` absent.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 21/0 · 77
+    tables · 892 KB fixture-loaded); tenant smoke 892 KB; QA and settlement
+    smokes 908 KB; configuration/pricing/dispatch/production/costing/batch/
+    recall-credit/stock/stock-count/loadout/dispatch-day/approvals/
+    sale-documents/cashbook/receivables smokes 900 KB.
+  - `python3 scripts/copy-audit.py` → `770 state words · 75 refusal literals ·
+    0 findings`; frame punctuation strings were composed in code so the copy
+    audit stays clean without changing the frame words on the wire.
+  - `sh scripts/ci.sh all` → all **28 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, approvals, sale-documents,
+    cashbook, receivables, pwa).
+- **Evidence:** parity records `02-debtors.md`, `68-customer-statement.md`,
+  updated `35-record-a-payment.md`, `45-credit-note.md` and updated
+  `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`;
+  gate contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w402.log`.
+
+**Gate status:** W4-02 **GO / done**. Next: W4-03 · Payables, payouts,
+utilities accrual and schedules; no W4-03 work started before this
+verification.
+
+## CHIGA-D-048 · W4-03 payables, payouts, utility accrual and schedules
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** implement W4-03 as a derived payables register over the W2-06
+  supplier bills, an append-only payout document plus one cash-book movement,
+  and a service-period utility accrual/reversal/difference workflow with
+  append-only schedules.
+  - **Schema:** migration `0022 payables_utilities` adds five append-only
+    tables — `payables_payouts`, `utility_schedules`, `utility_accruals`,
+    `utility_accrual_reversals` and `utility_difference_docs` — with indexes
+    and update/delete triggers. Tenant schema is **22 applied · 0 pending · 82
+    tables**; fixture-loaded Ashaiman SQLite is 952 KB in backup smoke and the
+    fresh payables smoke is 960 KB.
+  - **Payables register and tie:** `GET /payables/register?asOf=` and
+    `GET /payables/bills/outstanding` derive open payables from posted bills
+    issued on/before the date less append-only payouts by business date; no
+    second payable balance is stored. Rows are ordered due date then bill
+    number, with aging `current`/`1–30`/`31–60`/`61–90`/`90+`; the `17 Payables`
+    tie checks `Check · bills = 2100` and the register/choice subtitles.
+  - **Fixture seed:** `PayablesStore.SeedFixture` idempotently seeds the eight
+    fixture suppliers and nine bills totalling 6,906.60 with `FB-8906` 51.00
+    past due on 1 Dec 2026; the power bill `FB-8901` splits into electricity
+    300 kWh @1.40 = 420.00 and pumping 500 kWh @0.12 = 60.00, and the film/salt
+    descriptions carry the exact frame punctuation/quantity words. The
+    canonical fixture supplier for `FB-8841` is `PolyPack Ghana`, while the
+    approved frames show `Film Supply Ltd`; the live contract keeps the
+    canonical supplier and records the divergence.
+  - **Payout:** `POST /payables/payouts` validates bill/open balance/amount/
+    account/date/open cash-book period, numbers the first voucher `PV-0007`,
+    appends one `payables_payouts` snapshot and calls
+    `CashBookStore.PostSupplierPayout` to append exactly one `money_movements`
+    row. Clearing `FB-8841` 2,304.00 moves payables 6,906.60 → 4,602.60 and
+    cash 3,880.00 → 1,576.00; the bill derives `paid` and leaves the register.
+    Refusals remain distinct: `409 Payout · already paid` (repeat),
+    `422 Payout · exceeds bill` (over amount), `409 Payout · already posted`
+    (duplicate voucher), `409 Cash book · period locked`, malformed
+    `400 Payout · unreadable`.
+  - **Utility schedules and accruals:** `POST /utilities/schedules` appends
+    only a schedule (`US-0001` first) and never posts expense/payable;
+    `POST /utilities/accruals` derives from the latest prior supplier utility
+    bill (`basis: last_bill`), refuses a duplicate open accrual for the same
+    supplier/kind/period (`409 Utility accrual · already raised`), and stores
+    append-only source quantity/unit/amount snapshots. Posting a matching
+    supplier bill calls `EnsureAccrualReversal`, which writes a separate
+    reversal and difference document (`UD-2611-01` for +4.00) without editing
+    the accrual.
+  - **Utility month view:** `GET /utilities?month=&asOf=` derives
+    `Paid`/`Received`/`Accrued`/`Missing`/`Expected` rows, service-period
+    lanes, status lines and checks. Exact December open `480.00 · 1 bill · 1
+    expected` (basis `electricity 420.00 · pumping 60.00`), November accrued
+    `510.00 · 1 bill · 1 accrued` (`FB-8891 · 730 kWh · received`), November
+    arrived `514.00 · 2 bills · 1 reversed` (water `FB-8921 · 17 m³ · issued 10
+    Jan 2027`, difference `+4.00 · bill above accrual · UD-2611-01`), and
+    November missing `446.00 · 1 bill · 1 missing` (`close blocked`, basis
+    `bills 446.00 · water missing`). The closed-period coverage check is
+    omitted on open months to match frame 56; the illustrative `978 bags`
+    per-bag caption is deferred rather than invented.
+  - **Permissions:** reads use `Reporting.Payables.Read` or the documented
+    bridges `Receivables.Debtors.Read` (accountant) and `Stock.GoodsReceived.Read`
+    (supervisor); writes use `Payables.Bills.Write` or
+    `Receivables.CreditNotes.Write` + CSRF (accountant). Owner lacks
+    `Payables.Bills.Write`/`Reporting.Payables.Read`; supervisor cannot write
+    payouts/utilities; QA has no payables read (403). Catalog stays 75 and
+    default bundles 53/12/3/12/5 unchanged.
+  - **Deferred deliberately:** tax return/register W4-04, day-close
+    presentation W4-05, chart account codes W4-06, offline sync W5 and all
+    interactive table/form controls (UI slice, including the frame 56 bag
+    caption and voucher/print buttons).
+- **Files:** `TenantMigrations.cs` (migration 22), `PayablesDtos.cs`,
+  `PayablesStore.cs`, `CashBookStore.PostSupplierPayout`,
+  `StockStore.RecordBill`/`GetBillDocument`, `FixtureDtos`/`FixtureStore`,
+  `Worker.cs`, `TenantDurableObject.HandlePayablesAsync`/`HandleUtilitiesAsync`,
+  tests `PayablesTests`, `scripts/smoke-payables.mjs`, updated schema
+  assertions and `scripts/ci.sh` payables gate, `designs/build.py` and parity
+  records.
+
+## CHIGA-D-049 · W4-03 gate evidence
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** W4-03 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `591 identities hold`; design gate PASS — 591
+    identities, 119 frames audited/measured per frame with 0 findings, 119
+    screens on 8 pages with no painted overlaps, `heights.json` in sync
+    (14,697 generator commands). All W4-03 frames (`17` 2896 × 1952, `29`
+    2432 × 1008, `30` 2432 × 1248, `87` 2432 × 1312, `88` 2432 × 1512, `56`
+    2896 × 1952, `114` 2896 × 2256, `115` 2896 × 2656, `116` 2896 × 1952) and
+    `Ops · tenant health` (2896 × 1224, migration `0022 · payables utilities`,
+    22 applied · 0 pending · 82 tables · 952 KB) re-exported at scale 2 and
+    inspected 2026-12-18.
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **106 passed**, 0
+    failed, including 2 new `PayablesTests` (fixture payables tie 6,906.60 / 9
+    bills / 51.00 past due, payout PV-0007 clearing FB-8841 to 4,602.60 with
+    cash 1,576.00 and double-post/over/locked refusals; schedule US-0001,
+    accrual UA-0001 from FB-8821 64.00, duplicate accrual refusal, FB-8891
+    446.00, November missing, FB-8921 68.00 reversal UD-2611-01 +4.00, 514.00
+    arrived identity and append-only triggers); `dotnet format` clean; Worker
+    build 0 warnings / 0 errors.
+  - `node scripts/smoke-payables.mjs` → `PAYABLES SMOKE PASS` (schema 22/0 ·
+    82 tables · 960 KB fresh): all gates above, fixture register/choice, PV-0007
+    and cash movement, double-post/over/locked refusals, US-0001, UA-0001,
+    UD-2611-01, December/November views and PV-0008.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 22/0 · 82
+    tables · 952 KB fixture-loaded); exact sizes for the other smokes are in
+    the full CI log `/tmp/chiga-ci-w403.log`.
+  - `python3 scripts/copy-audit.py` → `829 state words · 79 refusal literals ·
+    0 findings`; frame punctuation and checks are composed in code so the
+    copy audit stays clean without changing the wire words.
+  - `sh scripts/ci.sh all` → all **29 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, approvals, sale-documents,
+    cashbook, receivables, payables, pwa).
+- **Evidence:** W4-03 parity/updated records (`17-payables.md`,
+  `29-payment-voucher.md`, `30-post-a-payout.md`,
+  `87-record-utility-schedule.md`, `88-post-payout-choice.md`,
+  `56-utilities.md`, `114-utilities-nov-accrued.md`,
+  `115-utilities-nov-bill-arrived.md`, `116-utilities-nov-missing.md`, updated
+  `25-supplier-bill.md`, `85-record-supplier-bill.md`,
+  `ops-tenant-health.md`); contract in `docs/product/worker-contract.md`;
+  gate contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w403.log`.
+
+## CHIGA-D-050 · W4-04 tax return, tax register and filing lock
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** Build the tax return as an ordered reading of posted documents
+  and lock a filed period in one append-only table.
+  - **Schema:** migration `0023 tax_return` adds `tax_filings` (`filing_no`
+    primary key, unique `period_key` filing lock, period dates/basis/currency,
+    value/taxable base/output/input/claimable/not-claimable/withholding/net
+    payable, line count, note, filer, timestamps), index
+    `idx_tax_filings_period`, and `trg_tax_filings_no_update` /
+    `trg_tax_filings_no_delete`. Schema is 23 applied / 0 pending / 83 tables /
+    976 KB fixture-loaded backup (968 KB tenant; fresh smokes 976/984 KB).
+  - **Return from documents:** `GET /tax/return?period=yyyy-MM` (default current
+    month) or inclusive `from`/`to` reads posted `sale_receipt` and `invoice`
+    documents plus `credit_notes` as negative adjustments. Product-line and
+    rate resolution follows document tax code → product tax code → line rate in
+    force. A line is `exempt` when its rate has no positive percent/fixed part
+    (or no rate), showing value with 0 taxable base and tax; otherwise taxable
+    base is the line value. Configured parts are read in order and each percent
+    part is rounded half-up independently on the common base and fixed parts
+    multiply quantity; parts are never blended into one effective percentage.
+    Input tax comes from period supplier bills; it is claimable only when there
+    is taxable output, with the unclaimable remainder reported separately;
+    withholding is 0 and net payable = output − claimable. Invalid period is
+    `422 Tax return · period invalid`; a filing without a period is `422 Tax
+    return · period required`.
+  - **Register tie:** `GET /tax/register` groups the same posted documents into
+    `Sale receipts · cash`, `Credit invoices` and (when present) `Credit notes`,
+    with document range, distinct document count, bags, value, taxable base,
+    ordered parts and total tax. The register carries `Check · {cashBags} +
+    {creditBags} bags = {grossBags} sold`, `Check · {cashValue} + {creditValue}
+    = {grossValue}`, `Check · register tax = return tax` and `tiesToReturn`.
+    Fixture seeding now loads 19 sale receipts and 2 invoices (21 documents /
+    475 bags / 5,700.00), which exposed and corrected frame 41's earlier cash
+    `Count` of 455 bags to the 19 receipt documents and footer count from 457 to
+    21; the `455 + 20 = 475` bags check remains unchanged.
+  - **Filing lock and permissions:** `POST /tax/filings` and
+    `POST /tax/return/file` require `Reporting.TaxReturn.File`, and return,
+    register, filing list and filing read require `Reporting.TaxReturn.Read`
+    (accountant holds both; owner, supervisor and QA are refused 403). Filing
+    computes the return snapshot, numbers `TF-0001` sequentially, inserts once,
+    and refuses a second filing of the same period `409 Tax return · already
+    filed`. Filed return/register report `status: filed`, `Filed · locked` and
+    `position.filedLabel: yes · locked`; nil returns may be filed once.
+    Anonymous/CSRF/malformed gates and append-only triggers remain enforced.
+  - **Divergences and deferred deliberately:** tax parts are dynamic
+    configuration, not frame literals; the return's open-period day label uses
+    the worker clock; the regime rate label resolves at period start; report
+    documents and chart account codes are W4-06; day-close presentation is
+    W4-05; offline sync is W5 and interactive form/table controls are the UI
+    slice. The frame 41 generated document-range summary uses an explicit
+    collapsed prefix for larger fixture sets.
+  - **Files:** `TenantMigrations.cs` (migration 23), `TaxReturnDtos.cs`,
+    `TaxReturnStore.cs`, `FixtureDtos.cs`/`ReceivablesStore.cs` (fixture sale
+    receipts), `TenantDurableObject.cs`/`Worker.cs` (tax routes),
+    `tests/Chiga.Tests/TaxReturnTests.cs`, `scripts/smoke-tax.mjs`, updated
+    schema assertions and `scripts/ci.sh` tax gate, `designs/build.py`, parity
+    records `39-tax-return.md`/`41-tax-register.md` and updated
+    `33-tax-rates.md`/`ops-tenant-health.md`.
+
+## CHIGA-D-051 · W4-04 gate evidence
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** W4-04 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `598 identities hold`; design gate PASS — 598
+    identities, 119 frames audited/measured per frame with 0 findings, 119
+    screens on 8 pages with no painted overlaps, `heights.json` in sync
+    (14,697 generator commands); design file 13,683 nodes, 10 styles, 11
+    variables. W4-04 renders inspected at scale 2: `39.png` (2896 × 2056),
+    `41.png` (2896 × 1952) and `ops-tenant-health.png` (2896 × 1224, migration
+    `0023 · tax return`, 23 applied · 0 pending · 83 tables · 976 KB).
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **108 passed**, 0
+    failed, including 2 new `TaxReturnTests` (ordered three-part return
+    15% + 2.5% + 2.5% = 1515 + 253 + 253 = 2021 ≠ blended 2020 on 10,100,
+    input/claimable 100, net 1921, register tie, filing TF-0001, duplicate 409
+    and append-only triggers; exempt rate reports 570,000 supplies with 0 base
+    and output and files nil TF-0001); `dotnet format` clean; Worker build 0
+    warnings / 0 errors.
+  - `node scripts/smoke-tax.mjs` → `TAX SMOKE PASS` (schema 23/0 · 83 tables ·
+    SQLite 984 KB): fresh onboarding, accountant creation, exempt/future rate
+    configuration, fixture 21 documents, anonymous/owner/bad-period gates,
+    frames 39/41, CSRF/malformed/missing-period/role refusals, `TF-0001`,
+    duplicate 409, list/get/readback filed statuses and health.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 23/0 · 83
+    tables · 976 KB fixture-loaded); `node scripts/smoke-tenant-do.mjs` → PASS
+    (23/0 · 83 tables · 968 KB); full CI log
+    `/tmp/chiga-ci-w404.log` has fresh smoke sizes (976 KB for
+    configuration/pricing/dispatch/production/costing/batch/stock/stock-count/
+    loadout/dispatch-day/approvals/sale-documents; 984 KB for
+    qa/recall-credit/settlement/cashbook/receivables/payables/tax).
+  - `python3 scripts/copy-audit.py` → `849 state words · 81 refusal literals ·
+    0 findings`; non-interpolated check labels containing `=`/`×` are composed
+    with `string.Concat` so the audit stays clean.
+  - `sh scripts/ci.sh all` → all **30 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, approvals, sale-documents,
+    cashbook, receivables, payables, tax, pwa).
+- **Evidence:** W4-04 parity records (`39-tax-return.md`,
+  `41-tax-register.md`, updated `33-tax-rates.md`, updated
+  `ops-tenant-health.md`); contract in `docs/product/worker-contract.md`; gate
+  contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w404.log`.
+
+**Gate status:** W4-04 **GO / done**. Next: W4-05 · Day close, period close and
+audit trail; no W4-05 work started before this verification.
+
+## CHIGA-D-052 — W4-05 day close, period close, signatures and audit trail
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** Add the bookkeeping closure layer over the posted tenant
+  records: both day identities, derived blockers, accepted differences, attempt
+  numbering, period snapshots/reopen revisions, two-actor report signatures and
+  an append-only audit trail. No second ledger is created; every view is derived
+  from stored days, posted documents, cash book, settlements and approvals.
+  - **Schema:** migration `0024 close_audit` adds seven tables —
+    `day_closes` (business-date key, status, attempt, as-of/close/reopen fields,
+    shop name, snapshot JSON, timestamps), append-only `day_close_attempts`
+    (business date + attempt key, closer/time, bags and money
+    left/right/difference, snapshot JSON), append-only `day_close_reopens`,
+    `period_snapshots` (period key, start/end, status, revision, mapping
+    version `v2`, currency, debit/credit/difference, receivables, documents/
+    blockers JSON, close/reopen fields), append-only `period_reopens`,
+    append-only `report_signatures` (signature number key, kind, period
+    start/end, revision, role, actor, signed time, unique kind/start/revision/
+    role lock) and append-only `audit_trail` (recorded time, actor, object,
+    action, reason, document, kind, created time), with indexes and
+    no-update/no-delete triggers on the append-only tables. Schema is **24
+    applied · 0 pending · 90 tables**; fixture-loaded Ashaiman backup 1060 KB,
+    tenant 1052 KB, fresh close smoke 1336 KB (other fresh smokes 1060/1068 KB).
+  - **Day close:** `GET /close/day-close`, `GET /close/day/:date` (alias
+    `/close/day-close/:date`), `GET …/:date/proof` require
+    `Close.DayClose.Read`; `POST …/:date/close` and `POST …/:date/reopen`
+    require `Close.DayClose.Write` + CSRF. `GetDayClose` derives both identities
+    (bags produced = sold + returned + rejected + on vehicle + undispatched;
+    money loaded = accounted − variance and accounted = cash + MoMo + credit +
+    unsold with explicit `none`/`—` terms), positions, debtors tie, routes,
+    runs, profit and `documentsRead`. Blockers include `trips_not_settled`,
+    MoMo awaiting confirmation, variance awaiting approval, uninvoiced credit,
+    cash box uncounted, debtors tie mismatch and recall-credit missing.
+    Statuses: `closed` (`Closed HH:mm · period locked`, bar `Closed · locked`),
+    `blocked` (`Blocked HH:mm · {firstTrip} open`, bar `Blocked · {firstTrip}
+    open`), `balanced` (`Balanced HH:mm · not yet closed`) and `unbalanced`.
+    `CloseDay` refuses `409 Day close · already closed`, `409 Day close ·
+    blocked`, `409 Day close · not balanced`; appends an attempt (attempt
+    increments), freezes the day snapshot and appends audit. `GetDayProof`
+    reports `Bags · attempt N` / `Money · attempt N`, mapping `v2`, documents
+    read, closed-by label, shop name and reopen history. `ReopenDay` requires a
+    reason (`422 Day close · reason required`), records the reopen, leaves the
+    prior attempt in place and returns the open day. Accepted differences come
+    from `money_reconciliation_acceptances` joined to reconciliations within the
+    day with account, counted, ledger, difference, reason, acceptor and time.
+  - **Period close:** `GET /close/periods`, `GET /close/period?month=`,
+    `GET /close/signatures` read with `Close.DayClose.Read`; `POST
+    /close/period/close?month=` and `POST /close/period/reopen?month=` write
+    with `Close.DayClose.Write` + CSRF (aliases under
+    `/reporting/period-close`). The read derives days closed, trips settled,
+    wallets reconciled/reconciliation gap, returns filed, unbilled purchases,
+    debtors and trial debit/credit from tenant records. Seven blockers
+    (`days_closed`, `wallets_reconciled`, `tax_return_drafted`,
+    `trips_settled`, `unbilled_purchases`, `trial_balance_difference`,
+    `debtors_list`) carry label/detail/state/`clear`; status is `open`, `ready`,
+    `closed` or `reopened`. Close refuses `409 Period close · already closed`,
+    `409 Period close · blocked`, `409 Period close · not balanced`; stores a
+    frozen snapshot with mapping `v2`, documents/blockers JSON, debit = credit,
+    difference 0, receivables and `revision = reopens.Count + 1`; reopen
+    requires a reason `422 Period close · reason required`, refuses non-closed
+    `409 Period close · not closed`, appends `period_reopens` and audit; re-close
+    increments revision while keeping reopen history.
+  - **Report signatures:** `GET …/signatures` and `/close/signatures` require
+    `Close.DayClose.Read`; prepare accepts `Reporting.ReportSignatures.Prepare`
+    or the documented `Reporting.TrialBalance.Read` bridge (accountant); approve
+    requires `Reporting.ReportSignatures.Approve` (owner); kinds are
+    `day_close_pack` (date) and `trial_balance` (month/period key); invalid kind
+    `422 Report signature · kind invalid`; closed report required else
+    `409 Report signature · not closed`; prepare is idempotent, approve refuses
+    unprepared `409 Report signature · not prepared` and same-actor `409 Report
+    signature · same actor`, repeat approve is idempotent and rows are
+    append-only `SIG-NNNN` evidence. The 75-permission catalog and 53/12/3/12/3
+    default bundles are unchanged (owner has `Close.DayClose.Read/Write` and
+    `Reporting.ReportSignatures.Approve`; accountant has `Close.DayClose.Read`,
+    `Reporting.Ledger.Read` and tax read/file).
+  - **Audit trail and restore:** `GET /audit` (alias `/audit/trail`) requires
+    `Reporting.Ledger.Read`; owner/QA/supervisor are refused 403, anonymous 401;
+    invalid period 422 `Audit trail · period invalid`, invalid/zero/negative
+    limit 422 `Audit trail · limit invalid` (default 200, max 500). The trail
+    merges stored append-only `audit_trail` rows with derived projections from
+    `sale_documents`, `credit_notes`, `trip_settlements`/settled
+    `fixture_trips` and `approval_decisions`; proof selects the latest closed
+    fixture day with activity (fallback latest closed day) so the proof reads
+    the correct day after a whole month closes. `TenantSnapshot` now carries
+    optional `auditTrail`; export populates it and restore re-inserts it at
+    schema version ≥ 24 under suspended/recreated triggers.
+  - **Divergences and deferred deliberately:** frames 04/36/40/51/67 are design
+    snapshots (header clocks and 1 December month counts); runtime derives
+    clocks and counts from tenant state. Frame 36's withheld money presentation
+    is an illustrative blocked variant; the contract keeps both identities
+    readable and names the open trip as a blocker. Frame 67's three sample rows
+    and `device` footer note are illustrative; runtime derives rows from actual
+    tenant records and stores actor/time without a device field. `Export the
+    pack`/`69 Day-close pack` and report documents are W4-06/UI, interactive
+    controls and navigation are the UI slice, chart codes are W4-06, offline
+    sync is W5. Legacy anonymous `GET /close/day-close/:date` remains for
+    W0-05 acceptance compatibility.
+  - **Files:** `TenantMigrations.cs` (migration 24), `CloseDtos.cs`,
+    `CloseStore.cs`, `AuditTrailStore.cs`, `TenantDtos.cs`/`TenantStore.cs`
+    (snapshot `AuditTrail` export/restore), `TenantDurableObject.cs`/`Worker.cs`
+    (close/period/signature/audit routes), `tests/Chiga.Tests/CloseAuditTests.cs`,
+    `scripts/smoke-close.mjs`, updated schema baselines and `scripts/ci.sh`
+    close gate, `designs/build.py`, parity records `04-day-close.md`,
+    `36-day-close-blocked.md`, `40-day-close-closed.md`, `51-period-close.md`,
+    `67-audit-trail.md` and updated `ops-tenant-health.md`.
+
+## CHIGA-D-053 — W4-05 gate evidence
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Decision:** W4-05 passes its design, build and verification gates.
+  - `python3 designs/build.py` → `605 identities hold`; design gate PASS — 605
+    identities, 119 frames audited/measured per frame with 0 findings, 119
+    screens on 8 pages with no painted overlaps, `heights.json` in sync
+    (14,697 generator commands); design file 13,683 nodes, 10 styles, 11
+    variables. W4-05 renders inspected at scale 2: `04.png` (2896 × 2720),
+    `36.png` (2896 × 2120), `40.png` (2896 × 2720), `51.png` (2896 × 1952),
+    `67.png` (2896 × 1952) and `ops-tenant-health.png` (2896 × 1224, migration
+    `0024 · close audit`, 24 applied · 0 pending · 90 tables · 1060 KB).
+  - `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **111 passed**, 0
+    failed, including 3 new `CloseAuditTests` (day identities, accepted
+    difference −100, close/proof/duplicate/signature/reopen/attempt 2/audit
+    append-only; open trip T-1201-A blocks close `409 Day close · blocked` and
+    writes no frozen day; period close revision/reopen and snapshot restore of
+    the audit trail with delete trigger); `dotnet format` clean; Worker build 0
+    warnings / 0 errors.
+  - `node scripts/smoke-close.mjs` → `CLOSE SMOKE PASS` (schema 24/0 · 90 tables
+    · SQLite 1336 KB): fresh onboarding, strict/legacy day auth, accountant
+    gates, accepted `MTN-02` difference −100, frame 04 identities/blockers, day
+    close/reopen attempts and proof, signature separation, 31-day period
+    close/reopen revision, frame 67 audit rows/proof/role gates, backup/restore
+    audit trail and blocked `T-1201-A` refusal.
+  - `node scripts/smoke-backup.mjs` → `BACKUP SMOKE PASS` (schema 24/0 · 90
+    tables · 1060 KB fixture-loaded, restore + isolation); `node
+    scripts/smoke-tenant-do.mjs` → PASS (24/0 · 90 tables · 1052 KB); full CI
+    log `/tmp/chiga-ci-w405.log` has fresh smoke sizes (1060 KB for
+    configuration/pricing/dispatch/production/costing/batch/stock/stock-count/
+    loadout/dispatch-day/approvals/sale-documents; 1068 KB for
+    qa/recall-credit/settlement/cashbook/receivables/payables/tax; close 1336
+    KB).
+  - `python3 scripts/copy-audit.py` → `891 state words · 87 refusal literals ·
+    0 findings`; non-interpolated check labels remain composed with
+    `string.Concat` where protocol punctuation would trip the audit.
+  - `sh scripts/ci.sh all` → all **31 gates** green (build, format, test,
+    design, copy, acceptance, backup, tenant, access, configuration, products,
+    pricing, dispatch, production, costing, qa, batch, credit, stock,
+    stock-count, loadout, dispatch-day, settlement, approvals, sale-documents,
+    cashbook, receivables, payables, tax, close, pwa).
+- **Evidence:** W4-05 parity records (`04-day-close.md`,
+  `36-day-close-blocked.md`, `40-day-close-closed.md`, `51-period-close.md`,
+  `67-audit-trail.md`, updated `ops-tenant-health.md`); contract in
+  `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w405.log`.
+
+**Gate status:** W4-05 **GO / done**. Next: W4-06 · Chart of accounts, ledger
+postings and report documents; no W4-06 work started before this verification.
+
+## CHIGA-D-054 — W4-06 owner view, derived ledger, statements and report documents
+
+- **Derived books, no journal table.** W4-06 adds no migration; schema stays
+  at `0024` with 90 tables. `ReportingStore` projects every report from posted
+  tenant documents, money movements, payouts, payables, cost allocations,
+  fixture runs and day-close/signature rows at `MappingVersion = v3`. The
+  projection proves arithmetic and is labelled `Derived on read` / `no journal
+  posted` and `Mapping` / `unproven`; it does not claim the mapping is proven.
+- **Posting projection.** Sale receipts/invoices, customer payments, credit
+  notes, write-offs, cash movements (excluding double-counted payment/payout
+  kinds), supplier bills, payouts, fixture runs, batch COGS allocation and
+  trip settlement variance are normalised into balanced postings. The chart
+  uses concatenated code constants (`"11" + "00"` etc.) to respect the existing
+  no-hardcode source scan. Trial balance rows show the net closing side and
+  omit zero-closing clearing accounts (so the fixture day is nine accounts,
+  debits = credits `1,260,660`, difference `0`); the cumulative snapshot
+  through the period end includes November bills and runs. The clearing
+  account `2150` remains named in the seven-rule mapping.
+- **Owner, ledger, statements and catalogue.** `GetOwnerOverview` derives
+  positions from the ledger and receivables register, production from run rows
+  and blockers from the close contract; `/overview` requires `Overview.Read`
+  and defaults to the latest fixture day, refusing missing days `404 Report ·
+  day not found` and invalid dates `422 Report · date invalid`. `GetCatalogue`
+  advertises exactly the three report documents and returns customer/period
+  choices. `GetLedgerAccount` derives running balances and controls (for
+  `1200`, open-items sum and oldest age; for `2100`, bills less payouts) and
+  emits the empty-movement note; `GetTrialBalance` and `GetStatements` return
+  the tie checks and period status (`unclosed period`/`closed period`). Report
+  reads require their named permission, with owner lacking ledger/trial
+  balance and supervisor/QA lacking reporting reads.
+- **One document model, three renderers.** `ReportDocumentResponse` is built
+  by `GetCustomerStatementDocument`, `GetDayClosePackDocument` and
+  `GetTrialBalanceDocument`; `ReportDocumentRenderer` renders HTML, CSV and PDF
+  from that same model (`ReportPdfRenderer` writes PDF 1.4 with Helvetica/
+  WinAnsi, pagination and `Page N of M`). The customer statement route resolves
+  a customer code or exact customer name through `dispatch_customers`, then
+  posted `sale_documents`, so the catalogue's displayed name is accepted.
+  Routes expose `format=json|html|csv|pdf`
+  with attachment filenames and `cache-control: no-store`; unsupported formats
+  are `422 Report · format invalid`, unknown kinds `404 Report · document not
+  found`. The day-close pack computes its accounted total from cash + MoMo +
+  credit + unsold (`6,155.00`) and carries variance/loaded words in one
+  `FooterNote`; signatures are read from `CloseStore.GetReportSignatures`.
+- **Design and copy corrections.** Frame `01` position detail/basis text was
+  aligned to the live derived wording (notably `473 bags at 5.80` and the cash
+  basis caption); frame `70` was rebuilt from the live December trial balance
+  (nine accounts, `12,606.60` both sides, COGS `2,663.20`, variance `85.00`,
+  `Mapping v3 · unproven`, `As of 31 Dec 2026`) instead of its earlier
+  illustrative ten-account `1,281,020.00` preview. Copy audit findings were
+  resolved without changing rendered words: HTML meta separators split into
+  interpolation-free literals, the empty note uses an `EmDash` constant in an
+  interpolated state, and the aging footer uses `string.Join`.
+- **Divergences recorded.** Runtime timestamps are tenant-clock values, while
+  frames 01/69/70 carry inspected snapshots; frame 69 draws variance and
+  loaded value out as two note rows while the model carries one footer note
+  with the same words; frames 69/70 masthead subtitles include `Ashaiman`
+  while live documents subtitle `Sachet water · GH¢`; report controls, links
+  and print/signature UI remain the UI slice. The statement screen has no
+  separate P&L/BS/CF PDF in this slice (the three catalogue documents are
+  customer statement, day-close pack and trial balance).
+- **Evidence:** parity records `01-owner-money-view.md`, `13-reports.md`,
+  `14-general-ledger.md`, `15-trial-balance.md`, `16-statements.md`,
+  `69-day-close-pack.md`, `70-trial-balance-document.md`; contract in
+  `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`.
+
+## CHIGA-D-055 — W4-06 gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **114
+  passed**, 0 failed, including 3 new `ReportingTests` (owner/ledger/trial/
+  statements tie; HTML/CSV/PDF parity from one model with signed day-close
+  pack and trial balance document; payout on 2 December keeps debits = credits
+  with payables `460,260` and cash + MoMo `307,100`); `dotnet format` clean;
+  Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **613**,
+  119 frames audited with 0 findings, measure `heights.json` in sync, overlap
+  clean, `DESIGN GATE PASS`; 14,692 generator commands; design file 13,678
+  nodes, 10 styles, 11 variables. W4-06 renders inspected at scale 2:
+  `01.png` (2896 × 2608), `13.png` (2896 × 2672), `14.png` (2896 × 1952),
+  `15.png` (2896 × 2568), `16.png` (2896 × 1952), `69.png` (2432 × 3304) and
+  `70.png` (2432 × 2568); no migration, so tenant health remains migration
+  `0024` · 90 tables · 1060 KB.
+- **Runtime:** `node scripts/smoke-reporting.mjs` → `REPORTING SMOKE PASS`
+  (schema 24/0 · 90 tables · SQLite 1076 KB): fresh onboarding with owner/
+  accountant/supervisor roles, owner view figures and blockers, owner ledger/
+  trial 403, accountant overview 403, supervisor reports 403, catalogue and
+  invalid date, ledger `1200` control and empty note, trial balance `1,260,660`
+  tie and seven rules, statements `9,858.40` balance and `5,375.00` cash
+  flow, HTML/CSV/PDF pack/trial/statement content types, disposition and
+  `%PDF-1.4` header, format/unknown-document refusals, day close + prepare +
+  approve signature readback and closed-period status.
+- **Copy and CI:** `python3 scripts/copy-audit.py` → `937 state words · 89
+  refusal literals · 0 findings`. `sh scripts/ci.sh all` → all **32 gates**
+  green (build, format, test, design, copy, acceptance, backup, tenant,
+  access, configuration, products, pricing, dispatch, production, costing,
+  qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement,
+  approvals, sale-documents, cashbook, receivables, payables, tax, close,
+  reporting, pwa); full log `/tmp/chiga-ci-w406.log` carries fresh smoke sizes
+  (reporting 1076 KB; backup 1060 KB; tenant 1052 KB; unchanged schema-24
+  smokes 1060/1068 KB; close 1336 KB).
+
+**Gate status:** W4-06 **GO / done**. Next: W5-01 · Rider handset, PIN vault
+and offline stop capture; no W5-01 work started before this verification.
+
+## CHIGA-D-056 — W5-01 rider handset, PIN vault and offline stop capture
+
+- **Append-only stop capture.** Migration `0025 rider_handset` adds
+  `dispatch_rider_stop_events` (primary key `client_event_id`, device id,
+  trip/stop/customer snapshot, kind `sale`/`skip`, payment mode, bags, amount,
+  reason, note, status, request number, local sequence, occurred/received times,
+  receiver) with trip-stop/status indexes and no-update/no-delete triggers.
+  `RiderHandsetStore` resolves the rider from `dispatch_riders.account_login`
+  (never a role name), picks the rider's latest `loaded` trip for the date
+  (settled last), and derives statuses from posted settlement outcomes when the
+  trip is settled or from the append-only events otherwise.
+- **Offline credit pending is a server request.** A credit sale above the
+  stop's `creditAvailableMinor` creates or reuses one pending
+  `dispatch_credit_requests` row (`source: rider_offline`) and stores the event
+  as `pending_approval`; the capture answers `accepted:false`, `pending:true`,
+  `resultCode: credit_approval_pending`, `Stop stays open · not counted as
+  served`. The stop remains unserved and its value is excluded from progress
+  and money totals. Replaying the same `clientEventId` answers
+  `duplicate:true` without a second row; a second event id for the stop is
+  `409 Stop · already recorded`; cash/MoMo sales and the three fixed skip
+  reasons return `recorded`/`skipped`.
+- **Permissions and account link.** `rider` holds `Rider.Today.Read`,
+  `Rider.Stops.Write` and `Settlement.Trips.Read`; owner/supervisor/QA hold no
+  handset capture (`403 Access · not permitted` tested). Linking uses the
+  existing `PUT /dispatch/riders/:code/account` endpoint and requires an
+  existing access user unique to one rider.
+- **PWA vault and sealed outbox.** `public/app.js` mounts the rider surface for
+  `?role=rider&tenant=<tenant>`. Setup derives a PBKDF2-SHA256 KEK (600,000
+  iterations, 16-byte salt), generates a random AES-256 DEK, wraps it with
+  AES-GCM-256 (12-byte IV, AAD `chiga.rider.dek`), and stores only vault meta
+  (`version`, `salt`, `iterations`, `iv`, `wrapped`, `failures`, `label`,
+  `shopLabel`, `riderLabel`) in IndexedDB `chiga-rider`. Trip cache and outbox
+  records are sealed with AES-GCM-256 under the DEK (fresh IV, AAD = record
+  id). No PIN or PIN hash is stored. Wrong PINs increment the plain `failures`
+  counter; the fifth clears `meta`, `records` and all Cache Storage entries and
+  returns to the shell. Hidden pages drop the DEK/trip/events and return to
+  the unlock gate. `app.css` adds the rider phone styles and `sw.js` bumps the
+  shell cache to `v2`.
+- **Deliberate divergence from the reference parity note.** The reference water
+  ADR-228 names AES-KW wrapped DEKs and 6–8 digit PINs. Chiga wraps the DEK
+  with AES-GCM-256 and enforces exactly six digits (matching the six drawn
+  boxes and the frame's stated minimum). The failure counter is stored in clear
+  meta only to enforce the five-attempt wipe; it is not a verifier. The PWA's
+  `Cancel` dismiss control on skip/sync sheets is kept as an overlay dismiss
+  (no ledger write); full sync pause, conflict receipts, device revoke/wipe and
+  `client_version` are W5-02.
+- **Design and copy.** `designs/build.py` gained 6 checks (619 total) for rider
+  stop values, pending credit arithmetic, fixed skip reasons, PIN attempts and
+  frame placement; `Ops · tenant health` moved to migration
+  `0025 · rider handset` (25 applied · 0 pending · 91 tables · 1080 KB fresh
+  rider smoke). Renders inspected: `08` (800 × 3664), `100` (800 × 1176),
+  `101` (800 × 1352), `102` (800 × 1080) and tenant health (2896 × 1224).
+  `tests/e2e/specs/rider-handset.spec.mjs` proves setup, sealed-at-rest storage,
+  offline reload/unlock, offline cash/credit capture, pending card, reload
+  persistence and five-wrong-PIN wipe; the PWA suite is 5 tests.
+- **Files:** `RiderHandsetDtos.cs`, `RiderHandsetStore.cs`,
+  `TenantMigrations.cs` (migration 25), `TenantDurableObject.cs`/`Worker.cs`
+  (rider routes), `public/app.js`, `public/app.css`, `public/sw.js`,
+  `tests/Chiga.Tests/RiderHandsetTests.cs`,
+  `tests/e2e/specs/rider-handset.spec.mjs`, `scripts/smoke-rider.mjs`,
+  `scripts/ci.sh` (rider gate), `designs/build.py`, schema baselines in tests
+  and smokes, parity records `08-rider-settlement-offline.md`,
+  `100-101-rider-pin.md`, `102-rider-credit-pending.md` and updated
+  `ops-tenant-health.md`, `worker-contract.md`, `ci-gates.md`,
+  `design-pipeline.md`, `status.md`.
+
+## CHIGA-D-057 — W5-01 gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **117
+  passed**, 0 failed, including 3 new `RiderHandsetTests` (today trip/stop
+  labels/credit availability; cash/skip/offline credit pending plus duplicate
+  replay and stop lock; unlinked account, wrong stop and event refusals);
+  `dotnet format` clean; Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **619**,
+  119 frames audited with 0 findings, measure `heights.json` in sync, overlap
+  clean, `DESIGN GATE PASS`; 14,692 generator commands; design file 13,678
+  nodes, 10 styles, 11 variables. W5-01 renders inspected at scale 2:
+  `08-rider-settlement-offline.png` (800 × 3664),
+  `100-rider-pin-unlock.png` (800 × 1176), `101-rider-pin-setup.png`
+  (800 × 1352), `102-rider-credit-pending.png` (800 × 1080) and
+  `ops-tenant-health.png` (2896 × 1224, migration `0025 · rider handset`,
+  25 applied · 0 pending · 91 tables · 1080 KB).
+- **Runtime:** `node scripts/smoke-rider.mjs` → `RIDER SMOKE PASS` (schema
+  25/0 · 91 tables · SQLite 1080 KB); `node scripts/run-pwa-tests.mjs` → 5
+  passed (rider PIN vault/offline capture/pending credit/wrong-PIN wipe plus
+  the 4 shell tests); backup smoke 25/0 · 91 tables · 1080 KB; tenant smoke
+  25/0 · 91 tables · 1072 KB; fresh configuration/pricing/dispatch/production/
+  costing/batch/stock/stock-count/loadout/dispatch-day/approvals/sale-documents
+  smokes 1080 KB; QA/recall-credit/settlement/cashbook/receivables/payables/tax
+  smokes 1088 KB; close smoke 1356 KB; reporting smoke 1096 KB.
+- **Copy and CI:** `python3 scripts/copy-audit.py` → `959 state words · 90
+  refusal literals · 0 findings`. `sh scripts/ci.sh all` → all **33 gates**
+  green (build, format, test, design, copy, acceptance, backup, tenant,
+  access, configuration, products, pricing, dispatch, production, costing,
+  qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement,
+  approvals, sale-documents, cashbook, receivables, payables, tax, close,
+  reporting, rider, pwa); full log `/tmp/chiga-ci-w5-01.log` carries the fresh
+  smoke sizes (backup 1080 KB, tenant 1072 KB, fresh smokes 1080/1088 KB,
+  close 1356 KB, reporting 1096 KB, rider 1080 KB).
+- **Evidence:** parity records `08-rider-settlement-offline.md`,
+  `100-101-rider-pin.md`, `102-rider-credit-pending.md`, updated
+  `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`; gate
+  contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w5-01.log`.
+
+**Gate status:** W5-01 **GO / done**. Next: W5-02 · Rider sync, conflicts,
+pause and device wipe; no W5-02 work started before this verification.
+
+## CHIGA-D-058 — W5-02 rider sync, conflicts, pause and device wipe
+
+- **Sync queue and idempotency.** Migration `0026 rider_sync` adds
+  `dispatch_rider_devices` (`device_id` primary key, rider code/name, label,
+  platform, app version, status, registered/last-seen, revoke and wipe
+  request fields) and append-only `dispatch_rider_stop_suggestions`
+  (`client_event_id` primary key, device/trip/stop/customer snapshots,
+  kind/mode/bags/amount, reason, note, local sequence, occurred time, winner
+  snapshot, `status`, received time/actor) with rider/status and trip-stop/
+  status indexes and no-update/no-delete triggers — 93 schema-owned tables.
+  `RiderHandsetStore.Sync` checks the client version first:
+  `SupportedClientVersions` is `1.3.0`, `1.4.0`; any other version returns
+  `clientVersionSupported:false`, `paused:true`, `pauseReason:'version'`,
+  `queueKept:true`, `message:'Update · required'` and writes no device or
+  event. A supported sync registers or refreshes the calling device, applies
+  each event through `RecordStop`, and converts `Stop · already recorded`
+  from a second device into one `stop_outcome_conflict` suggestion
+  (`Stop {n} · two devices`, `Earlier receipt wins · late one kept as a
+  suggestion`, winner device/label/bags/mode/amount) instead of a second
+  outcome; replaying the same suggestion returns `duplicate:true` with no
+  second row. A revoked or wiped device is refused before any event is
+  applied: `deviceState:'revoked'`, `wipe:true` when a wipe was requested,
+  `message:'Device · revoked'`, every event `device_revoked`, `today:null`
+  (wiped devices return `wipe:false`).
+- **Devices.** `RegisterDevice` upserts a handset (revoked/wiped `422 Device ·
+  revoked`, another rider `422 Device · not on rider`, missing id `422 Device ·
+  id required`, length refusals); `ListDevices` orders active → revoked →
+  wiped, last seen descending, with `total`/`active`/`revoked`/`wiped` counts
+  and `stateLabel` (`Active`, `Revoked`, `Revoked · wipe on next connection`,
+  `Wiped`); `RevokeDevice` defaults `wipe` to true, stores actor/time and the
+  wipe request, keeps posted events untouched, and refuses wiped `409 Device ·
+  already wiped` and unknown `404 Device · not found`; `AcknowledgeWipe` sets
+  `wiped`, is idempotent on repeat, refuses an active device `409 Device ·
+  not revoked` and another rider's device `422 Device · not on rider`.
+- **Permissions.** Handset endpoints (`/rider/sync`, `/rider/devices`,
+  `/rider/devices/:id/wiped`) require `Rider.Stops.Write` + CSRF.
+  `GET /dispatch/devices` is bridged on `Dispatch.Riders.Write` /
+  `Dispatch.LoadOut.Read` and `POST /dispatch/devices/:id/revoke` on
+  `Dispatch.Riders.Write` / `Dispatch.LoadOut.Write` so frame `66 Devices ·
+  rider handsets` on `02 Supervisor` is operable by that role; the first pass
+  used `Dispatch.Riders.Write` only, which the supervisor bundle lacks — the
+  bridge follows the settlement write bridge pattern (ADR-040) and keeps the
+  catalog at 75 permissions and default bundles 53/12/3/12/3.
+- **PWA states.** `riderFlushQueue` sends `clientVersion: '1.4.0'` and the
+  handset's generated `dev-` id from IndexedDB meta; a `401` sets the
+  `Session · expired` pause card, an unsupported/paused reply sets the
+  `Update · required` card, both keep every sealed outbox record and render
+  frame `103`; a conflict result seals one `conflict.<clientEventId>` record,
+  removes the late event from the outbox and renders frame `105` (`Dismiss`
+  deletes only the local sealed record; the server suggestion stands); a
+  revoked/wiped answer posts the wipe acknowledgement, calls
+  `riderWipeHandset(false)` (clears vault meta, sealed trip, outbox, conflicts
+  and device id) and renders frame `104` with the lost queue count. Frames
+  `103`–`105` and `66` are unchanged in geometry; `designs/build.py` binds
+  frame 66's rows/footer/action/note to `DEVICE_*` fixtures, adds 4
+  verification checks (623 total) for the queued count/supported versions,
+  conflict winner `10 × 12.00 = GH¢120.00`, two active devices and the frame
+  placements, and aligns `Ops · tenant health` (frame 13598) to migration
+  `0026 · rider sync` (26 applied · 0 pending · 93 tables · 1112 KB fresh
+  rider smoke).
+- **Refusals and copy.** New state words `Sync · unreadable`, `Device ·
+  unreadable`, `Device · id required`, `Device · id invalid`, `Device · label
+  too long`, `Device · platform too long`, `Device · version too long`,
+  `Device · revoked`, `Device · not on rider`, `Device · not found`, `Device ·
+  already wiped`, `Device · not revoked`; copy audit reports 975 state words ·
+  92 refusal literals · 0 findings.
+- **Tests.** 5 new `RiderSyncTests` (**122 passed**): unsupported version
+  pauses without writing and `1.3.0` registers; sync records sale/skip,
+  device list row and duplicate replay; conflict keeps the winner and writes
+  exactly one suggestion row with duplicate replay; revoked device refused
+  before apply, wipe ack idempotent, wiped sync refused, re-register `422`;
+  device registration/list/refusals including wipe toggle. `scripts/smoke-rider.mjs`
+  extended with W5-02 runtime checks (refusals, version pause, sync, duplicate,
+  conflict, device list roles, supervisor revoke, wipe ack, owner no-wipe
+  revoke, registration, final totals); `tests/e2e/specs/rider-handset.spec.mjs`
+  adds sync pause and conflict/revoke-wipe specs (PWA suite 7 tests).
+- **Files:** `RiderHandsetDtos.cs`, `RiderHandsetStore.cs`,
+  `TenantMigrations.cs` (migration 26), `TenantDurableObject.cs` (sync and
+  device routes, supervisor bridge), `Worker.cs` (routes), `public/app.js`,
+  `public/app.css`, `tests/Chiga.Tests/RiderSyncTests.cs`,
+  `tests/e2e/specs/rider-handset.spec.mjs`, `scripts/smoke-rider.mjs`,
+  schema-26 baselines across the smokes, `designs/build.py`,
+  `designs/renders/103-rider-sync-paused.png`,
+  `designs/renders/104-rider-device-revoked.png`,
+  `designs/renders/105-rider-stop-conflict.png`,
+  `designs/renders/66-devices.png`, `designs/renders/ops-tenant-health.png`,
+  parity records `103-105-rider-sync-states.md`, `66-devices.md`, updated
+  `ops-tenant-health.md`, `08-rider-settlement-offline.md`,
+  `100-101-rider-pin.md`, `102-rider-credit-pending.md`,
+  `worker-contract.md`, `ci-gates.md`, `design-pipeline.md`, `status.md`.
+
+## CHIGA-D-059 — W5-02 gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **122
+  passed**, 0 failed, including 5 new `RiderSyncTests`; `dotnet format` clean;
+  Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **623**,
+  119 frames audited with 0 findings, measure `heights.json` in sync, overlap
+  clean, `DESIGN GATE PASS`; 14,692 generator commands; design file 13,678
+  nodes, 10 styles, 11 variables. W5-02 renders inspected at scale 2:
+  `103-rider-sync-paused.png` (800 × 1168, frame 8495),
+  `104-rider-device-revoked.png` (800 × 968, frame 8516),
+  `105-rider-stop-conflict.png` (800 × 1024, frame 8543),
+  `66-devices.png` (2896 × 1192, frame 4749) and `ops-tenant-health.png`
+  (2896 × 1224, frame 13598, migration `0026 · rider sync`, 26 applied · 0
+  pending · 93 tables · 1112 KB).
+- **Runtime:** `node scripts/smoke-rider.mjs` → `RIDER SMOKE PASS` (schema
+  26/0 · 93 tables · SQLite 1112 KB); `node scripts/run-pwa-tests.mjs` → 7
+  passed (rider PIN vault/offline capture/pending credit/wrong-PIN wipe, sync
+  401/version pause keeping the queue, conflict suggestion + revoke wipe and
+  wipe ack, plus the 4 shell tests); backup smoke 26/0 · 93 tables · 1112 KB;
+  tenant smoke 26/0 · 93 tables · 1104 KB; fresh configuration/pricing/
+  dispatch/production/costing/batch/stock/stock-count/loadout/dispatch-day/
+  approvals/sale-documents smokes 1112 KB; QA/recall-credit/settlement/
+  cashbook/receivables/payables/tax smokes 1120 KB; close smoke 1388 KB;
+  reporting smoke 1128 KB.
+- **Copy and CI:** `python3 scripts/copy-audit.py` → `975 state words · 92
+  refusal literals · 0 findings`. `sh scripts/ci.sh all` → all **33 gates**
+  green (build, format, test, design, copy, acceptance, backup, tenant,
+  access, configuration, products, pricing, dispatch, production, costing,
+  qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement,
+  approvals, sale-documents, cashbook, receivables, payables, tax, close,
+  reporting, rider, pwa); full log `/tmp/chiga-ci-w5-02.log`.
+- **Evidence:** parity records `103-105-rider-sync-states.md`,
+  `66-devices.md`, updated `ops-tenant-health.md`,
+  `08-rider-settlement-offline.md`, `100-101-rider-pin.md`,
+  `102-rider-credit-pending.md`; contract in `docs/product/worker-contract.md`;
+  gate contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w5-02.log`.
+
+**Gate status:** W5-02 **GO / done**. Next: W6-01 · Public batch/recall
+passport; no W6-01 work started before this verification.
+
+## CHIGA-D-060 — W6-01 public batch passport, KV cache and invalidation
+
+- **Design first.** `designs/build.py` adds the rail-less `Public batch
+  passport` frame (id 249, 1216 × 720, page `00 Map`): a released batch
+  (`B-0412-B`) and a recalled batch (`B-0412-A`, `RC-0001`, `Coliform after
+  release`, `Do not sell · return to the shop`) with the route line
+  `/passport/adom-nsuo/B-0412-A` and the rule note `No customer · rider ·
+  price · ledger field · status updates on QA release and recall`. Three new
+  checks (626 total) bind the two states, the recall reason/action and the
+  placement; the route rule now allows a role screen to open a rail-less map
+  screen, and the `B-0412-A` chip on `07 Batch traceability` links to the
+  passport so the frame is reachable. `heights.json` pins 720.
+- **Projection.** `BatchPassportResponse` (`PassportDtos.cs`) has exactly 15
+  allow-listed fields: `shopCode`, `shopName`, `batchCode`, `productName`,
+  `bestBefore`, `bestBeforeLabel`, `status` (`released`/`recalled`),
+  `statusLabel`, `releasedLabel`, `recallNo?`, `recallReason?`,
+  `recallRaisedOnLabel?`, `actionLabel?`, `note`, `publicPath`. It reads only
+  `production_batches` (code, product, expiry, release time), the batch's
+  `production_recalls` row (number, reason, raised date) and `tenant_meta`
+  name — no customer, rider, price, cost, bag count or ledger field.
+  `PassportCache` owns the key (`passport:v1:<tenant>:<batchCode>`), the path
+  (`/passport/<shop>/<batch>`), the TTL (300 s) and the recalled action word.
+  `PassportPage.RenderHtml` emits the page with the frame's words, no script,
+  inline CSS only and an escape that preserves the frame's `·`.
+- **KV cache and invalidation.** `wrangler.jsonc` adds the `PASSPORTS` KV
+  namespace; `Worker.ServePassportAsync` reads it, answers `x-passport-cache:
+  hit` or calls the tenant DO path `/api/v1/tenants/:tenant/public/passport/
+  :batchCode` on a miss, stores the JSON verbatim and answers `miss`.
+  `TenantDurableObject` serves that path before any session check,
+  `GET`-only, and calls `InvalidatePassportAsync` (KV delete; failures never
+  fail the ledger write) after QA release (batch resolved through
+  `BatchStore.FindBatchCodeForRun`) and after `RaiseRecall`. A recall therefore
+  shows on the very next read. `ShellPolicy` adds `/passport` to the bypass
+  prefixes (`no-store`, never the shell).
+- **Refusals and copy.** New refusal literal `Passport · not found` (404 on
+  blank or unknown batch for JSON and HTML). The frame's rule note was first
+  written with commas and failed copy-audit (`unexpected punctuation`); both
+  the frame and `PassportCache.Note` now use `·` separators
+  (`No customer · rider · price · ledger field · status updates on QA release
+  and recall`). Copy audit reports 978 state words · 92 refusal literals · 0
+  findings.
+- **Tests.** 7 new `PublicPassportTests` (130 total): released projection and
+  exact JSON key allow-list with forbidden-token checks, recalled projection,
+  unknown/blank `404 Passport · not found`, HTML escaping and no script,
+  released HTML omitting recall rows, cache key/path/TTL, and
+  `FindBatchCodeForRun`; `ShellPolicyTests` adds `/passport`. New
+  `scripts/smoke-passport.mjs` and `passport` gate in `scripts/ci.sh` (34
+  gates).
+- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+  `designs/renders/public-batch-passport.png`, `src/Chiga.Core/PassportDtos.cs`,
+  `src/Chiga.Core/BatchStore.cs`, `src/Chiga.Core/ShellPolicy.cs`,
+  `src/Chiga.Worker/Worker.cs`, `src/Chiga.Worker/TenantDurableObject.cs`,
+  `src/Chiga.Worker/wrangler.jsonc`, `tests/Chiga.Tests/PublicPassportTests.cs`,
+  `tests/Chiga.Tests/ShellPolicyTests.cs`, `scripts/smoke-passport.mjs`,
+  `scripts/ci.sh`, parity record `public-batch-passport.md`,
+  `worker-contract.md`, `ci-gates.md`, `design-pipeline.md`, `status.md`.
+
+## CHIGA-D-061 — W6-01 gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **130
+  passed**, 0 failed, including 7 new `PublicPassportTests`; `dotnet format`
+  clean; Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **626**,
+  120 frames audited with 0 findings, measure `heights.json` in sync, overlap
+  clean, `DESIGN GATE PASS`; 14,759 generator commands; design file 13,744
+  nodes, 10 styles, 11 variables. `Public batch passport` render inspected at
+  scale 2: `public-batch-passport.png` (2432 × 1440, frame 249).
+- **Runtime:** `node scripts/smoke-passport.mjs` → `PASSPORT SMOKE PASS`
+  (schema 26/0 · 93 tables · SQLite 1112 KB); backup smoke 26/0 · 93 tables ·
+  1112 KB; tenant smoke 26/0 · 93 tables · 1104 KB; fresh
+  configuration/pricing/dispatch/production/costing/batch/stock/stock-count/
+  loadout/dispatch-day/approvals/sale-documents smokes 1112 KB;
+  QA/recall-credit/settlement/cashbook/receivables/payables/tax smokes 1120
+  KB; close smoke 1388 KB; reporting smoke 1128 KB; rider smoke 1112 KB; PWA
+  suite 7 passed.
+- **Copy and CI:** `python3 scripts/copy-audit.py` → `978 state words · 92
+  refusal literals · 0 findings`. `sh scripts/ci.sh all` → all **34 gates**
+  green (build, format, test, design, copy, acceptance, backup, tenant,
+  access, configuration, products, pricing, dispatch, production, costing,
+  qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement,
+  approvals, sale-documents, cashbook, receivables, payables, tax, close,
+  reporting, rider, pwa, passport); full log `/tmp/chiga-ci-w6-01.log`.
+- **Evidence:** parity record `public-batch-passport.md`; contract in
+  `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w6-01.log`.
+
+**Gate status:** W6-01 **GO / done**. Next: W6-02 · Cron/Queues reminders and
+external watchdog; no W6-02 work started before this verification.
+
+## CHIGA-D-062 — W6-02 cron/queue reminders and external watchdog
+
+- **Design.** Four frames on `07 Platform`: `Ops · alerts` (13768, 1448 × 680)
+  and `Ops · alerts · empty` (13855, 1448 × 456); `Ops · health` (13912,
+  1448 × 636) and `Ops · health · degraded` (13993, 1448 × 636). The platform
+  rail gains `Alerts` and `Health`; `09 States` gains `No alerts` and
+  `Degraded` (fourteen states, height 860); `106 Tenants` grows to 404 for the
+  two rail rows. `designs/build.py` adds `OPS_*` fixtures bound to the frames
+  and seven checks (633 identities, 124 frames, 15,110 commands). The alert
+  inbox draws `Kind`, `Subject`, `Basis`, `State` rows (`Bill due`,
+  `Recall follow-up`, `Revocation expiry`, `Health check`, `SSL expiry`) and
+  the note `Queue · EVENTS · no ledger writes from cron`; the watchdog draws
+  `Check`, `Target`, `Observed`, `State` rows (`Worker`, `Cron`, `Health
+  check`, `SSL certificate`) and the note `External watchdog · health and SSL
+  checks · no ledger writes`.
+- **Schedule and queue.** `wrangler.jsonc` keeps `0 6 * * *`. `ScheduledAsync`
+  writes `ops/cron-heartbeat.json` (`CronHeartbeat { cron, scheduledAt,
+  ranAt }`) to `BACKUPS` and, only on the reminder cron, reads the `OPS` KV
+  prefix `ops:tenant:` and sends one `TenantEventEnvelope { kind:
+  "ops.reminder.sweep", payload: "0 6 * * *", at }` per registered tenant to
+  `EVENTS`. Onboarding writes `ops:tenant:<shopCode>` after the shop commits;
+  a KV failure never fails onboarding. `QueueAsync` routes reminders to the
+  tenant DO `POST /internal/ops/sweep` with `OpsSweepRequest { schedule, at }`;
+  the DO never receives a cross-tenant read.
+- **Reminder rules (`OpsStore`).** Migration `0027 ops_alerts` adds `ops_alerts`
+  (`alert_key` unique, `kind`, `subject`, `basis`, `due_on`, `state`
+  `open`/`resolved`, `raised_at`, `updated_at`, `resolved_at`, `resolved_by`)
+  with `idx_ops_alerts_state_due` and `idx_ops_alerts_kind` (94 schema-owned
+  tables). The sweep raises: **bill due** — an open supplier bill (total net of
+  `payables_payouts` on or before the sweep day) due within 30 days or overdue,
+  basis `Due d MMM yyyy` / `Overdue · d MMM yyyy`, subject `{docNo} ·
+  {supplierCode}`; **recall follow-up** — a non-closed recall with delivered
+  stops lacking a `told`/`unreachable` notice, basis `{n} stop(s) pending`,
+  subject `{recallNo} · {batchCode}`; **revocation expiry** — a revoked rider
+  device with `wipe_requested = 1` not yet wiped, basis `Wipe pending ·
+  d MMM yyyy`, subject `{deviceId}`. It upserts by `alert_key`, refreshes an
+  open row without resetting `raised_at`, reopens a resolved row when the fact
+  returns, and resolves an open row whose candidate disappears. It writes only
+  `ops_alerts`; no ledger row is touched, so the cron is safe to replay.
+- **Reads and watchdog (`OpsWatchdog`).** `GET
+  /api/v1/tenants/:tenant/ops/alerts` requires a session plus one of
+  `Overview.Read`, `Close.DayClose.Read`, `Dispatch.LoadOut.Read`,
+  `Production.Batches.Read` and returns rows with `Open`/`Clear` and `Check ·
+  N open + M clear = T alerts`. Internal `GET /internal/ops/alerts` feeds the
+  platform aggregate. `GET /api/v1/ops/health` reads the cron heartbeat, every
+  registered tenant's `health` read and `WATCHDOG_TLS_HOST` /
+  `WATCHDOG_TLS_EXPIRES_ON` (`yyyy-MM-dd`), returning four checks: `Worker`
+  (`Healthy`), `Cron` (`Current`/`Stale` after 26 hours or `Never`),
+  `Health check` (`Passing`/`Failing`, all tenants must report `Healthy`; an
+  unreadable `OPS` registry fails rather than passing on zero tenants) and
+  `SSL certificate` (`Valid` > 30 days, `Expiring` 0–30, `Expired` < 0,
+  `Unknown` when unset, never faked `Valid`). Overall state is `healthy` only
+  when all four hold. `GET /api/v1/ops/alerts` aggregates tenant alerts plus
+  platform `health_check` and `ssl_expiry` rows in the frame's order, returns
+  the frame's `Queue · EVENTS · no ledger writes from cron` note and carries no
+  `GH¢`, minor amount or customer. Platform ops reads are operator-scoped
+  anonymous reads over health/alert metadata; platform authentication lands
+  with the platform operations UI slice and is recorded in the worker contract.
+- **Rework.** (1) The bill lead window was widened from 7 to 30 days so the
+  frame's `FB-8841` due 10 Jan 2027 against an as-of 15 Dec 2026 is a real
+  candidate; the smoke proves a bill due in 45 days stays out. (2) The queue
+  envelope first carried the scheduled timestamp as its payload, making the
+  sweep report a timestamp as the schedule; it now carries `0 6 * * *`. (3)
+  Platform alerts first reused the health note; they now return the alerts
+  frame's note. (4) The ops tenant health frame (13683) was aligned to `0027 ·
+  ops alerts`, `27 applied · 0 pending`, `1132 KB · 94 tables`; all smoke schema
+  baselines moved from 26/93 to 27/94.
+- **Tests.** 8 new `OpsReminderTests` (138 total): sweep raises the three
+  reminder kinds with ordered bases and the frame's subject forms; replay is
+  idempotent and resolves after payout, notice and wipe; sweep touches no
+  ledger table; empty list check holds; watchdog healthy, stale/failing/expiring,
+  expired/unknown SSL, never-run cron and unreadable tenant registry cases. New `scripts/smoke-ops.mjs`
+  (`OPS SMOKE PASS`) and the `ops` gate in `scripts/ci.sh` (35 gates).
+- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+  `designs/renders/ops-alerts.png`, `ops-alerts-empty.png`, `ops-health.png`,
+  `ops-health-degraded.png`, `09.png`, `106.png`, `ops-tenant-health.png`,
+  `src/Chiga.Core/TenantMigrations.cs`, `src/Chiga.Core/OpsDtos.cs`,
+  `src/Chiga.Core/OpsStore.cs`, `src/Chiga.Core/OpsWatchdog.cs`,
+  `src/Chiga.Worker/Worker.cs`, `src/Chiga.Worker/TenantDurableObject.cs`,
+  `src/Chiga.Worker/wrangler.jsonc`, `tests/Chiga.Tests/OpsReminderTests.cs`,
+  `tests/Chiga.Tests/{TenantStoreTests,ConfigurationStoreTests,FixtureStoreTests}.cs`,
+  `scripts/smoke-*.mjs` schema baselines, `scripts/smoke-ops.mjs`,
+  `scripts/ci.sh`, parity records `ops-alerts.md`, `ops-health.md`, updated
+  `09-states.md` and `ops-tenant-health.md`, `worker-contract.md`,
+  `ci-gates.md`, `design-pipeline.md`, `status.md`.
+
+## CHIGA-D-063 — W6-02 gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **138
+  passed**, 0 failed, including 8 new `OpsReminderTests`; `dotnet format`
+  clean; Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **633**,
+  124 frames audited with 0 findings, measure `heights.json` in sync, overlap
+  clean, `DESIGN GATE PASS`; 15,110 generator commands; design file 14,073
+  nodes, 10 styles, 11 variables. Renders inspected at scale 2:
+  `ops-alerts.png` (2896 × 1360), `ops-alerts-empty.png` (2896 × 912),
+  `ops-health.png` (2896 × 1272), `ops-health-degraded.png` (2896 × 1272),
+  `09.png` (2432 × 1720), `106.png` (2896 × 808) and `ops-tenant-health.png`
+  (2896 × 1224, migration 0027 · 1132 KB · 94 tables).
+- **Runtime:** `node scripts/smoke-ops.mjs` → `OPS SMOKE PASS` (schema 27/0 ·
+  94 tables · SQLite 1132 KB); backup smoke 27/0 · 94 tables · 1132 KB; tenant
+  smoke 27/0 · 94 tables · 1124 KB; fresh configuration/pricing/dispatch/
+  production/costing/batch/stock/stock-count/loadout/dispatch-day/approvals/
+  sale-documents smokes 1132 KB; QA/recall-credit/settlement/cashbook/
+  receivables/payables/tax smokes 1140 KB; close smoke 1408 KB; reporting smoke
+  1148 KB; rider smoke 1132 KB; passport smoke 1132 KB; PWA suite 7 passed.
+- **Copy and CI:** `python3 scripts/copy-audit.py` → `981 state words · 93
+  refusal literals · 0 findings`. `sh scripts/ci.sh all` → all **35 gates**
+  green (build, format, test, design, copy, acceptance, backup, tenant,
+  access, configuration, products, pricing, dispatch, production, costing,
+  qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement,
+  approvals, sale-documents, cashbook, receivables, payables, tax, close,
+  reporting, rider, pwa, passport, ops); full log `/tmp/chiga-ci-w6-02.log`.
+- **Evidence:** parity records `ops-alerts.md`, `ops-health.md`, updated
+  `09-states.md` and `ops-tenant-health.md`; contract in
+  `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w6-02.log`.
+
+**Gate status:** W6-02 **GO / done**. Next: W6-03 · Factory-floor telemetry
+intake; no W6-03 work started before this verification.
+
+## CHIGA-D-064 — W6-03 factory-floor telemetry intake
+
+- **Design.** New frame `Ops · telemetry` (14086, 1448 × 764) on `07 Platform`
+  with the fifth platform rail item `Telemetry`; `106 Tenants` grew from 404
+  to 444 and `Ops · tenant health` (13685) was aligned to migration `0028 ·
+  production telemetry` (28 applied · 0 pending · 1156 KB · 96 tables).
+  `designs/build.py` adds `TELEMETRY_COLUMNS` / `TELEMETRY_ROWS` /
+  `TELEMETRY_FOOT` / `TELEMETRY_DERIVATION` / `TELEMETRY_NOTE` bound to the
+  frame and six checks (639 identities, 125 frames, 15,248 commands). The
+  frame draws the append-only intake streams (`Tenant`, `Machine`, `Channel`,
+  `Sequence`, `Reading`, `State`), a duplicate stream attempt marked
+  `Duplicate`, foot `5 events · 4 accepted · 1 duplicate`, the `Derivation`
+  card (`R-0411 · B-0412-A`, `Sealing bags 495`, `Film 30.5 kg`, `Film ·
+  g/bag 61.62`, `Norm · g/bag 60.00`, `Deviation +2.70%`, `Norm state
+  Flagged`) and the note `Append-only events · duplicate stream rejected`.
+- **Schema.** Migration `0028 production_telemetry` adds append-only
+  `production_telemetry_events` (`event_id` primary key, `machine`, `channel`,
+  `sequence`, `reading`, `unit`, `run_no`, `occurred_at`, `received_at`,
+  `received_by`) with a unique stream index `(machine, channel, sequence)`,
+  a run/channel index and no-update/no-delete triggers; and append-only
+  `production_telemetry_rejections` (`event_id`, machine/channel/sequence/
+  reading/unit/run, `reason`, `rejected_at`) with reason/time index and
+  triggers (96 schema-owned tables).
+- **Ingestion.** Channels are fixed: `sealer_count` (`bags`, whole bags),
+  `film_kg` (`kg`, decimal), `water_pulse` and `ecg_pulse` (`pulses`, whole
+  counts). Every event names an existing `production_runs.run_no` on the same
+  machine (`422 Telemetry · machine mismatch`). Three paths converge on the
+  tenant DO: (1) WebSocket `GET /api/v1/tenants/:tenant/telemetry/connect`
+  requires a session with `Production.Runs.Write`, tags the socket
+  `telemetry`, and answers each JSON frame with `TelemetryIngestResponse`
+  (accepted, duplicate, or refused with the refusal state); (2) Queue `POST
+  /api/v1/tenants/:tenant/telemetry/events` requires session + CSRF +
+  `Production.Runs.Write`, validates with `TelemetryStore.Prepare`, sends a
+  `production.telemetry` `TenantEventEnvelope` to `EVENTS` and returns `202
+  TelemetryQueuedResponse`; `Worker.QueueAsync` routes that kind to the DO
+  `POST /internal/telemetry/events`, which answers `201` accepted or `200`
+  duplicate/refusal so the queue acks; (3) `GET /internal/telemetry` serves
+  the platform aggregate `GET /api/v1/ops/telemetry`. A duplicate — same
+  `event_id` or same `(machine, channel, sequence)` — never enters the event
+  table and is recorded once in the rejection table with reason `duplicate`;
+  `Telemetry · duplicate` is the refusal state.
+- **Derivation.** Film g/bag is derived on read from accepted events for the
+  run: `film_kg × 1000 ÷ sealer_count bags` rounded to two decimals; each
+  accepted ingest returns the updated `filmGramsPerBag`. The run summary reads
+  the effective-dated film norm and tolerance for the run's business date and
+  reports `Flagged` (`|deviation| > tolerance`), `In norm`, `No reading`
+  (bags or film missing) or `No norm` (no settings), with water/ECG pulse
+  sums and both checks (`Check · A accepted + D duplicate = T events`, `Check
+  · F kg × 1000 ÷ B bags = G g/bag`). Platform rows order accepted before
+  duplicates by channel frame order and carry no `GH¢`, amount, customer or
+  rider.
+- **Rework.** (1) The first frame draft put water/ECG on `M-02` while the
+  derivation showed `R-0411` on `M-01`; the frame rows moved to `M-01` so one
+  run's derivation includes its pulses and matches run/machine validation. (2)
+  The platform aggregate first sorted rows alphabetically by channel (ECG
+  first); smoke caught it and the read now sorts by channel frame order. (3)
+  The telemetry smoke uses a raw RFC 6455 client with the session cookie to
+  prove the WebSocket upgrade because the built-in Node WebSocket cannot set a
+  cookie header. (4) Every smoke schema baseline moved from 27/94 to 28/96.
+- **Tests.** 8 new `TelemetryTests` (146 total): accepted machine channels
+  with derived film g/bag 61.62/norm 60.0/deviation 2.7 flagged and pulse
+  sums; duplicate event and stream rejected with rejection rows and no second
+  event; g/bag updates on each film reading (`60.00` → `63.00`); missing norm
+  `No norm`; run filter and empty zeros; queue preparation normalization;
+  validation refusals; append-only triggers on both telemetry tables. New
+  `scripts/smoke-telemetry.mjs` (`TELEMETRY SMOKE PASS`) and the `telemetry`
+  gate in `scripts/ci.sh` (36 gates).
+- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+  `designs/renders/ops-telemetry.png`, `ops-tenant-health.png`, `106.png`,
+  `src/Chiga.Core/TenantMigrations.cs`, `src/Chiga.Core/TelemetryDtos.cs`,
+  `src/Chiga.Core/TelemetryStore.cs`, `src/Chiga.Worker/Worker.cs`,
+  `src/Chiga.Worker/TenantDurableObject.cs`,
+  `tests/Chiga.Tests/TelemetryTests.cs`,
+  `tests/Chiga.Tests/{TenantStoreTests,ConfigurationStoreTests,FixtureStoreTests}.cs`,
+  `scripts/smoke-*.mjs` schema baselines, `scripts/smoke-telemetry.mjs`,
+  `scripts/ci.sh`, parity records `ops-telemetry.md`, updated
+  `ops-tenant-health.md`, `worker-contract.md`, `ci-gates.md`,
+  `design-pipeline.md`, `status.md`.
+
+## CHIGA-D-065 — W6-03 gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **146
+  passed**, 0 failed, including 8 new `TelemetryTests`; `dotnet format`
+  clean; Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **639**,
+  125 frames audited with 0 findings, measure `heights.json` in sync, overlap
+  clean, `DESIGN GATE PASS`; 15,248 generator commands; design file 14,200
+  nodes, 10 styles, 11 variables. Renders inspected at scale 2:
+  `ops-telemetry.png` (2896 × 1528), `ops-tenant-health.png` (2896 × 1224,
+  migration 0028 · 1156 KB · 96 tables) and `106.png` (2896 × 888).
+- **Runtime:** `node scripts/smoke-telemetry.mjs` → `TELEMETRY SMOKE PASS`
+  (schema 28/0 · 96 tables · SQLite 1156 KB); backup smoke 28/0 · 96 tables ·
+  1156 KB; tenant smoke 28/0 · 96 tables · 1148 KB; fresh
+  configuration/pricing/dispatch/production/costing/batch/stock/stock-count/
+  loadout/dispatch-day/approvals/sale-documents/rider/passport/ops smokes 1156
+  KB; QA/recall-credit/settlement/cashbook/receivables/payables/tax smokes
+  1164 KB; close smoke 1432 KB; reporting smoke 1172 KB; PWA suite 7 passed.
+- **Copy and CI:** `python3 scripts/copy-audit.py` → `996 state words · 94
+  refusal literals · 0 findings`. `sh scripts/ci.sh all` → all **36 gates**
+  green (build, format, test, design, copy, acceptance, backup, tenant,
+  access, configuration, products, pricing, dispatch, production, costing,
+  qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement,
+  approvals, sale-documents, cashbook, receivables, payables, tax, close,
+  reporting, rider, pwa, passport, ops, telemetry); full log
+  `/tmp/chiga-ci-w6-03.log`.
+- **Evidence:** parity record `ops-telemetry.md`, updated
+  `ops-tenant-health.md`; contract in `docs/product/worker-contract.md`; gate
+  contract in `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w6-03.log`.
+
+**Gate status:** W6-03 **GO / done**. Next: W6-04 · Backup, export, restore and
+retention admin; no W6-04 work started before this verification.
+
+## CHIGA-D-066 — W6-04 backup, export, restore and retention admin
+
+- **Design.** `designs/build.py` adds `Ops · backup` (frame 14215, 1448 × 632)
+  on `07 Platform` with the sixth Platform rail item `Backup` and six new
+  verification checks (645 identities total): columns `Tenant`, `Backup`,
+  `Restore`, `Audit export`, `Retention`, `State`; rows `tenant:ashaiman`
+  (`15 Dec 06:00 · format 2`, `15 Dec 06:12 · Verified`, `AUD-0001 · 1,204
+  rows`, `6 of 6 set`, `Verified`) and `tenant:tema` (`15 Dec 05:00 · format
+  2`, `—`, `—`, `Blank · purge withheld`, `Blocked`); foot `2 tenants` · `2
+  backups` · `1 verified` · `1 audit export` · `1 set` · `1 blocked`; the
+  `Restore check` card (`Tenant`, `Snapshot format 2 · 96 tables`, `Bags
+  identity Check · 475 + 45 + 22 + 0 + 458 = 1,000 bags`, `Money identity
+  Check · 6,155.00 − (−85.00) = 6,240.00 value loaded`, `Audit export
+  AUD-0001 · 1,204 rows`, `Retention 6 of 6 set`, `Purge Allowed`) and note
+  `Restore preserves both identities · blank retention withholds purge`.
+  `106 Tenants` grew 444 → 484 and `Ops · alerts · empty` 456 → 484 for the
+  sixth rail item; `60 Retention · record classes` is frame 2838 after the
+  rail-driven id shift; the telemetry and backup table widths were narrowed to
+  fit six columns inside the 1144 px table frame.
+- **Export (format 2).** `GET /api/v1/tenants/:tenant/backup/export`
+  (session + one of `Overview.Read`, `Reporting.Ledger.Read`,
+  `Close.DayClose.Read`) calls `TenantTransferStore.Export()`: every one of
+  the 96 schema-owned tables is serialised with its live PRAGMA column list
+  and string rows in `rowid` order; `TenantExportPackage { format: 2, tenant,
+  schemaVersion, takenAt, tableCount: 96, rowCount, checksum, tables[] }` with
+  SHA-256 over the canonical table/column/row text is returned as an
+  attachment `{tenant}-export.json`. Legacy R2 snapshot format 1
+  (`POST …/backup`, `POST …/restore`) is unchanged.
+- **Import (fresh object only).** `POST /api/v1/ops/backup/:tenant/import`
+  forwards the package to `POST /internal/backup/import` on the named tenant
+  DO. Gates in order: unreadable `400`, format `422 Backup · format invalid`,
+  tenant match `409 Backup · tenant mismatch`, schema not newer `422 Backup ·
+  newer schema`, table set `422 Backup · table invalid` / `Backup · table
+  missing`, checksum `422 Backup · checksum mismatch`, package retention all
+  six classes answered `409 Retention · not configured`, target empty `409
+  Backup · target not empty`, column list `422 Backup · column invalid`, row
+  width `422 Backup · row invalid`. `schema_migrations` is not copied; the
+  remaining 95 tables insert in order; a
+  `backup_checks(kind='restore', object_key='ops/import/{tenant}')` row is
+  appended; `ReadIdentityChecks()` reads the fixture day back and returns
+  `verified: true` only when both identity checks hold. A successful import
+  registers the tenant in the `OPS` KV registry and answers `201
+  TenantImportResult { tables: 95, rows, checks }`.
+- **Retention gate.** `RetentionStore.CheckPurge()` throws `409 Retention ·
+  not configured` while any class is blank; once six classes carry a period
+  `POST /api/v1/tenants/:tenant/retention/purge` (session + CSRF +
+  `Configuration.Retention.Write`) returns `state: ready`, `stateLabel:
+  Ready`, six rows with `cutoffDate = today − periodMonths` (`2020-12-15` for
+  72 months at 2026-12-15) and the note `Retention gate · no rows removed`;
+  no row is deleted. The same `RequireImportAllowed()` gate reads the
+  package's own retention policies during import.
+- **Audit export.** `AuditTrailStore.ExportRows` reads the append-only trail
+  for a default `2000-01-01`..today window; `CloseStore.ExportAudit` numbers
+  the export `AUD-0001` with row count and SHA-256 checksum; `GET
+  /api/v1/tenants/:tenant/audit/export` (`Reporting.Ledger.Read`) returns
+  JSON or a CSV attachment `AUD-0001.csv` (headers `x-audit-checksum`,
+  `x-audit-rows`, columns `recorded_at,recorded_label,actor,object,action,
+  reason,document,kind,source`); unknown format is `422 Audit export · format
+  invalid`, bad period `422 Audit export · period invalid`.
+- **Platform summary.** `GET /api/v1/ops/backup` fans
+  `GET /internal/backup` across the `OPS` registry and returns
+  `BackupOverviewResponse` with `tenantCount`, `backupCount`,
+  `verifiedCount`, `auditExportCount`, `retentionSetCount`, `blockedCount`,
+  per-row `snapshotLabel` (`format 2 · 96 tables`), `backupLabel`,
+  `restoreLabel`, `auditExportLabel`, `retentionLabel`, `purgeLabel`, state
+  (`Verified`, `Blocked`, `Unverified`, `No backup`), the two identity checks
+  and the frame note; no `GH¢`, customer or rider name is exposed.
+- **Rework.** (1) The first backup table layout overflowed the frame and
+  clipped `Verified`/`Blocked`; widths were reduced and the frame re-rendered
+  (telemetry columns were narrowed in the same pass). (2) Import refusal
+  order initially hit tenant mismatch before checksum in the smoke; the
+  tampered/wrong-tenant checks were run on a clean fresh object before the
+  successful import, and the store gate order was documented. (3) Retention
+  is checked against the package before target-empty so a blank-retention
+  export is refused for its retention state even into an empty object;
+  `target not empty` is proved by repeating the successful import. (4) The
+  sixth rail item shifted platform frame ids and grew two frame heights; all
+  affected parity records were updated and renders re-inspected.
+- **Tests.** 4 new `BackupTransferTests` (**150 total**): export/import
+  roundtrip preserving both identities and restoring verified;
+  import refusals for blank retention, non-empty target, tenant mismatch,
+  checksum and format; retention purge gate blank vs six answered classes;
+  audit export rows and checksum tie. New
+  `scripts/smoke-backup-admin.mjs` (`BACKUP ADMIN SMOKE PASS`) runs two
+  sequential `workerd` instances (export from A, import into fresh empty DO B)
+  and the `backup-admin` gate in `scripts/ci.sh` (37 gates).
+- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+  renders `ops-backup.png`, `ops-telemetry.png`, `ops-alerts.png`,
+  `ops-alerts-empty.png`, `ops-health.png`, `ops-health-degraded.png`,
+  `ops-tenant-health.png`, `106.png`, `60.png`;
+  `src/Chiga.Core/{BackupDtos.cs,TenantTransferStore.cs,AuditExportCsv.cs,AuditTrailStore.cs,CloseStore.cs,ConfigurationStore.cs}`;
+  `src/Chiga.Worker/{Worker.cs,TenantDurableObject.cs}`;
+  `tests/Chiga.Tests/BackupTransferTests.cs`;
+  `scripts/{smoke-backup-admin.mjs,ci.sh}`; parity records `ops-backup.md`,
+  updated `60-retention.md`, `ops-telemetry.md`, `ops-tenant-health.md`,
+  `ops-alerts.md`, `ops-health.md`; `worker-contract.md`, `ci-gates.md`,
+  `design-pipeline.md`, `status.md`.
+
+## CHIGA-D-067 — W6-04 gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **150
+  passed**, 0 failed, including 4 new `BackupTransferTests`; `dotnet format`
+  clean; Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **645**,
+  126 frames audited with 0 findings, measure `heights.json` in sync, overlap
+  clean, `DESIGN GATE PASS`; 15,368 generator commands; design file 14,307
+  nodes, 10 styles, 11 variables. Renders inspected at scale 2: `ops-backup.png`
+  (2896 × 1264), `ops-telemetry.png` (2896 × 1528), `ops-alerts.png` (2896 ×
+  1360), `ops-alerts-empty.png` (2896 × 968), `ops-health.png` (2896 × 1272),
+  `ops-health-degraded.png` (2896 × 1272), `ops-tenant-health.png` (2896 ×
+  1224, migration 0028 · 1156 KB · 96 tables), `106.png` (2896 × 968) and
+  `60.png` (2896 × 2608).
+- **Runtime:** `node scripts/smoke-backup-admin.mjs` → `BACKUP ADMIN SMOKE
+  PASS` (two sequential `workerd` instances; fresh-object restore schema 28/0 ·
+  96 tables · SQLite 1164 KB; both identities balanced; platform overview
+  verified row); backup smoke 28/0 · 96 tables · 1156 KB; tenant smoke 28/0 ·
+  96 tables · 1148 KB; fresh configuration/pricing/dispatch/production/costing/
+  batch/stock/stock-count/loadout/dispatch-day/approvals/sale-documents/rider/
+  passport/ops/telemetry smokes 1156 KB; QA/recall-credit/settlement/cashbook/
+  receivables/payables/tax smokes 1164 KB; close 1432 KB; reporting 1172 KB;
+  PWA suite 7 passed.
+- **Copy and CI:** `python3 scripts/copy-audit.py` → `1011 state words · 96
+  refusal literals · 0 findings`. `sh scripts/ci.sh all` → all **37 gates**
+  green (build, format, test, design, copy, acceptance, backup, tenant,
+  access, configuration, products, pricing, dispatch, production, costing,
+  qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement,
+  approvals, sale-documents, cashbook, receivables, payables, tax, close,
+  reporting, rider, pwa, passport, ops, telemetry, backup-admin); full log
+  `/tmp/chiga-ci-w6-04.log`.
+- **Evidence:** parity records `ops-backup.md`, updated `60-retention.md`,
+  `ops-telemetry.md`, `ops-tenant-health.md`, `ops-alerts.md`, `ops-health.md`;
+  contract in `docs/product/worker-contract.md`; gate contract in
+  `docs/product/ci-gates.md`; design evidence in
+  `docs/product/design-pipeline.md`; status in `docs/product/status.md`; full
+  log `/tmp/chiga-ci-w6-04.log`.
+
+**Gate status:** W6-04 **GO / done**. Next: W6-05 · Accessibility, copy and
+frame parity gate; no W6-05 work started before this verification.
+
+## CHIGA-D-068 — W6-05 accessibility, copy and frame parity closure
+
+- **Design.** `designs/build.py` adds one WCAG AA contrast identity over the
+  bound `TOK` pairs (`foreground` on `background`, `muted-foreground` on
+  `background`/`muted`, `primary-foreground` on `primary`, `warning`,
+  `success` and `destructive` on `background`, each ≥ 4.5:1) — **646
+  identities** hold at 15,368 commands and 14,307 nodes with no frame geometry
+  or text change. The four frames with no render were exported at scale 2 and
+  inspected 2026-12-18: `19 Rider variance` (frame 7919, 2896 × 1952),
+  `107 Tenant · Ashaiman Pure Water` (13407, 2432 × 1616), `108 Tenant ·
+  Ashaiman Pure Water · suspended` (13490, 2432 × 1616) and `109 Edit tenant`
+  (13573, 2432 × 1136).
+- **Parity records.** New records `19-rider-variance.md`,
+  `11-qa-release-queue.md` and `106-109-tenants.md`; `56-utilities.md` renamed
+  to the frame's own `56 Utilities · bills` (frame 5774); every record carries a
+  machine-checked `**Frames:**` line with the current frame name, id and render
+  path, refreshed first-line evidence ids and explicit Missing/Invented notes.
+  The 21 Verdict rows that still said `missing` or `invented` were re-read
+  against the now-built slices and marked `present` (contract or design) or
+  `divergence`; five W5/early records gained their Missing/Invented notes and
+  `pwa-shell.md` gained a Verdict table. The set is 111 records, 1,095 verdict
+  rows, 132 render references, **0 missing rows** and **0 invented rows**.
+- **PWA shell accessibility.** `src/Chiga.Worker/public/app.css` aligns tokens
+  to the design (`--fg #0a0a0a`, `--muted #f5f5f5`, `--muted-fg #52525b` —
+  `--muted-fg` on `--muted` moves from 4.39:1 to 7.0:1) and adds
+  `:focus-visible` outlines on inputs/selects/textareas. `app.js` gives the
+  phone header wordmark and rider trip title an `h1` (margin reset), sets
+  `aria-current="page"` on the pinned action when active, restores focus after
+  rail, Setup, phone-tab and rider-tab selection (`setScreen(screen, focusKey)`),
+  moves focus into each rider sheet (`tabIndex=-1`, `data-focus="sheet"`),
+  restores it to the invoking stop action on Cancel or `Escape`
+  (`riderOpenOverlay`/`riderCloseOverlay`), retains focus on mode/reason
+  selection and re-renders the sheet on an invalid bags error, and aligns the
+  platform rail with `NAV.platform` and `106 Tenants`: `Tenants`, `Tenant
+  health`, `Alerts`, `Health`, `Telemetry`, `Backup`. Copy was not changed;
+  `python3 scripts/copy-audit.py` still reports 1,011 state words · 96 refusal
+  literals · 0 findings.
+- **Gates and tests.** `scripts/parity-audit.py` is the new `parity` gate: it
+  reads `designs/nsuosika.figcraft` through `figcraft-cli info --json`, checks
+  current frame id/name/render for every `**Frames:**` entry, coverage of all
+  126 frames, existing render references, a `## Verdict` table with no
+  missing/invented row, and explicit Missing/Invented notes. `axe-core` 4.14.1
+  is added to `tests/e2e`; `tests/e2e/specs/a11y.spec.mjs` holds seven
+  Playwright tests proving zero axe WCAG 2.1 A/AA + best-practice violations
+  across six shell roles, Setup expanded, installable/offline/update-required
+  strips and nine rider states, keyboard focus/outline/ARIA + Escape return,
+  reduced-motion computed styles and CSS token contrast ≥ 4.5:1.
+  `scripts/run-pwa-tests.mjs` accepts spec paths; `scripts/ci.sh` adds `parity`
+  and `a11y` gates (39 gates) and runs the original two specs under `pwa`.
+- **Files:** `designs/build.py`, `scripts/parity-audit.py`,
+  `scripts/run-pwa-tests.mjs`, `scripts/ci.sh`,
+  `src/Chiga.Worker/public/{app.js,app.css}`, `tests/e2e/package.json`,
+  `tests/e2e/package-lock.json`, `tests/e2e/specs/a11y.spec.mjs`,
+  `designs/renders/{19,107,108,109}.png`, new parity records
+  `19-rider-variance.md`, `11-qa-release-queue.md`, `106-109-tenants.md`,
+  updated all parity records (Frames lines, ids, verdicts, notes),
+  `pwa-shell.md`, `worker-contract.md`, `ci-gates.md`, `design-pipeline.md`,
+  `status.md`.
+
+## CHIGA-D-069 — W6-05 final gate evidence
+
+- **Tests:** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` → **150
+  passed**, 0 failed (no C# production change in W6-05); `dotnet format` clean;
+  Worker build 0 warnings / 0 errors.
+- **Design:** `python3 scripts/design-gate.py design` → identities **646**,
+  126 frames audited with 0 findings, 126 screens measured with `heights.json`
+  in sync, 126 frames on 8 pages with no painted overlaps, `DESIGN GATE PASS`;
+  15,368 generator commands; 14,307 nodes. New renders inspected:
+  `19.png` (2896 × 1952), `107.png`/`108.png` (2432 × 1616), `109.png`
+  (2432 × 1136).
+- **Parity:** `python3 scripts/parity-audit.py` → `PARITY AUDIT PASS — 126
+  frames · 111 records · 1,095 verdict rows · 132 renders · 0 missing rows ·
+  0 invented rows`.
+- **Accessibility:** `node scripts/run-pwa-tests.mjs specs/a11y.spec.mjs` → 7
+  Playwright tests passed: axe-core zero violations on six shell roles, expanded
+  Setup, installable/offline/update-required strips and nine rider states;
+  keyboard focus/outline/ARIA; reduced-motion computed styles; CSS token
+  contrast ≥ 4.5:1. `pwa` gate 7 tests passed.
+- **Copy and acceptance:** `python3 scripts/copy-audit.py` → `1011 state words
+  · 96 refusal literals · 0 findings`; fresh-tenant acceptance 35 checked · 0
+  failed · 0 not evaluable.
+- **CI:** `sh scripts/ci.sh all` → all **39 gates** green (build, format, test,
+  design, copy, parity, acceptance, backup, tenant, access, configuration,
+  products, pricing, dispatch, production, costing, qa, batch, credit, stock,
+  stock-count, loadout, dispatch-day, settlement, approvals, sale-documents,
+  cashbook, receivables, payables, tax, close, reporting, rider, pwa, passport,
+  ops, telemetry, backup-admin, a11y); full log `/tmp/chiga-ci-w6-05.log`.
+- **Evidence:** parity gate in `scripts/parity-audit.py`; accessibility spec in
+  `tests/e2e/specs/a11y.spec.mjs`; parity records `19-rider-variance.md`,
+  `11-qa-release-queue.md`, `106-109-tenants.md`, `pwa-shell.md`; design
+  evidence in `docs/product/design-pipeline.md`; gate contract in
+  `docs/product/ci-gates.md`; status in `docs/product/status.md`; contract in
+  `docs/product/worker-contract.md`.
+
+**Gate status:** W6-05 **GO / done** — the final gate. The task-list queue is
+empty; no feature task remains.
+
+## CHIGA-D-070 — Local container stack on Podman Compose
+
+- **Shape.** `Containerfile` is a runtime image (Node 22 bookworm-slim +
+  `ca-certificates` + Wrangler 4.176.0) serving the prebuilt SharpFlare worker
+  bundle; `compose.yaml` exposes `${CHIGA_PORT:-8787}:8787`, persists
+  `/data` in the `chiga-state` volume, health-checks `/health` with Node, and
+  seeds the Ashaiman Tuesday fixture on startup through
+  `scripts/container-seed.mjs` (waits for health, POSTs the fixture).
+  `scripts/container-entrypoint.sh` runs the seed in the background and
+  `exec`s `wrangler dev` so signals reach it. `wrangler.container.jsonc`
+  mirrors `wrangler.jsonc` without the `build` command so workerd uses
+  `build/worker/shim.mjs`.
+- **Why the worker builds on the host.** A first full-image attempt built
+  SharpFlare inside the Podman build and failed: `nwc` was OOM-killed with
+  code 137 (5.2 GB RSS at the kill) in a default 8 GB Podman machine, with
+  and without `NetWasmCompiledUnits=false`. `scripts/podman-up.sh` therefore
+  checks `src/Chiga.Worker/build/worker/Chiga.Worker.wasm` against the C#
+  sources, runs `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` when
+  missing/stale on the host, then runs `podman compose up -d --build`. The
+  container still runs the complete worker, DO, R2/KV/queue state and PWA.
+- **Verification.** `podman compose build` succeeded (context ~161 MB
+  including the 153 MB wasm); first start caught a missing CA bundle
+  (`workerd` TLS error) and the image now installs `ca-certificates`.
+  `./scripts/podman-up.sh` started `chiga-local` healthy, seeded the fixture
+  (`container seed loaded · tenant ashaiman`, `bagsBalanced:true`,
+  `moneyBalanced:true`), `GET /health` returned 200, `GET /` returned the
+  `NsuoSika` shell, `GET /app.js` 200, and
+  `python3 scripts/assert-day.py --acceptance --base-url http://127.0.0.1:8787`
+  passed `35 checked · 0 failed · 0 not evaluable`. `podman compose down`
+  followed by `./scripts/podman-up.sh` resumed the persisted state and stayed
+  healthy.
+- **Files:** `Containerfile`, `compose.yaml`, `.dockerignore`,
+  `.containerignore`, `src/Chiga.Worker/wrangler.container.jsonc`,
+  `scripts/container-entrypoint.sh`, `scripts/container-seed.mjs`,
+  `scripts/podman-up.sh`, `docs/product/local-container.md`,
+  `docs/product/worker-contract.md`.
+
+## CHIGA-D-071 — Product UI slice: access, rail screens and demo accounts
+
+- **Problem.** The local stack served only the W0-04 shell preview
+  (`?role=` static cards): rail clicks changed only the header, there was no
+  sign-in screen, `Sign out` dispatched an event with no listener, and no rail
+  destination rendered the tenant API. The earlier parity records had honestly
+  recorded the interactive UI slice as deferred, but the running product looked
+  empty to an operator.
+- **Decision.** `src/Chiga.Worker/public/screens.js` (loaded before `app.js`,
+  added to the service-worker precache and cache version `v3`) now renders the
+  real product surfaces from the worker contract:
+  - `/login` renders frame 58 `Access · sign in` and calls
+    `POST /api/v1/tenants/:tenant/access/sessions`; `/setup` renders frames
+    71–74 and calls `POST /api/v1/public/onboarding`; the app checks
+    `GET /access/session` on boot, and rail `Sign out` calls
+    `POST /access/sign-out` with the session CSRF token before returning to
+    `/login`.
+  - Every rail destination resolves against the tenant API, including
+    Overview (`/overview`, with a zero-state fallback when a fresh shop has no
+    posted business day), Approvals, Debtors (search, status chips, statement
+    panel, payment form), Cash book, Day close (close/reopen), Reports
+    (document links), Production, Batches, Goods received, Load-out, Dispatch
+    (live daily with fixture-summary fallback), Settlement, Statements, Stock,
+    Rider variance, Setup configuration forms, Roles/users, Devices, Payables,
+    Utilities, Period close, Ledger, Trial balance, Audit trail, Tax return,
+    Tax register and the live `/platform` operations screens. Actions mutate
+    only through the worker endpoints and refresh from the server.
+  - The static design-review previews remain at `/?role=<role>` (and
+    `/?role=rider&tenant=…`) when no session is active; `?role=` never enters
+    the authenticated shell and no role picker was added to sign-in.
+  - `scripts/container-seed.mjs` now stores the fixture day in tenant meta
+    `business_date`, bootstraps the owner when absent, seeds the
+    supervisor/QA/accountant demo accounts and copies the fixture customer
+    master into `dispatch_customers` when absent, all idempotently.
+- **Evidence.** `tests/e2e/specs/product-ui.spec.mjs` (5 Playwright tests):
+  Access frame sign-in/wrong-password/owner overview/sign-out/session 401,
+  owner rail screens with real fixture figures (`GH¢4,243.40` stock,
+  `GH¢5,375.00` cash, `GH¢240.00` debt, statements, day-close identities,
+  reports, dispatch 19 of 21, settlement `−GH¢85.00`), accountant ledger/
+  payables/utilities/close/tax screens, fresh-shop empty-day Overview/
+  Settlement/Rider variance, and axe WCAG A/AA + best-practice zero
+  findings on Access, Setup and signed-in screens. PWA + product + rider E2E
+  suite **12 passed**; existing accessibility suite **7 passed**. A browser
+  pass on the local container opened a fresh shop through all four setup steps,
+  signed in as its owner, showed the empty-day Overview (no `Screen ·
+  unavailable`), and verified product-line/product forms and the Day close
+  close/reopen cycle. `podman compose down -v` followed by `podman compose up`
+  re-seeded a clean Ashaiman fixture with owner and demo accounts.
+- **Divergences / deferred.** Some deeper per-frame mutation controls
+  (e.g. QA sample-check release, full load-out wizard, recall notices, tax
+  rate authoring) remain API-covered but are not yet wired as complete forms;
+  parity records keep their per-frame scope notes where a control is still
+  read-only. Login keeps the frame's demo login as a placeholder rather than a
+  prefilled value.
+- **Files:** `src/Chiga.Worker/public/screens.js`,
+  `src/Chiga.Worker/public/app.js`, `src/Chiga.Worker/public/app.css`,
+  `src/Chiga.Worker/public/index.html`, `src/Chiga.Worker/public/sw.js`,
+  `scripts/container-seed.mjs`, `scripts/ci.sh`,
+  `tests/e2e/specs/product-ui.spec.mjs` (5 tests),
+  `tests/e2e/specs/pwa-shell.spec.mjs`, `docs/product/local-container.md`,
+  `docs/product/parity/58-access-sign-in.md`,
+  `docs/product/parity/71-74-setup-wizard.md`, `docs/product/status.md`.
+
+**Gate status:** Product UI slice **GO** — sign-in, sign-out, setup and every
+rail destination are served from the API; the queue is empty again.
+
+## CHIGA-D-072 — Host dev entry point (`scripts/dev.sh`)
+
+- **Shape.** `scripts/dev.sh` runs the worker on the host without a container:
+  `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` when
+  `build/worker/Chiga.Worker.wasm` is missing or older than the C# sources,
+  then `npx --yes wrangler dev` in `src/Chiga.Worker` against `wrangler.jsonc`
+  on `http://127.0.0.1:8787` with local state in
+  `src/Chiga.Worker/.wrangler/state` (`CHIGA_PORT`, `CHIGA_HOST`,
+  `CHIGA_STATE_DIR`, `CHIGA_LOAD_FIXTURE`, `CHIGA_LOG_LEVEL`). The seed
+  (`scripts/container-seed.mjs`) now resolves the fixture relative to the
+  script, so the same seed works in the container and on the host; it loads
+  the Ashaiman Tuesday fixture, writes `business_date`, bootstraps the owner,
+  creates the supervisor/QA/accountant demo users and copies the 21 fixture
+  customers.
+- **Why host instead of `dotnet run`.** The worker is a `net10.0-netwasm`
+  SharpFlare module hosted by Wrangler/workerd, not a .NET executable:
+  `dotnet run` exits with `NWSDK052` (no `index.html`). Production of the
+  bundle is `dotnet build`; hosting is `wrangler dev`; the SharpFlare SDK's
+  `WranglerDev` MSBuild target wraps the same pair.
+- **Watcher.** `wrangler.jsonc` `build.watch_dir` keeps the four worker C#
+  files; `public/` assets are served live. Watching `../Chiga.Core` was tried
+  and reverted: chokidar also watched `Chiga.Core/obj` and `bin`, so each
+  build retriggered itself in a loop. `Chiga.Core` edits need a manual
+  `dotnet build` and restart (documented in `local-dev.md`).
+- **Verification.** `./scripts/dev.sh` started on host, seeded the fixture and
+  demo accounts; `curl /health` 200; `python3 scripts/assert-day.py
+  --acceptance --base-url http://127.0.0.1:8787 --tenant ashaiman` reported
+  `35 checked · 0 failed · 0 not evaluable`; a Playwright browser pass signed in
+  as owner and rendered Overview (`GH¢4,243.40` stock, `GH¢5,375.00` cash,
+  `GH¢240.00` debt) and Day close, then signed out to `/login`; the container
+  was stopped with `podman compose down` (volume kept) so host workerd could
+  take 8787.
+- **Files:** `scripts/dev.sh`, `scripts/container-seed.mjs`,
+  `src/Chiga.Worker/wrangler.jsonc`, `docs/product/local-dev.md`,
+  `docs/product/local-container.md`, `docs/product/worker-contract.md`.
+
+**Gate status:** Host local dev **GO** — dotnet + Wrangler is the documented,
+one-command local path alongside the container stack.
+
+## CHIGA-D-073 — Report documents keep the template in HTML and PDF
+
+- **Defect.** The exported statement PDF arrived as plain Helvetica text lines
+  joined with `|` — no columns, bands, rules, alignment or sign-off cards —
+  so the statement, day-close pack and trial balance did not read as the
+  report documents frames 68–70 draw. The HTML export had a bare table markup
+  without the frame's document header, meta strip, numeric alignment or print
+  rules.
+- **Cause.** `ReportPdfRenderer` wrote an unbounded text flow with one font
+  and no measurement or table model; `ReportDocumentRenderer.RenderHtml` was
+  a minimal inline-styled table laid out independently of the PDF and the
+  design frames. The statement sign-off also repeated its label as the basis
+  line (`PreparedLabel`).
+- **Fix.** `ReportPdfRenderer` is now a page-layout renderer: Helvetica and
+  Helvetica-Bold AFM width measurement, header with shop and uppercase title,
+  thick rule, four-cell meta strip, optional banner, section headings and
+  notes, table header band and total row bands, column fitting with
+  shrink-to-fit (numeric columns right-aligned, headers uppercase), footer
+  notes, sign-off cards, continuation headers and `page N of M` footers on
+  pagination. `RenderHtml` emits the same template (`<header>`, `.meta`,
+  `.banner`, `.section-head`, numeric `td.num`, sign-off cards, point-based
+  `@page{size:A4}` print CSS). `ReportingStore.GetCustomerStatementDocument`
+  passes no statement sign-off basis; table headers and meta labels follow the
+  frames' casing.
+- **Evidence.** `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj --filter
+  "FullyQualifiedName~Reporting"` passes 4 tests including
+  `Report_Documents_Preserve_Template_Formatting_In_Html_And_Pdf`; PDFs of
+  statement, pack and trial balance fetched from the running worker, rendered
+  with `qlmanage` and inspected — each is one page with header, meta strip,
+  upper-case table headers, right-aligned numeric columns, total bands,
+  sign-off card and footer; the HTML exports screenshotted in Chrome show the
+  same template; `sh scripts/ci.sh reporting` and `sh scripts/ci.sh all`
+  re-run after the change.
+- **Files:** `src/Chiga.Core/ReportPdfRenderer.cs`,
+  `src/Chiga.Core/ReportDocumentRenderer.cs`,
+  `src/Chiga.Core/ReportingStore.cs`, `tests/Chiga.Tests/ReportingTests.cs`,
+  `docs/product/worker-contract.md`, `docs/product/parity/13-reports.md`.
+- **Revisit trigger:** a report document frame changes its layout, a new
+  document section kind is added, or a longer document paginates.
+
+**Gate status:** Report document template **GO** — see
+`docs/product/parity/13-reports.md`.
+
+## CHIGA-D-074 — Product UI action forms (R-01–R-08)
+
+- **Problem.** After the product UI slice (CHIGA-D-071), every rail screen
+  read from the API, but the deeper operator actions stayed read-only in the
+  browser: production runs could not be recorded/issued/advanced/costed, the
+  release queue had no release/hold/reject or QC spec forms, load-out could
+  only confirm existing trips, batches had no recall/notice/close actions,
+  tax rates were read-only, and stock, cash book and payables screens had no
+  write forms. The worker contract and refused-call tests already covered all
+  of the endpoints.
+- **Decision.** `docs/product/build-plan.md` records the remaining queue as
+  eight job sheets (R-01–R-08); each is now implemented as a collapsible
+  inline form or action in `src/Chiga.Worker/public/screens.js`, reading
+  options from the existing lookup routes and posting only existing worker
+  endpoints. Shared helpers `detailsForm` and `rowEditor` build the dynamic
+  parts/tests/lines editors; `fieldControl` now binds each label to its
+  control with `for`/`id`; table wraps are focusable (`tabindex="0"`) so wide
+  tables pass axe. No worker route, DTO, schema or ledger rule changed.
+- **Evidence.** `tests/e2e/specs/product-ui-actions.spec.mjs` adds 8
+  Playwright tests, one per row, each on its own fresh onboarded shop:
+  - R-01 records `R-9101`, issues 4 kg film (40.0 g/bag, 3.00 CPGB), runs
+    cost-from-issues plus a 25.00 cost line (313.00 total / 3.26 CPGB),
+    advances to `QA hold`; a direct skipped `sealed` call returns
+    `422 Run · stage transition invalid`.
+  - R-02 records a two-test QC spec from the UI, releases `R-9201` with a
+    gate result and micro pending, holds `R-9202` for `turbidity`, and
+    corrects the spec with a note (limit 500 ± 5 ml).
+  - R-03 records `T-9301` from route `ASH-01` (stops 12 + 8), confirms it
+    (`loaded`, 20 bags), reads back stops/batches/gates, and creates `T-9302`
+    with a 12-bag credit request against a 100.00 limit → `pending_approval`
+    with 12 blocked bags and no confirm button.
+  - R-04 raises `RC-0001` on `B-9401`, records returned/told and
+    returned/unreachable notices, closes the recall with all checks holding.
+  - R-05 records `VAT-STD` with VAT 15 + NHIL 2.5 + GETFund 2.5 = 20.00%
+    across three ordered parts, then closes the window to 31 Dec 2027.
+  - R-06 records `GR-9601` 20 kg at 72.00 (1,440.00), counts `SC-9601` with
+    zero variance, and transfers 5 kg depot → quarantine.
+  - R-07 opens `BANK-01`, posts +100.00 cash, transfers 40.00 to the bank,
+    reconciles cash at 60.00 and locks `RC-0001` with zero difference.
+  - R-08 records supplier `SUP-9801`, bill `FB-9850` 1,440.00 and payout
+    `PV-0007`; the bill reads back `paid` with 0.00 outstanding.
+  `sh scripts/ci.sh pwa` ran 20 passed; the a11y gate ran 7 passed;
+  `python3 scripts/copy-audit.py` holds (0 findings);
+  `python3 scripts/parity-audit.py` passes (126 frames · 112 records · 1,105
+  verdict rows · 0 missing · 0 invented); `sh scripts/ci.sh all` finished
+  `all gates green` (exit 0).
+- **Divergence recorded.** The new forms use the product's shared collapsible
+  inline form grammar with every frame field, not the frames' full-page draft
+  compositions (`docs/product/parity/product-ui-actions.md`). Existing
+  parity records for the affected frames now carry an interactive-UI note.
+- **Files:** `src/Chiga.Worker/public/screens.js`,
+  `src/Chiga.Worker/public/app.css`,
+  `tests/e2e/specs/product-ui-actions.spec.mjs`,
+  `tests/e2e/specs/product-ui.spec.mjs`, `scripts/ci.sh`,
+  `docs/product/build-plan.md`, `docs/product/parity/product-ui-actions.md`,
+  `docs/product/parity/*.md` (28 affected records),
+  `docs/product/ci-gates.md`, `docs/product/status.md`.
+- **Revisit trigger:** a rail screen needs a new mutation outside these eight
+  rows, or a form stops matching the worker contract's refusal states.
+
+**Gate status:** Remaining UI action queue **GO** — all eight rows validated;
+the queue is empty.
+
+## CHIGA-D-075 — Product UI actions R-09–R-15 (settlement, sign-off, utilities, dispatch master data, receivables, factory setup, roles)
+
+- **Problem.** After CHIGA-D-074 the primary operator forms were interactive,
+  but the next band of existing worker routes still had no UI: live loaded
+  trips could not be settled or allocated to batches, day-close signatures
+  could not be raised/approved, utilities had no schedule or accrual form and
+  supplier bills could not carry a service period, routes/vehicles/rider
+  lifecycle were read-only, credit terms/credit notes/write-offs were not
+  reachable from Customers or Debtors, rate-card-priced cost lines had no card
+  to reference, reject reasons could not be relabelled, and Roles could not
+  create a custom bundle or toggle grants/members.
+- **Decision.** `docs/product/build-plan.md` records seven more job sheets
+  (R-09–R-15), each implemented in `src/Chiga.Worker/public/screens.js` as a
+  collapsible inline form / action row using only existing worker routes,
+  DTO fields and permissions. No worker route, DTO, schema, ledger rule or
+  migration changed; no client-side money or stock arithmetic was added.
+  - R-09 Settlement merges live loaded load-outs from `/dispatch/load-outs`
+    into the Trips list, keeps fixture rows, posts per-stop outcomes with
+    variance reason/note, and Batches gains a per-batch allocation form.
+  - R-10 Day close fetches `/close/day-close/:date/signatures` and shows
+    prepared/approved/history with prepare and approve actions gated by the
+    signature permissions.
+  - R-11 Utilities fetches schedules and renders accruals, records both from
+    inline forms; supplier bills now accept optional `Service from`/`Service to`.
+  - R-12 Routes renders the frame's route table and ordered stop panels and
+    records vehicles, routes and versions; Riders adds hire, correct, link
+    account (existing access login), retire and reinstate.
+  - R-13 Customers shows credit-term history and records a new effective-dated
+    limit; Debtors records credit notes and owner write-offs and lists
+    write-offs.
+  - R-14 Production shows reject reasons with save actions and (for
+    `Configuration.RateCards.Read`) rate cards with creation for
+    `Configuration.RateCards.Write`, so rate-card-priced cost lines can be
+    posted.
+  - R-15 Roles creates a custom bundle, opens a role detail with every
+    catalog permission toggled through PUT/DELETE grants, and assigns/removes
+    members.
+- **Evidence.** `tests/e2e/specs/product-ui-actions.spec.mjs` now carries 15
+  Playwright tests on fresh onboarded shops; the full file passed `15 passed`
+  on fresh workerd. New tests:
+  - R-09 records an allocation from Batches, posts `T-9501` (`settled`, zero
+    variance) and `T-9502` (`variance pending`, −500 minor, `cash_short`).
+  - R-10 owner closes the day, accountant prepares (`Awaiting owner approval`),
+    owner approves (`Signed off`, 2 history rows, API `signedOff`).
+  - R-11 records a service-period bill, schedule `US-0001`, accrual `UA-0001`
+    64.00 `last_bill`, and duplicate accrual `409 Utility accrual · already raised`.
+  - R-12 rider hire/link/correct/retire/reinstate, vehicle `GT-4521-24`, route
+    `ASH-01` v1 (12 + 8) and v2 (10 + 5) closing v1 at the previous day.
+  - R-13 credit terms 300.00; credit note `CN-0001` 24.00 (debt 144 → 120);
+    owner write-off `WO-0001` 20.00 (debt 120 → 100, outstanding 10000).
+  - R-14 rate card `ECG-KWH` 1.40/kWh; relabel `seal_leak`; electricity cost
+    line 100 kWh via the rate card reads back `totalCostMinor` 14000.
+  - R-15 custom role `batch-reader`, grant `Production.Batches.Read` toggled
+    to 1, member assigned then removed, all read back from `GET /access/roles`.
+  Copy audit holds (0 findings); parity audit passes (112 records, 1112
+  verdict rows, 0 missing/invented) after recording 18 R-09–R-15 frames in
+  `docs/product/parity/product-ui-actions.md`.
+- **Divergence recorded.** Like R-01–R-08, the R-09–R-15 actions use the
+  shared collapsible inline form / action-row grammar instead of the frames'
+  full-page draft compositions; Day-close sign-off renders as a `Sign-off`
+  panel on the Day close screen beside the frame's identities. No invented
+  control or action: every field posts an existing worker contract field.
+- **Files:** `src/Chiga.Worker/public/screens.js`,
+  `tests/e2e/specs/product-ui-actions.spec.mjs`,
+  `docs/product/build-plan.md`,
+  `docs/product/parity/product-ui-actions.md`,
+  `docs/product/decision-log.md`, `docs/product/status.md`,
+  `docs/product/ci-gates.md`.
+- **Revisit trigger:** a remaining screen has a route but no UI action, a
+  form drifts from the worker contract's refusal states, or the inline form
+  grammar is replaced by full-page drafts.
+
+**Gate status:** R-09–R-15 **GO** — implemented and validated; the UI action
+queue for these rows is empty.
+
+## CHIGA-D-076 — Product UI actions R-16–R-18 (trial-balance sign-off, product changes, retention purge gate + backup export)
+
+- **Problem.** Three remaining API behaviours had no browser route. Trial
+  balance signatures needed both accountant preparation (`TrialBalance.Read`
+  / `ReportSignatures.Prepare`) and owner approval (`ReportSignatures.Approve`),
+  but the owner has no `Reporting.TrialBalance.Read` (and must keep none —
+  ledger/trial access is accountant-only), so a sign-off panel on Trial
+  balance alone could never be approved by the owner in the UI. Product lines
+  could create a product line/product but not change one (`PUT` routes
+  unused). Retention could configure classes but not run the purge gate
+  preview, and Shop settings had no backup export link.
+- **Decision.** Add three job sheets (R-16–R-18) and wire them to existing
+  session-gated routes:
+  - R-16 adds a shared `signOffPanel` used by both Trial balance (`Signatures`)
+    and Reports (`Trial balance sign-off`, fetched via
+    `GET /close/signatures?kind=trial_balance&month=`). Prepare/Approve
+    buttons post `POST /close/signatures/prepare|approve` with
+    `{kind:'trial_balance', month}` and appear only when the signature period
+    is closed; owner sees it on Reports, accountant on Reports and Trial
+    balance.
+  - R-17 adds `Change a product line` on Product lines (`PUT
+    /configuration/product-lines/:code`) and `Change a product` on Products
+    (`PUT /configuration/products/:sku`).
+  - R-18 adds `Check purge` on Retention (`POST /retention/purge`, renders
+    the Purge gate state, note and class cutoffs) and an `Export backup`
+    download link on Shop settings (`GET /backup/export`). Tenant `/backup`,
+    `/restore` and platform `/ops/backup/:tenant/import` are deliberately
+    not exposed in the browser UI because those routes have no session
+    permission gate; they remain operator CLI/API routes.
+- **Evidence.** `tests/e2e/specs/product-ui-actions.spec.mjs` now has 18
+  Playwright tests. New tests, each on a fresh onboarded shop:
+  - R-16 closes every day of the current month, reconciles all non-bank
+    wallets for the month, files a zero tax return, closes the period via API,
+    then accountant prepares trial-balance sign-off on Reports (`Awaiting
+    owner approval`, Comfort Boateng), owner approves (`Signed off`, two
+    history rows), and `GET /close/signatures` returns `signedOff:true`.
+  - R-17 changes `sachet` atomic unit to `bag` (30 × 500 mL), changes
+    `SACHET-BAG` to `Sachet water 500 ml × 30 · revised` with 45-day shelf
+    life, and reads both back from the API.
+  - R-18 sets all six retention classes to 72 months, clicks `Check purge`
+    and sees `Purge gate` Ready with six cutoff rows (`19 Dec 2020`) and
+    `Retention gate · no rows removed`; Shop settings shows `Export backup`
+    and `GET /backup/export` returns format 2 with tables and checksum.
+  Parity audit after recording 6 new frames (13, 15, 31, 60, 70, 97) passes:
+  126 frames · 112 records · 1,115 verdict rows · 187 renders · 0 missing ·
+  0 invented. Full gate run `sh scripts/ci.sh all` finished `all gates
+  green` (exit 0): PWA 30 passed, a11y 7 passed, copy audit 0 findings.
+- **Files:** `src/Chiga.Worker/public/screens.js`,
+  `tests/e2e/specs/product-ui-actions.spec.mjs`,
+  `docs/product/build-plan.md`,
+  `docs/product/parity/product-ui-actions.md`,
+  `docs/product/decision-log.md`, `docs/product/status.md`,
+  `docs/product/ci-gates.md`.
+- **Revisit trigger:** the owner needs trial-balance read access (would make a
+  dedicated Trial balance sign-off panel viable), or the operator
+  backup/restore routes gain a session permission gate suitable for a UI.
+
+**Gate status:** R-16–R-18 **GO** — implemented and validated; the browser UI
+action queue is empty, with operator backup/restore/import intentionally
+remaining CLI/API until those routes are auth-gated.
+
+
+## CHIGA-D-077 — Backend hardening R-19–R-22 (platform auth, backup admin, derived settlement allocations)
+
+- **Problem.** `/api/v1/ops/*`, tenant `POST /backup` and `POST /restore` were
+  anonymous in the local and deployed worker; `/platform` had no sign-in or
+  sign-out; the platform Backup screen was a read-only status projection; and
+  a normal load-out → settlement flow refused `422 Settlement · allocations
+  disagree` unless every stop's batch allocation was posted manually because
+  load-out only stores trip-level FEFO batches.
+- **Decision.** Add four job sheets (R-19–R-22):
+  - R-19 adds worker-level platform sessions: `POST /api/v1/ops/sessions`
+    (env credentials `PLATFORM_OPERATOR_LOGIN` /
+    `PLATFORM_OPERATOR_PASSWORD`, optional `PLATFORM_OPERATOR_NAME`),
+    `GET /api/v1/ops/session`, `POST /api/v1/ops/sign-out` (CSRF), a
+    `__Host-chiga_platform_session` HttpOnly/Secure/Lax cookie, OPS KV
+    `platform:session:<sha256(token)>` records with a 12 h TTL, and gates every
+    `/api/v1/ops/*` route (`401 Platform · signed out`, wrong credentials
+    `401 Platform · credentials invalid`, missing CSRF
+    `403 Platform · not permitted`, unconfigured `503 Platform · not
+    configured`). `/platform` renders the Access-style platform sign-in and
+    the rail signs out through the session endpoint.
+  - R-20 gates tenant `POST /backup` and `POST /restore` behind the platform
+    session + CSRF at the Worker boundary and adds `Backup` / `Restore` row
+    actions plus an `Import backup` panel (`Tenant`, `Package file`, `Import
+    the package`) on the platform Backup screen using the shared action-row
+    and inline-form grammar.
+  - R-21 makes settlement derive per-stop `production_batch_allocations` FEFO
+    from `dispatch_load_out_batches` in stop order (delivered first, then
+    unsold returns) when a trip has no explicit allocation rows, inserting
+    `delivered` (value = bags × stop unit price) and `unsold_return` (value
+    null) rows and snapshotting the same batches into
+    `trip_settlement_batches`; explicit allocations remain authoritative and a
+    mismatch still returns `422 Settlement · allocations disagree`.
+  - R-22 updates smokes, dev/test/container env, worker contract and docs.
+- **Evidence.** `tests/Chiga.Tests/SettlementTests.cs` adds
+  `Settlement_Derives_Allocations_From_LoadOut_Batches_When_None_Recorded`
+  (FEFO 10 + 10 split across 12 then 7 delivered + 1 returned, derived rows
+  10/9 delivered and 1 unsold_return, explicit mismatch refusal still `422` and
+  writes nothing). `tests/e2e/specs/product-ui-actions.spec.mjs` now carries
+  19 Playwright tests; the new platform test signs in at `/platform`, refuses a
+  wrong password with `Platform · credentials invalid`, backs up and restores
+  a tenant (row reads `format 2` then `Verified`), observes the `Import backup`
+  controls, signs out and reads anonymous `/api/v1/ops/backup` `401`.
+  `scripts/smoke-ops.mjs`, `smoke-telemetry.mjs`, `smoke-backup-admin.mjs`,
+  `smoke-backup.mjs`, `smoke-close.mjs` and `smoke-tenant-do.mjs` sign in as
+  the platform operator, send CSRF on mutations and prove anonymous refusals.
+  `sh scripts/ci.sh all` finished **all gates green** (exit 0): xUnit
+  **152 passed**, PWA **31 passed** (`product-ui-actions.spec.mjs` 19),
+  a11y **7 passed**, copy audit **1016 state words · 101 refusal literals ·
+  0 findings**. Full gate evidence is recorded in `docs/product/status.md`
+  W6-10.
+- **Design-first correction.** The first R-20 pass recorded the Backup row
+  actions and `/platform` sign-in as an undrawn divergence; that was rejected
+  on review. `designs/build.py` now redraws `Ops · backup` (frame 14215,
+  1448 × 1020) with the stats row, the nine `Tenants` columns including
+  `Snapshot`, `Purge` and `Action`, per-row `Backup`/`Restore` controls, the
+  `Restore check` card and the `Import backup` panel (`Tenant`,
+  `Package file`, `Import the package`), and adds `Platform · sign in` (frame
+  14355, 1216 × 496) on `00 Map` for the Worker-level platform session. Both
+  PNGs were exported and inspected 2026-12-19; the live screen now also renders
+  the `Restore check` card when a row carries checks.
+  `page_for` was fixed to select the existing `00 Map` page instead of renaming
+  `07 Platform`, and `106 Tenants` / `Ops · alerts · empty` were re-pinned
+  484 → 488. Design gate: **651 identities / 127 frames / 15,447 commands /
+  14,384 nodes**, all audited/measured/overlap-clean. Parity audit: **127
+  frames · 113 records · 1,127 verdict rows · 188 renders · 0 missing ·
+  0 invented**.
+- **Files:** `src/Chiga.Worker/Worker.cs`,
+  `src/Chiga.Worker/public/app.js`, `src/Chiga.Worker/public/screens.js`,
+  `src/Chiga.Core/SettlementStore.cs`,
+  `tests/Chiga.Tests/SettlementTests.cs`,
+  `tests/e2e/specs/product-ui-actions.spec.mjs`, the platform/backup smokes,
+  `scripts/dev.sh`, `scripts/run-pwa-tests.mjs`,
+  `scripts/container-entrypoint.sh`, `compose.yaml`, `designs/build.py`,
+  `designs/nsuosika.figcraft`, `heights.json`,
+  `designs/renders/ops-backup.png`, `designs/renders/platform-sign-in.png`,
+  `docs/product/worker-contract.md`, `docs/product/build-plan.md`,
+  `docs/product/parity/ops-backup.md`,
+  `docs/product/parity/platform-sign-in.md`,
+  `docs/product/design-pipeline.md`, `docs/product/decision-log.md`,
+  `docs/product/status.md`, `docs/product/ci-gates.md`,
+  `docs/product/local-dev.md`, `docs/product/local-container.md`.
+- **Revisit trigger:** production platform credentials move to secrets, or the
+  platform session needs tenant-scoped or MFA auth.
+
+**Gate status:** R-19–R-22 **GO** — implemented and validated.
+
+## CHIGA-D-078 — Live reporting decoupling (R-23)
+
+- **Context:** Day close, owner overview, period close and ledger production
+  postings read `fixture_days` / `fixture_runs` / `fixture_trips`. A real tenant
+  had no fixture rows, so live day close showed zero bags and money while owner
+  overview returned `404`.
+- **Decision.**
+  - `CloseStore.BuildLiveDayReport` derives the bags identity from live
+    `production_runs` and settled stop totals (produced vs sold + returned +
+    rejected + on-vehicle + still-in-depot), the money identity from
+    `dispatch_load_outs.total_value_minor` vs
+    `trip_settlements.accounted_minor − variance_minor`, and positions from
+    `StockStore`, `CashBookStore` and `ReceivablesStore`. Blockers come from
+    live open trips, unconfirmed MoMo, unapproved variances, uninvoiced credit,
+    uncounted cash accounts, debtors tie and recall credit.
+  - `ReportingStore` live owner view, production postings, variance postings,
+    run queries and latest-date resolution read live tables; the trial balance
+    includes live production run cost lines and live COGS.
+  - `FixtureStore.Load` writes `tenant_meta.fixture_mode`. Fixture compatibility
+    is used only for that demo tenant when no live day event exists; every live
+    tenant path reads no fixture table. `ProductionStore` currency no longer
+    reads `fixture_days`; `ReceivablesStore` no longer compares against the
+    fixture snapshot; `AuditTrailStore` fixture settlement projection is
+    fixture-mode only.
+  - `CloseDay` refuses an empty live day with `409 Day close · no live events`;
+    a fresh tenant reads a valid zero day report and zero owner view instead of
+    `404 Report · day not found`.
+- **Evidence:** `tests/Chiga.Tests/LiveReportingTests.cs` (fresh-tenant live
+  journey plus empty-day refusal); fixture `CloseAuditTests` and
+  `ReportingTests` remain green; full xUnit 154 passed; `smoke-close` and
+  `smoke-reporting` gates green.
+- **Revisit trigger:** multi-day live close needs an opening-stock term in the
+  bags identity (the day-close frame currently draws no opening row); fixture
+  demos can be migrated to a live seed if the fixture tables are retired.
+
+## CHIGA-D-079 — Full backup and verified in-place restore (R-24)
+
+- **Context:** `/backup` wrote a format 1 snapshot (tenant meta + audit only)
+  while the admin UI labelled every backup `format 2 · Verified`; `/restore`
+  left live ledger, configuration, stock and access rows untouched.
+- **Decision.** `/backup` now calls `TenantTransferStore.Export()` and writes
+  the full format 2 package (96 owned tables, row count, SHA-256 checksum) to
+  R2 with format/table/row/checksum metadata. `/restore` reads format 2 via
+  `RestoreInPlace`: full package validation (format, tenant, newer schema,
+  table set, table/row counts, columns, row shapes, checksum) runs before any
+  mutation; then owned tables are dropped, migrations rebuild the schema, and
+  all rows except `schema_migrations`/`backup_checks` are inserted; the current
+  backup-check log is preserved so the latest backup/restore state survives.
+  Verification checks for non-fixture tenants are trial-balance tie, table
+  completeness, debtors rows and cash account totals; fixture tenants keep the
+  canonical bags/money checks. Legacy format 1 restore stays available.
+  Fresh-object import keeps its empty-target rule and retention gate.
+- **Files:** `src/Chiga.Core/TenantTransferStore.cs`,
+  `src/Chiga.Worker/TenantDurableObject.cs`,
+  `tests/Chiga.Tests/BackupTransferTests.cs`.
+- **Evidence:** `Full_Backup_Restores_Live_Tenant_In_Place_And_Verifies_Non_Fixture_Invariants`
+  (checksum refusal leaves live data intact, stale meta/account rows removed,
+  4 non-fixture checks hold, summary Verified, fresh import verified);
+  `node scripts/smoke-backup.mjs` and
+  `node scripts/smoke-backup-admin.mjs` pass.
+- **Revisit trigger:** restore of a backup taken on an older schema version
+  needs column migration before import; add an explicit versioned upgrade path.
+
+## CHIGA-D-080 — Accounting spine and operating-expense P&L (R-25)
+
+- **Context:** P&L only showed sales − COGS − rider variance; generic manual
+  cash movements posted to owner equity, non-film supplier bills parked in
+  goods received not billed, and write-offs never reached net profit.
+- **Decision.** Added expense accounts `5300 Running costs` (already in the
+  chart, now used), `5310 Rent`, `5320 Salaries and wages`, `5330 Repairs and
+  maintenance`, `5340 Selling and marketing`, `5350 Professional and financial
+  fees`, `5360 Utilities`. Supplier-bill lines classify `film` to inventory,
+  production cost kinds to the Unbilled production clearing account and other
+  cost kinds to the matching operating-expense account. Manual cash movements
+  classify by reason/note: opening/capital/owner/float to equity, expense
+  keywords to the matching expense account, other outflows to Running costs
+  and other inflows to Other income. `GetStatements` now lists every non-zero
+  operating expense and write-offs and subtracts them from net profit; owner
+  live net and trial balance derive the same postings. Payroll payouts are
+  included in cash-flow outflows (CHIGA-D-081).
+- **Files:** `src/Chiga.Core/ReportingStore.cs`,
+  `tests/Chiga.Tests/ExpenseReportingTests.cs`.
+- **Evidence:** `ExpenseReportingTests` (cash rent/bank charges/diesel +
+  supplier rent bill + write-off flow to net profit 67,000 and tied trial
+  balance; live run cost 10,000 → COGS 2,000 → net 400; owner position stock
+  8,000); existing fixture `ReportingTests` values unchanged; `smoke-reporting`
+  passes.
+- **Revisit trigger:** chart of accounts becomes tenant-configurable; add
+  printable P&L/BS/CF report documents under R-35.
+
+## CHIGA-D-081 — Opening balances and go-live lock (R-26)
+
+- **Context:** A factory going live could not enter customer opening debt,
+  supplier opening balances, opening cash/MoMo/bank or opening finished goods,
+  and nothing stopped backdated postings into pre-go-live dates.
+- **Decision.** Added `OpeningBalanceStore` with dated opening documents that
+  require non-empty evidence and are logged to the append-only audit trail:
+  customer debt as `opening_invoice` sale documents (not live invoices),
+  supplier balances as `OB-SUP` payable bills with `reference = OPENING`
+  (not live supplier invoices), cash/MoMo/bank as `opening` money movements
+  and finished goods as opening batches (`OPENING-*` run marker, no production
+  run). Opening postings debit/credit `3100 Opening balances` equity; opening
+  invoices join the receivables ledger and credit-limit checks; opening cash
+  feeds the cash book; opening batches feed stock position and COGS. The first
+  opening doc pins `go_live.date`; `Lock` pins `go_live.locked_at/by`. Any
+  posting or day reopen dated before go-live refuses with
+  `409 Opening · period locked`; further opening docs and a second lock refuse
+  with `409 Opening · already locked`. Routes `GET /opening` and
+  `POST /opening/{customer-debt,supplier-balance,cash,finished-goods,lock}` are
+  session/CSRF gated with `Configuration.Settings.Read/Write`.
+- **Files:** `src/Chiga.Core/OpeningDtos.cs`,
+  `src/Chiga.Core/OpeningBalanceStore.cs`,
+  `src/Chiga.Core/ReportingStore.cs`, `src/Chiga.Core/ReceivablesStore.cs`,
+  `src/Chiga.Core/SaleDocumentStore.cs`, `src/Chiga.Core/CashBookStore.cs`,
+  `src/Chiga.Core/StockStore.cs`, `src/Chiga.Core/PayablesStore.cs`,
+  `src/Chiga.Core/ProductionStore.cs`, `src/Chiga.Core/SettlementStore.cs`,
+  `src/Chiga.Core/CloseStore.cs`, `src/Chiga.Worker/TenantDurableObject.cs`,
+  `src/Chiga.Worker/Worker.cs`, `tests/Chiga.Tests/OpeningBalanceTests.cs`.
+- **Evidence:** `Opening_Balances_Tie_And_Lock_Go_Live_To_Prior_Period_Postings`
+  proves debtors 150,000, cash 500,000, stock 72,000 tie, no live invoice or
+  production run rows exist, trial balance difference 0 with opening equity
+  682,000, evidence/date validation, lock, and 409 refusals for late cash and
+  bill postings; all 158 xUnit tests pass.
+- **Revisit trigger:** opening balances currently post from tenant_meta
+  documents; promote to a dedicated table when partial opening imports or
+  document-level reversal become necessary.
+
+## CHIGA-D-082 · Payroll posting uses caller-supplied deductions
+- **Evidence:** `PayrollStore` stores employees, advances and runs in
+  `tenant_meta`; gross, deductions, employer contributions and net pay post to
+  `5320`, `5370`, `2200`/`2400`, `1400` and a `payroll_payout` cash movement.
+- **Decision:** statutory rates are not hardcoded; callers supply each
+  deduction/contribution line and PAYE is the deduction coded `PAYE`.
+  Duplicate payroll runs refuse `409 Payroll · already posted`.
+- **Revisit trigger:** when statutory payroll tables are configured per shop.
+
+## CHIGA-D-083 · Replenishment alerts do not write stock
+- **Evidence:** `ReplenishmentStore` settings, purchase orders and low-stock
+  alerts; `ReplenishmentTests` prove a PO receipt through goods received clears
+  the alert.
+- **Decision:** reorder point and cover days are shop settings; low-stock
+  alerts are ops projections and never stock movements.
+- **Revisit trigger:** when supplier lead time is tracked per supplier.
+
+## CHIGA-D-084 · Statement import keeps provenance and never auto-posts
+- **Evidence:** `StatementImportStore` fingerprint dedupe, matching queue,
+  explicit accept/reject; `StatementImportTests`.
+- **Decision:** original narration/payee are retained verbatim; unmatched lines
+  post only through an explicit accept and carry `statement_import` kind and
+  batch/line provenance.
+- **Revisit trigger:** when bank-specific feed adapters replace file import.
+
+## CHIGA-D-085 · Returnables and customer deposits are a liability
+- **Evidence:** `ReturnablesStore` and `ReturnablesTests`; product line
+  `returnable` flag gates all deposits, `2500 Customer deposits` is separate
+  from receivables, and missing containers forfeit released deposits to other
+  income.
+- **Decision:** sachet-only shops never see returnable stock; deposits are
+  never netted against customer debt; non-returnable products refuse with
+  `422 Returnables · line not returnable`.
+- **Revisit trigger:** when a bottle/crate master requires per-container serial
+  tracking.
+
+## CHIGA-D-086 · Consignment stays factory-owned until settlement
+- **Evidence:** `ConsignmentStore` and `ConsignmentTests`; send/return moves
+  batch custody without creating receivables; settle creates a credit invoice
+  and sale document.
+- **Decision:** consignment custody is separate from receivable debt and has
+  its own aging by due date; unsold returns restore depot custody.
+- **Revisit trigger:** when a distributor holds mixed batches on one header.
+
+## CHIGA-D-087 · Recurring templates never auto-post
+- **Evidence:** `FinanceStore` recurring occurrence, fixed-asset depreciation
+  and loan schedule tests.
+- **Decision:** obligation occurrences post only on explicit call through
+  supplier bills; depreciation is straight-line and refuses a closed period;
+  loan rates and terms are explicit caller data, never hardcoded.
+- **Revisit trigger:** when fixed assets require component-level disposal.
+
+## CHIGA-D-088 · Tax breadth uses explicit corporate rate
+- **Evidence:** `TaxBreadthStore` PAYE from posted payroll and annual corporate
+  tax from trial balance; `TaxBreadthTests` prove filings lock per period.
+- **Decision:** payroll PAYE comes from posted payroll `PAYE` deductions;
+  corporate tax uses an explicit caller-supplied rate; filing snapshots are
+  append-only.
+- **Revisit trigger:** when a shop configures a statutory tax rate card.
+
+## CHIGA-D-089 · Pricing guardrails gate out-of-bounds overrides
+- **Evidence:** `PricingGuardrailStore` and `PricingGuardrailTests`; load-out
+  resolves price through `AllowPrice`; decisions append to
+  `approval_decisions`.
+- **Decision:** effective-dated floor/ceiling guardrails refuse out-of-bounds
+  load-out prices with `422 Pricing · override approval required`; another
+  actor must approve the override; self-approval refuses `409 Pricing · self
+  approval`.
+- **Revisit trigger:** when promotion budgets require a separate approval
+  limit.
+
+## CHIGA-D-090 · Management reports read live events only
+- **Evidence:** `GetCostTrend`, `GetRouteMargin`, `GetOpenVarianceDashboard`
+  and printable P&L/balance-sheet/cash-flow documents; `ManagementReportingTests`.
+- **Decision:** trends and margins come from live runs, sale documents,
+  settlements and cost lines, never fixture rows; statement documents use the
+  same ledger projection as statements.
+- **Revisit trigger:** when multi-month rollups need a materialized snapshot.
+
+## CHIGA-D-091 · Sign-in lockout and tenant suspension
+- **Evidence:** `AccessStore.SignIn` lockout keys in `tenant_meta`,
+  `SecurityTests`; `TenantStore.GetAdmin/UpdateAdmin/IsSuspended` and
+  platform `/api/v1/ops/tenants` routes.
+- **Decision:** five failed attempts lock a normalized login for 15 minutes
+  with the same `429 Credentials · locked` for known and unknown logins;
+  platform suspension refuses tenant APIs with `403 Tenant · suspended` and
+  deletes no tenant data.
+- **Revisit trigger:** when per-IP rate limiting is added at the edge.

@@ -1,0 +1,138 @@
+# Run locally on the host (dotnet + Wrangler)
+
+The Worker is C# compiled ahead-of-time to WebAssembly by the SharpFlare SDK.
+`dotnet` builds the bundle; Wrangler/workerd (Cloudflare's local runtime)
+hosts it. There is no Kestrel/ASP.NET process, and `dotnet run` is not the run
+path — NetWasm's `dotnet run` expects a browser page with an `index.html` and
+exits with `NWSDK052` for this worker.
+
+For the containerized version, see [`local-container.md`](local-container.md).
+
+## Start
+
+```sh
+./scripts/dev.sh
+```
+
+The script:
+
+1. runs `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` when
+   `src/Chiga.Worker/build/worker/Chiga.Worker.wasm` is missing or older than
+   the C# sources;
+2. runs `npx --yes wrangler dev` in `src/Chiga.Worker` against `wrangler.jsonc`
+   on `http://127.0.0.1:8787`, with local state under
+   `src/Chiga.Worker/.wrangler/state`;
+3. runs [`scripts/container-seed.mjs`](../../scripts/container-seed.mjs) once
+   `/health` answers: loads the Ashaiman Tuesday fixture, stores
+   `business_date`, bootstraps the owner, creates the supervisor/QA/accountant
+   demo accounts and copies the 21 fixture customers.
+
+Stop with Ctrl+C.
+
+## Equivalent raw commands
+
+```sh
+dotnet build src/Chiga.Worker/Chiga.Worker.csproj
+cd src/Chiga.Worker && npx wrangler dev
+```
+
+Or through the SharpFlare MSBuild wrapper:
+
+```sh
+dotnet build src/Chiga.Worker/Chiga.Worker.csproj -t:WranglerDev
+```
+
+`wrangler.jsonc` carries `build.command: "dotnet build Chiga.Worker.csproj"`,
+so `wrangler dev` builds the worker itself on startup. `build.watch_dir`
+covers `Worker.cs`, `TenantDurableObject.cs`, `SharpFlareTenantDatabase.cs`
+and `Chiga.Worker.csproj`; a change to those files rebuilds the wasm and
+restarts workerd (about 10–20 s, silent at `--log-level info`). `Chiga.Core`
+is not in `watch_dir` (watching the directory would also watch its `obj/` and
+`bin/` build outputs and loop); after editing `Chiga.Core`, stop `dev.sh`,
+run `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` and start `dev.sh`
+again, or touch one of the watched worker files. `public/` assets are served
+straight from disk, so UI changes appear on reload without a rebuild.
+
+## What runs where
+
+- `Chiga.Worker.csproj` (`net10.0-netwasm`, `SharpFlare.Sdk/0.2.1`) compiles
+  through NetWasm into `src/Chiga.Worker/build/worker/` — `Chiga.Worker.wasm`,
+  `shim.mjs`, `Chiga.Worker.raw-adapter.mjs`, `sharpflare-host.mjs`,
+  `interop.json`, `netwasm/` runtime JS and `sharpflare-manifest.json`.
+- `wrangler.jsonc` declares the `TENANTS` Durable Object (SQLite class
+  `TenantDurableObject`), `BACKUPS` R2, `PASSPORTS`/`OPS` KV, the `EVENTS`
+  queue and the `0 6 * * *` cron. workerd/Miniflare emulates those bindings on
+  local disk under `.wrangler/state`.
+- `dotnet test` is separate: `tests/Chiga.Tests` targets `net10.0`, references
+  `Chiga.Core` and runs the domain in-process with `Microsoft.Data.Sqlite`.
+  Worker/wrangler behaviour is covered by the node smokes
+  (`scripts/smoke-*.mjs`) and Playwright suites, which each spawn their own
+  temporary `wrangler dev` on a free port.
+
+## Sign in
+
+The startup seed bootstraps the owner and creates the role accounts on first
+start:
+
+| Account | Login | Password | Role |
+| --- | --- | --- | --- |
+| Owner | `owner@nsuosika.local` | `NsuoSika2026!` | Owner |
+| Accountant | `accountant@nsuosika.local` | `NsuoSika2026!` | Accountant |
+| Supervisor | `supervisor@nsuosika.local` | `NsuoSika2026!` | Supervisor |
+| QA | `qa@nsuosika.local` | `NsuoSika2026!` | QA |
+| Platform operator | `platform@nsuosika.local` | `platform-local-2026` | Platform (`/platform`) |
+
+Open <http://127.0.0.1:8787/>. The seeded fixture day is **1 December 2026**;
+the UI reads it from the tenant `business_date` meta. The design-review shell
+previews remain at `/?role=owner`, `/?role=supervisor`, `/?role=qa`,
+`/?role=accountant`, `/?role=platform`, and `/?role=rider&tenant=ashaiman`.
+
+## Configuration
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `CHIGA_PORT` (host) | `8787` | Port Wrangler listens on |
+| `CHIGA_HOST` | `127.0.0.1` | Bind address |
+| `CHIGA_LOAD_FIXTURE` | `1` | `0` disables the startup seed |
+| `CHIGA_TENANT` | `ashaiman` | Tenant the seed targets |
+| `CHIGA_STATE_DIR` | `src/Chiga.Worker/.wrangler/state` | Local Durable Object/KV/R2/queue state directory |
+| `CHIGA_OWNER_LOGIN` / `CHIGA_OWNER_PASSWORD` | `owner@nsuosika.local` / `NsuoSika2026!` | Owner seeded by bootstrap |
+| `CHIGA_DEMO_PASSWORD` | `NsuoSika2026!` | Password for the seeded supervisor/QA/accountant users |
+| `PLATFORM_OPERATOR_LOGIN` | `platform@nsuosika.local` | Platform operator sign-in for `/platform` and `/api/v1/ops/*` |
+| `PLATFORM_OPERATOR_PASSWORD` | `platform-local-2026` | Platform operator password (override in production) |
+| `PLATFORM_OPERATOR_NAME` | `Platform Operator` | Display name on the platform session |
+| `CHIGA_FIXTURE` | repo fixture path | Fixture JSON override |
+| `CHIGA_LOG_LEVEL` | `info` | Wrangler log level |
+
+Example on a busy port with a temporary state directory:
+
+```sh
+CHIGA_PORT=8799 CHIGA_STATE_DIR=/tmp/chiga-state ./scripts/dev.sh
+```
+
+## Reset
+
+Local state lives in `src/Chiga.Worker/.wrangler/state` (gitignored). To start
+from an empty tenant store:
+
+```sh
+rm -rf src/Chiga.Worker/.wrangler/state
+./scripts/dev.sh
+```
+
+The seed is idempotent, so restarting `./scripts/dev.sh` against an existing
+state directory keeps the tenant data and re-applies the fixture day in place.
+
+## Verify
+
+```sh
+curl http://127.0.0.1:8787/health
+python3 scripts/assert-day.py --acceptance \
+  --base-url http://127.0.0.1:8787 --tenant ashaiman
+# 35 checked · 0 failed · 0 not evaluable
+```
+
+The full gate suite (`sh scripts/ci.sh all`) builds the worker, runs the xUnit
+tests, design/copy/parity gates, every smoke and the Playwright suites; it uses
+its own temporary `wrangler dev` instances on free ports, so it can run while
+`./scripts/dev.sh` holds 8787.
