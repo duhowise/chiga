@@ -4332,3 +4332,32 @@ remaining CLI/API until those routes are auth-gated.
 - **Revisit trigger:** when a row adds an owner rail item, expect the same
   fan-out: re-measure heights, re-audit, re-export the rail-affected renders
   and resync the parity ids by name.
+
+## CHIGA-D-098 · `Consignments` sits on the supervisor rail; a solution Release build invalidates the worker wasm
+- **Evidence:** the consignment write routes require `Dispatch.LoadOut.Write`,
+  which the owner role does not hold (`Dispatch.LoadOut.Read` only) — the first
+  cut of the screen on the owner `Books` rail rendered its tables but none of
+  the three posting cards for the owner, and the Playwright flow could not
+  find the `Send bags on consignment` form. The screen was moved to the
+  supervisor rail (`Operations`, ninth item, after `Devices`): the supervisor
+  role holds `Dispatch.LoadOut.Write`, so the cards render. The move left the
+  owner rail exactly as R-44 left it and grew only the two smallest supervisor
+  frames (`05 Daily dispatch`, `66 Devices · rider handsets`: 596 → 604, renders
+  re-exported at 2896 × 1208). The R-44 resync script had also rewritten the
+  zero-padded `frame 00` label to `frame 0` by re-stringifying numbers not in
+  its remap table (repaired here; this round's script only substitutes numbers
+  present in the table). Separately, after `dotnet build Chiga.slnx -c Release`
+  the next wrangler-triggered `dotnet build Chiga.Worker.csproj -c Release`
+  recompiled the wasm for ~23 minutes: the solution build re-emits
+  `Chiga.Core.dll`, which the NetWasm compile target lists under its
+  `ReferenceCopyLocalPaths` inputs.
+- **Decision:** `Consignments` is the ninth supervisor `Operations` item
+  (`ROLES` in `app.js`, `NAV["supervisor"]` in `designs/build.py`), and
+  `screen_consignments` is inserted after `66 Devices · rider handsets` in the
+  build order so `02 Supervisor` reads in rail order. The screen keeps its
+  `Dispatch.LoadOut.Write` gate: cards only for a session that can post. The
+  released worker wasm is the last build step before tests locally; a solution
+  Release build after it means the next wrangler build pays the compile.
+- **Revisit trigger:** when a row draws a screen whose write grant no role on
+  the frame's rail holds, move the frame to a rail whose role does; when
+  `ci.sh all` runs, expect the worker to recompile after `build`.

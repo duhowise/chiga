@@ -1,6 +1,6 @@
-# 26 Stock issue · MI-1201-2 — parity with `26 Stock issue · MI-1201-2` (frame 9375)
+# 26 Stock issue · MI-1201-2 — parity with `26 Stock issue · MI-1201-2` (frame 9656)
 
-**Frames:** `26 Stock issue · MI-1201-2` (frame 9375; `designs/renders/26.png`)
+**Frames:** `26 Stock issue · MI-1201-2` (frame 9656; `designs/renders/26.png`)
 
 **Project:** Chiga · **Slice:** W2-06 · **Scope:** design-slice plus the
 material-issue document read, lot-cost inheritance and the issue identity

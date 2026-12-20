@@ -1,6 +1,6 @@
-# 53 Recall · RC-0001 — parity with `53 Recall · RC-0001` (frame 10947)
+# 53 Recall · RC-0001 — parity with `53 Recall · RC-0001` (frame 11228)
 
-**Frames:** `53 Recall · RC-0001` (frame 10947; `designs/renders/53.png`)
+**Frames:** `53 Recall · RC-0001` (frame 11228; `designs/renders/53.png`)
 
 **Project:** Chiga · **Slice:** W2-04 · **Scope:** design-slice plus the recall
 raise, custody snapshot, value identity and notice register. Recovery close,

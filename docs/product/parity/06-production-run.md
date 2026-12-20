@@ -1,6 +1,6 @@
-# 06 Production run — parity with `06 Production run` (frame 3780)
+# 06 Production run — parity with `06 Production run` (frame 3783)
 
-**Frames:** `06 Production run` (frame 3780; `designs/renders/06.png`)
+**Frames:** `06 Production run` (frame 3783; `designs/renders/06.png`)
 
 **Project:** Chiga · **Slice:** W2-01, extended in W2-02 and W2-03 · **Scope:**
 design-slice plus the production-run, material-issue, film-norm,
@@ -8,7 +8,7 @@ cost-per-good-bag, typed cost-line, effective rate-card, reject-reason and QA
 release/hold contract. Culture reading and recall remain W2-04.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3780 — score 100, 0 findings; PNG `designs/renders/06.png` (2896 × 1896,
+id 3783 — score 100, 0 findings; PNG `designs/renders/06.png` (2896 × 1896,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `02 Supervisor`.

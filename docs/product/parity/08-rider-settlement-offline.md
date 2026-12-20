@@ -1,6 +1,6 @@
-# Rider · settlement offline — parity with `08 Rider · settlement offline` (frame 8771)
+# Rider · settlement offline — parity with `08 Rider · settlement offline` (frame 9052)
 
-**Frames:** `08 Rider · settlement offline` (frame 8771; `designs/renders/08-rider-settlement-offline.png`)
+**Frames:** `08 Rider · settlement offline` (frame 9052; `designs/renders/08-rider-settlement-offline.png`)
 
 **Project:** Chiga · **Slice:** W5-01 · **Frame:** `08 Rider · settlement offline`
 on page `05 Rider` (`designs/build.py`, 400 × 1832, scale-2 render

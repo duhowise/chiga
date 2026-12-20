@@ -1,12 +1,12 @@
-# 113 Shell · header · status strip — parity with `113 Shell · header · status strip` (frame 1043)
+# 113 Shell · header · status strip — parity with `113 Shell · header · status strip` (frame 1044)
 
-**Frames:** `113 Shell · header · status strip` (frame 1043; `designs/renders/113.png`)
+**Frames:** `113 Shell · header · status strip` (frame 1044; `designs/renders/113.png`)
 
 **Project:** Chiga · **Slice:** W0-01, built in W0-04 · **Scope:** the header
 status strip is built into the PWA shell and verified in Chrome.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 1043 — score 100, 0 findings; PNG `designs/renders/113.png` (2896 × 2272,
+id 1044 — score 100, 0 findings; PNG `designs/renders/113.png` (2896 × 2272,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `00 Map`.

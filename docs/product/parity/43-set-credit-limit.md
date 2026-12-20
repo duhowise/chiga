@@ -1,13 +1,13 @@
-# 43 Set a credit limit — parity with `43 Set a credit limit` (frame 9736)
+# 43 Set a credit limit — parity with `43 Set a credit limit` (frame 10017)
 
-**Frames:** `43 Set a credit limit` (frame 9736; `designs/renders/43.png`)
+**Frames:** `43 Set a credit limit` (frame 10017; `designs/renders/43.png`)
 
 **Project:** Chiga · **Slice:** W1-03 · **Scope:** design-slice plus the
 append-only credit-terms contract. W0-04 delivered the generic PWA shell; the
 interactive form lands with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 9736 — score 100, 0 findings; PNG `designs/renders/43.png` (2432 × 1776,
+id 10017 — score 100, 0 findings; PNG `designs/renders/43.png` (2432 × 1776,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

@@ -1,6 +1,6 @@
-# 15 Trial balance — parity with `15 Trial balance` (frame 7842)
+# 15 Trial balance — parity with `15 Trial balance` (frame 8123)
 
-**Frames:** `15 Trial balance` (frame 7842; `designs/renders/15.png`)
+**Frames:** `15 Trial balance` (frame 8123; `designs/renders/15.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the derived
 trial balance, its arithmetic checks, seven-rule mapping and signature read.

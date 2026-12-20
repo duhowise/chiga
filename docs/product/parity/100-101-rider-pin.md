@@ -1,6 +1,6 @@
-# Rider · PIN unlock and PIN setup — parity with `100 Rider · PIN unlock` (frame 8893) and `101 Rider · PIN setup` (frame 8925)
+# Rider · PIN unlock and PIN setup — parity with `100 Rider · PIN unlock` (frame 9174) and `101 Rider · PIN setup` (frame 9206)
 
-**Frames:** `100 Rider · PIN unlock` (frame 8893; `designs/renders/100-rider-pin-unlock.png`) · `101 Rider · PIN setup` (frame 8925; `designs/renders/101-rider-pin-setup.png`)
+**Frames:** `100 Rider · PIN unlock` (frame 9174; `designs/renders/100-rider-pin-unlock.png`) · `101 Rider · PIN setup` (frame 9206; `designs/renders/101-rider-pin-setup.png`)
 
 **Project:** Chiga · **Slice:** W5-01 · **Frames:** `100 Rider · PIN unlock` and
 `101 Rider · PIN setup` on page `05 Rider` (400 × 588 and 400 × 676; scale-2

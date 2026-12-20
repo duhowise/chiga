@@ -2089,6 +2089,89 @@ test('Payroll adds staff, pays an advance, posts a two-line run and refuses a du
     expect(pageErrors).toEqual([]);
 });
 
+test('Consignments send, settle and return bags from the supervisor rail and never book stock as debtors', async ({ page }) => {
+    const { tenant, owner } = await onboard('consign');
+    const supervisorLogin = `supervisor@${unique('yaw')}.local`;
+    const supervisor = await addUser(owner, tenant, 'Yaw Mensah', supervisorLogin, 'supervisor');
+    const qa = await addUser(owner, tenant, 'Auntie Akos', `qa@${unique('qa')}.local`, 'qa');
+    await releaseBatch(supervisor, qa, tenant, {
+        runNo: 'R-9801', batchCode: 'B-CONS-01', bagsProduced: 100, bagsRejected: 4,
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, supervisorLogin);
+    await openRail(page, 'Consignments');
+    await expect(page.locator('.header-title')).toHaveText('Consignments');
+    await expect(page.locator('.stat-card', { hasText: 'Bags out' })).toContainText('0');
+    await expect(panelByTitle(page, 'Consignments')).toContainText('No consignments');
+    await expect(panelByTitle(page, 'Aging')).toContainText('Nothing outstanding');
+
+    const sendForm = await openDetails(page, 'Send bags on consignment');
+    await sendForm.getByLabel('Business date', { exact: true }).fill(today);
+    await sendForm.getByLabel('Customer code', { exact: true }).fill('C-CONS');
+    await sendForm.getByLabel('Customer name', { exact: true }).fill('Adenta Distributor');
+    await sendForm.getByLabel('Product SKU', { exact: true }).fill('SACHET-BAG');
+    await sendForm.getByLabel('Batch code', { exact: true }).fill('B-CONS-01');
+    await sendForm.getByLabel('Quantity · bags', { exact: true }).fill('20');
+    await sendForm.getByLabel('Unit price · GH¢', { exact: true }).fill('12');
+    await sendForm.getByLabel('Due days', { exact: true }).fill('9');
+    await sendForm.getByLabel('Evidence', { exact: true }).fill('consignment note 01');
+    await submitAndWait(page, sendForm.getByRole('button', { name: 'Send consignment' }), {
+        post: '/consignments',
+        get: '/consignments',
+    });
+    const listPanel = panelByTitle(page, 'Consignments');
+    const row = listPanel.locator('tbody tr', { hasText: 'CON-0001' });
+    await expect(row).toContainText('Adenta Distributor');
+    await expect(row).toContainText('20');
+    await expect(row).toContainText('240.00');
+    await expect(row).toContainText('Open');
+    await expect(page.locator('.stat-card', { hasText: 'Bags out' })).toContainText('20');
+    await expect(page.locator('.stat-card', { hasText: 'Value outstanding' })).toContainText('240.00');
+    await expect(panelByTitle(page, 'Aging')).toContainText('Current');
+
+    const settleForm = await openDetails(page, 'Settle bags sold');
+    await settleForm.getByLabel('Consignment', { exact: true }).selectOption('CON-0001');
+    await settleForm.getByLabel('Business date', { exact: true }).fill(today);
+    await settleForm.getByLabel('Quantity · bags', { exact: true }).fill('6');
+    await settleForm.getByLabel('Evidence', { exact: true }).fill('6 bags sold');
+    await submitAndWait(page, settleForm.getByRole('button', { name: 'Settle consignment' }), {
+        post: '/consignments/CON-0001/settle',
+        get: '/consignments',
+    });
+    await expect(row).toContainText('Part-settled');
+    await expect(row).toContainText('168.00');
+    const movements = panelByTitle(page, 'Movements');
+    await expect(movements).toContainText('CON-0001-S1');
+    await expect(movements).toContainText('6 bags sold');
+
+    const returnForm = await openDetails(page, 'Return unsold bags');
+    await returnForm.getByLabel('Consignment', { exact: true }).selectOption('CON-0001');
+    await returnForm.getByLabel('Business date', { exact: true }).fill(today);
+    await returnForm.getByLabel('Quantity · bags', { exact: true }).fill('4');
+    await returnForm.getByLabel('Evidence', { exact: true }).fill('4 unsold returned');
+    await submitAndWait(page, returnForm.getByRole('button', { name: 'Return bags' }), {
+        post: '/consignments/CON-0001/return',
+        get: '/consignments',
+    });
+    await expect(row).toContainText('120.00');
+    await expect(page.locator('.stat-card', { hasText: 'Bags out' })).toContainText('10');
+    await expect(page.locator('.stat-card', { hasText: 'Value outstanding' })).toContainText('120.00');
+    await expect(movements).toContainText('4 unsold returned');
+
+    const list = await supervisor.request('GET', `/api/v1/tenants/${tenant}/consignments`);
+    expect(list.status).toBe(200);
+    expect(list.body.total).toBe(1);
+    expect(list.body.openQuantity).toBe(10);
+    expect(list.body.valueOutstandingMinor).toBe(12000);
+    const debtors = await owner.request('GET', `/api/v1/tenants/${tenant}/receivables/debtors?date=${today}`);
+    expect(debtors.status).toBe(200);
+    expect(debtors.body.totalOwedMinor).toBe(7200);
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

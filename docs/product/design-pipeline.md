@@ -1140,3 +1140,28 @@ pages with no painted overlaps, `DESIGN GATE PASS` (16,254 generator commands,
 frames · 115 records · 1,175 verdict rows · 190 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-45 adds the supervisor `Consignments` screen: the new frame `Consignments ·
+distributor stock` (id 5328, 1448 × 1820, `02 Supervisor`, render
+`consignments-distributor-stock.png`, 2896 × 3640 at scale 2) draws the three
+stats (`Consignments`, `Bags out`, `Value outstanding`), the ten-column
+consignments table with its footer, the aging table, the movements table, the
+three posting cards (`Send consignment`, `Settle consignment`, `Return from
+consignment`) and the receivable note. The supervisor `Operations` group gains
+its ninth item (`Consignments`) and the frame is inserted after `66 Devices ·
+rider handsets` so `02 Supervisor` still reads in rail order: the two smallest
+supervisor frames grew 596 → 604 (`05 Daily dispatch`, `66 Devices · rider
+handsets`) and were re-exported at 2896 × 1208; all 130 frames were re-audited,
+the parity records re-synced to the shifted frame ids. The screen was first
+drawn on the owner `Books` rail and moved to the supervisor rail because the
+consignment write routes require `Dispatch.LoadOut.Write`, which the owner role
+does not hold. Parity record `consignments-distributor-stock.md` covers the
+130th frame.
+
+R-45 gate: **651 identities hold**, 130 frames audited per frame with 0
+findings, 130 screens measured with `heights.json` in sync, 130 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (16,557 generator commands,
+15,385 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 130
+frames · 116 records · 1,198 verdict rows · 191 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).

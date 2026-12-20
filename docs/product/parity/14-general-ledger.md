@@ -1,6 +1,6 @@
-# 14 General ledger — parity with `14 General ledger` (frame 7706)
+# 14 General ledger — parity with `14 General ledger` (frame 7987)
 
-**Frames:** `14 General ledger` (frame 7706; `designs/renders/14.png`)
+**Frames:** `14 General ledger` (frame 7987; `designs/renders/14.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the derived
 general ledger read contract: account list, account movement rows, control

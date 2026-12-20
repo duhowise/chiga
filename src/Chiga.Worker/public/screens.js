@@ -7025,6 +7025,247 @@
         return screen;
     }
 
+    const CONSIGNMENT_STATUS_LABELS = {
+        open: 'Open',
+        'part-settled': 'Part-settled',
+        settled: 'Settled',
+    };
+
+    const CONSIGNMENT_KIND_LABELS = {
+        send: 'Send',
+        settle: 'Settle',
+        return: 'Return',
+    };
+
+    const CONSIGNMENT_BUCKET_LABELS = {
+        current: 'Current',
+        '1-30': '1–30',
+        '31-60': '31–60',
+        '61-90': '61–90',
+        over90: 'Over 90',
+    };
+
+    async function renderConsignments(ctx) {
+        const [listData, agingData] = await Promise.all([
+            api(ctx, '/consignments'),
+            api(ctx, '/consignments/aging'),
+        ]);
+        const items = listData.items ?? [];
+        const aging = agingData.rows ?? [];
+        const canWrite = hasGrant(ctx, 'Dispatch.LoadOut.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Consignments · distributor stock · settlement · returns'));
+        screen.append(toolbar(ctx, { date: false }));
+        const customers = new Set(items.map((row) => row.customerCode)).size;
+        const batches = new Set(items.map((row) => row.batchCode)).size;
+        const sent = items.reduce((sum, row) => sum + (row.quantitySent ?? 0), 0);
+        const sold = items.reduce((sum, row) => sum + (row.quantitySold ?? 0), 0);
+        const returned = items.reduce((sum, row) => sum + (row.quantityReturned ?? 0), 0);
+        screen.append(stats([
+            {
+                label: 'Consignments',
+                value: qty(listData.total ?? items.length),
+                note: `${qty(customers)} customer · ${qty(batches)} batch`,
+            },
+            {
+                label: 'Bags out',
+                value: qty(listData.openQuantity),
+                note: `${qty(sent)} sent · ${qty(sold)} sold · ${qty(returned)} returned`,
+            },
+            {
+                label: 'Value outstanding',
+                value: plainMoney(listData.valueOutstandingMinor),
+                note: 'open bags × unit price',
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const listPanel = panel('Consignments');
+        listPanel.append(table(
+            [
+                { label: 'Consignment', key: 'consignmentNo' },
+                { label: 'Customer', render: (row) => row.customerName ?? row.customerCode ?? '—' },
+                { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+                { label: 'Sent', align: 'num', render: (row) => qty(row.quantitySent) },
+                { label: 'Sold', align: 'num', render: (row) => qty(row.quantitySold) },
+                { label: 'Returned', align: 'num', render: (row) => qty(row.quantityReturned) },
+                { label: 'Out', align: 'num', render: (row) => qty(row.quantityOutstanding) },
+                { label: 'Value', align: 'num', render: (row) => plainMoney(row.valueOutstandingMinor) },
+                { label: 'Due', render: (row) => (row.dueDate ? dateLabel(row.dueDate) : '—') },
+                {
+                    label: 'Status',
+                    render: (row) => stateChip(
+                        CONSIGNMENT_STATUS_LABELS[row.status] ?? (row.status ?? '—'), 'neutral'),
+                },
+            ],
+            items,
+            {
+                empty: 'No consignments',
+                footer: {
+                    consignmentNo: `${qty(listData.total ?? items.length)} ${(listData.total ?? items.length) === 1 ? 'consignment' : 'consignments'}`,
+                    Sent: qty(sent),
+                    Sold: qty(sold),
+                    Returned: qty(returned),
+                    Out: qty(listData.openQuantity),
+                    Value: plainMoney(listData.valueOutstandingMinor),
+                },
+            },
+        ));
+        screen.append(listPanel);
+
+        const agingPanel = panel('Aging', {
+            subtitle: `Aging · as of ${dateLabel(agingData.asOfDate)}`,
+        });
+        agingPanel.append(table(
+            [
+                { label: 'Consignment', key: 'consignmentNo' },
+                { label: 'Customer', render: (row) => row.customerName ?? row.customerCode ?? '—' },
+                { label: 'Due', render: (row) => dateLabel(row.dueDate) },
+                { label: 'Days past due', align: 'num', render: (row) => qty(row.daysOutstanding) },
+                { label: 'Bags', align: 'num', render: (row) => qty(row.quantityOutstanding) },
+                { label: 'Value', align: 'num', render: (row) => plainMoney(row.valueOutstandingMinor) },
+                {
+                    label: 'Bucket',
+                    render: (row) => CONSIGNMENT_BUCKET_LABELS[row.bucket] ?? (row.bucket ?? '—'),
+                },
+            ],
+            aging,
+            {
+                empty: 'Nothing outstanding',
+                footer: {
+                    consignmentNo: `${qty(aging.length)} open`,
+                    Bags: qty(agingData.totalQuantity),
+                    Value: plainMoney(agingData.totalValueMinor),
+                },
+            },
+        ));
+        screen.append(agingPanel);
+
+        const focus = items[0];
+        if (focus && (focus.movements ?? []).length > 0) {
+            const movementPanel = panel('Movements', {
+                subtitle: `Movements · ${focus.consignmentNo}`,
+            });
+            movementPanel.append(table(
+                [
+                    {
+                        label: 'Kind',
+                        render: (row) => CONSIGNMENT_KIND_LABELS[row.kind] ?? (row.kind ?? '—'),
+                    },
+                    { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+                    { label: 'Bags', align: 'num', render: (row) => qty(row.quantity) },
+                    { label: 'Document', render: (row) => row.docNo ?? '—' },
+                    { label: 'Evidence', key: 'evidence' },
+                    { label: 'By', key: 'createdBy' },
+                ],
+                focus.movements,
+                { empty: 'No movements' },
+            ));
+            screen.append(movementPanel);
+        }
+
+        if (!canWrite) {
+            return screen;
+        }
+        const send = async (body) => {
+            await api(ctx, '/consignments', { method: 'POST', body });
+            ctx.refresh();
+        };
+        const act = async (path, body) => {
+            await api(ctx, `/consignments/${path}`, { method: 'POST', body });
+            ctx.refresh();
+        };
+        const businessDateField = {
+            key: 'businessDate',
+            label: 'Business date',
+            type: 'date',
+            required: true,
+            value: ctx.businessDate || '',
+        };
+
+        const sendCard = panel('Send consignment');
+        sendCard.append(collapsibleForm(
+            'Send bags on consignment',
+            [
+                businessDateField,
+                { key: 'customerCode', label: 'Customer code', required: true, placeholder: 'C-CONS' },
+                { key: 'customerName', label: 'Customer name', required: true, placeholder: 'Adenta Distributor' },
+                { key: 'productSku', label: 'Product SKU', required: true, placeholder: 'SACHET-BAG' },
+                { key: 'batchCode', label: 'Batch code', required: true, placeholder: 'B-CONS-01' },
+                { key: 'quantity', label: 'Quantity · bags', type: 'number', min: 1, step: '1', required: true },
+                { key: 'unitPrice', label: 'Unit price · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                { key: 'dueDays', label: 'Due days', type: 'number', min: 0, step: '1', required: true },
+                { key: 'evidence', label: 'Evidence', required: true, placeholder: 'consignment note 01' },
+            ],
+            'Send consignment',
+            (controls) => send({
+                businessDate: controls.businessDate.value,
+                customerCode: controls.customerCode.value.trim(),
+                customerName: controls.customerName.value.trim(),
+                productSku: controls.productSku.value.trim(),
+                batchCode: controls.batchCode.value.trim(),
+                quantity: Math.round(Number(controls.quantity.value)),
+                unitPriceMinor: moneyInput(controls, 'unitPrice'),
+                settlementDueDays: Math.round(Number(controls.dueDays.value)),
+                evidence: controls.evidence.value.trim(),
+            }),
+            feedback,
+        ));
+        screen.append(sendCard);
+
+        if (items.length > 0) {
+            const options = items.map((row) => [
+                row.consignmentNo,
+                `${row.consignmentNo} · ${row.customerName ?? row.customerCode}`,
+            ]);
+            const settleCard = panel('Settle consignment');
+            settleCard.append(collapsibleForm(
+                'Settle bags sold',
+                [
+                    { key: 'consignmentNo', label: 'Consignment', type: 'select', options },
+                    businessDateField,
+                    { key: 'quantity', label: 'Quantity · bags', type: 'number', min: 1, step: '1', required: true },
+                    { key: 'unitPrice', label: 'Unit price · GH¢', type: 'number', min: 0, step: '0.01' },
+                    { key: 'evidence', label: 'Evidence', required: true, placeholder: '6 bags sold' },
+                    { key: 'reference', label: 'Reference', placeholder: '—' },
+                ],
+                'Settle consignment',
+                (controls) => act(`${encodeURIComponent(controls.consignmentNo.value)}/settle`, {
+                    businessDate: controls.businessDate.value,
+                    quantity: Math.round(Number(controls.quantity.value)),
+                    unitPriceMinor: moneyInput(controls, 'unitPrice'),
+                    evidence: controls.evidence.value.trim(),
+                    reference: controls.reference.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(settleCard);
+
+            const returnCard = panel('Return from consignment');
+            returnCard.append(collapsibleForm(
+                'Return unsold bags',
+                [
+                    { key: 'consignmentNo', label: 'Consignment', type: 'select', options },
+                    businessDateField,
+                    { key: 'quantity', label: 'Quantity · bags', type: 'number', min: 1, step: '1', required: true },
+                    { key: 'evidence', label: 'Evidence', required: true, placeholder: '4 unsold returned' },
+                    { key: 'reference', label: 'Reference', placeholder: '—' },
+                ],
+                'Return bags',
+                (controls) => act(`${encodeURIComponent(controls.consignmentNo.value)}/return`, {
+                    businessDate: controls.businessDate.value,
+                    quantity: Math.round(Number(controls.quantity.value)),
+                    evidence: controls.evidence.value.trim(),
+                    reference: controls.reference.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(returnCard);
+        }
+        return screen;
+    }
+
     async function renderDevices(ctx) {
         const data = await api(ctx, '/dispatch/devices');
         const screen = el('div', 'screen');
@@ -7337,6 +7578,7 @@
         'Roles': renderRoles,
         'Opening balances': renderOpeningBalances,
         'Payroll': renderPayroll,
+        'Consignments': renderConsignments,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,

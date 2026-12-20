@@ -1,6 +1,6 @@
-# 66 Devices · rider handsets — parity with `66 Devices · rider handsets` (frame 5245)
+# 66 Devices · rider handsets — parity with `66 Devices · rider handsets` (frame 5264)
 
-**Frames:** `66 Devices · rider handsets` (frame 5245; `designs/renders/66-devices.png`)
+**Frames:** `66 Devices · rider handsets` (frame 5264; `designs/renders/66-devices.png`)
 
 **Project:** Chiga · **Slice:** W5-02 · **Scope:** the rider-handset register,
 revoke and wipe-on-next-connection contract. The interactive supervisor screen
@@ -8,8 +8,8 @@ lands with the UI slice; the rider handset states that consume revoke/wipe are
 `103`–`105`.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 4749 — 0 findings; PNG `designs/renders/66-devices.png` (2896 × 1192,
-scale 2) re-exported and inspected 2026-12-18.
+id 5264 — 0 findings; PNG `designs/renders/66-devices.png` (2896 × 1208,
+scale 2) re-exported and inspected 2026-12-20.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `02 Supervisor`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/dispatch/devices`,

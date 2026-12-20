@@ -28,7 +28,7 @@ designs/nsuosika.figcraft`; page `00 Map`.
 
 | Section / element | Frame | Generated design | Verdict |
 | --- | --- | --- | --- |
-| Page `00 Map` / frame 0 | yes | frame id 2, page `00 Map`, 1216 × 1196 | present |
+| Page `00 Map` / frame 00 | yes | frame id 2, page `00 Map`, 1216 × 1196 | present |
 | Five role columns | yes | `Owner` · `Supervisor` · `QA` · `Accountant` · `Rider` | present |
 | Per-role rail groups and withheld note | yes | drawn per column with the exact words above | present |
 | Title / subtitle / chip | yes | exact words above | present |

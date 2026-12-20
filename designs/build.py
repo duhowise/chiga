@@ -949,7 +949,7 @@ NAV = {
               ("Staff", ["Payroll"])],
     "supervisor": [("Operations", ["Production", "Batches", "Goods received",
                                    "Load-out", "Dispatch", "Settlement", "Stock",
-                                   "Devices"])],
+                                   "Devices", "Consignments"])],
     "qa": [("Quality", ["Release queue", "Batches"]),
            ("Read only", ["Production"])],
     "accountant": [("Money", ["Cash book", "Debtors", "Payables", "Utilities",
@@ -1015,6 +1015,7 @@ PAGE_OF = {
     "57 Roles · permission bundles": "01 Owner",
     "Opening balances · go-live": "01 Owner",
     "Payroll · staff and runs": "01 Owner",
+    "Consignments · distributor stock": "02 Supervisor",
     "01 Owner money view": "01 Owner",
     "21 Approvals": "01 Owner",
     "02 Debtors": "01 Owner",
@@ -6766,6 +6767,117 @@ def screen_payroll():
     return page
 
 
+def screen_consignments():
+    """Distributor consignment stock: what went out, what sold, what came back
+    and what is still owed. Frame: `Consignments · distributor stock` on
+    `01 Owner`.
+    """
+    page, main = desktop(
+        "Consignments · distributor stock", "Consignments",
+        "Supervisor · distributor stock · settlement · returns",
+        "1 consignment · 10 bags out", "supervisor", "Consignments", 1932)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Consignments", 365, 144, "Consignments", "1",
+         "1 customer · 1 batch")
+    stat(row, "Bags out", 365, 144, "Bags out", "10",
+         "20 sent · 6 sold · 4 returned")
+    stat(row, "Value outstanding", 366, 144, "Value outstanding", fmt(12_000),
+         "10 bags · 12.00 each")
+
+    cols = [("Consignment", 112, "left"), ("Customer", 190, "left"),
+            ("Date", 100, "left"), ("Sent", 52, "right"),
+            ("Sold", 52, "right"), ("Returned", 72, "right"),
+            ("Out", 56, "right"), ("Value", 84, "right"),
+            ("Due", 96, "left"), ("Status", 96, "left")]
+    rows = [
+        ("CON-0001", "Adenta Distributor", "1 Dec 2026", "20", "6", "4", "10",
+         fmt(12_000), "10 Dec 2026", "Part-settled"),
+    ]
+    table(main, 1144, cols, rows, row_h=44,
+          foot=["1 consignment", "", "", "20", "6", "4", "10", fmt(12_000),
+                "", "Part-settled"])
+
+    text(main, "Aging · as of 12 Dec 2026", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    age_cols = [("Consignment", 112, "left"), ("Customer", 190, "left"),
+                ("Due", 100, "left"), ("Days past due", 110, "right"),
+                ("Bags", 80, "right"), ("Value", 100, "right"),
+                ("Bucket", 110, "left")]
+    age_rows = [
+        ("CON-0001", "Adenta Distributor", "10 Dec 2026", "2", "10",
+         fmt(12_000), "1–30"),
+    ]
+    table(main, 1144, age_cols, age_rows, row_h=44,
+          foot=["1 open", "", "", "", "10", fmt(12_000), "1–30"])
+
+    text(main, "Movements · CON-0001", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    mov_cols = [("Kind", 100, "left"), ("Date", 110, "left"),
+                ("Bags", 80, "right"), ("Document", 160, "left"),
+                ("Evidence", 300, "left"), ("By", 140, "left")]
+    mov_rows = [
+        ("Send", "1 Dec 2026", "20", "—", "consignment note 01",
+         "Kojo Action"),
+        ("Settle", "6 Dec 2026", "6", "CON-0001-S1", "6 bags sold",
+         "Kojo Action"),
+        ("Return", "8 Dec 2026", "4", "—", "4 unsold returned", "Kojo Action"),
+    ]
+    table(main, 1144, mov_cols, mov_rows, row_h=44,
+          foot=["3 movements", "", "", "", "", ""])
+
+    send = card(main, "Send consignment", 1144, 0, gap=8)
+    label(send, "Send consignment")
+    form_field_grid(send, [
+        ("Business date", "1 Dec 2026", "date", "left"),
+        ("Customer code", "C-CONS", "input", "left"),
+        ("Customer name", "Adenta Distributor", "input", "left"),
+        ("Product SKU", "SACHET-BAG", "input", "left"),
+        ("Batch code", "B-CONS-01", "input", "left"),
+        ("Quantity · bags", "20", "input", "right"),
+        ("Unit price", "12.00", "input", "right"),
+        ("Due days", "9", "input", "right"),
+        ("Evidence", "consignment note 01", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    send_bar = actions(send, [("Send consignment", "primary", 190)], w=1104)
+    link(send_bar["Send consignment"], "Consignments · distributor stock",
+         "Consignments")
+
+    settle = card(main, "Settle consignment", 1144, 0, gap=8)
+    label(settle, "Settle consignment")
+    form_field_grid(settle, [
+        ("Consignment", "CON-0001", "select", "left"),
+        ("Business date", "6 Dec 2026", "date", "left"),
+        ("Quantity · bags", "6", "input", "right"),
+        ("Unit price", "12.00", "input", "right"),
+        ("Evidence", "6 bags sold", "input", "left"),
+        ("Reference", "—", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    settle_bar = actions(settle, [("Settle consignment", "primary", 190)],
+                         w=1104)
+    link(settle_bar["Settle consignment"], "Consignments · distributor stock",
+         "Consignments")
+
+    give_back = card(main, "Return from consignment", 1144, 0, gap=8)
+    label(give_back, "Return from consignment")
+    form_field_grid(give_back, [
+        ("Consignment", "CON-0001", "select", "left"),
+        ("Business date", "8 Dec 2026", "date", "left"),
+        ("Quantity · bags", "4", "input", "right"),
+        ("Evidence", "4 unsold returned", "input", "left"),
+        ("Reference", "—", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    back_bar = actions(give_back, [("Return bags", "primary", 150)], w=1104)
+    link(back_bar["Return bags"], "Consignments · distributor stock",
+         "Consignments")
+
+    text(main, "Sold bags are invoiced on settlement; unsold consignment stock "
+         "is never receivable debt and returns to the batch",
+         "micro", 400, "muted-foreground", w=1144)
+    return page
+
+
 def screen_roles_admin():
     page, main = desktop("57 Roles · permission bundles",
                          "Roles · permission bundles",
@@ -11626,7 +11738,7 @@ def main():
                screen_run_packed, screen_run, screen_goods, screen_loadout,
                screen_loadout_approved,
                screen_dispatch, screen_settlement, screen_settlement_a, screen_stock,
-               screen_devices,
+               screen_devices, screen_consignments,
                screen_qa, screen_trace, screen_trace_b,
                screen_cashbook, screen_payables, screen_utilities,
                screen_utilities_accrued, screen_utilities_bill_arrived,

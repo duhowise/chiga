@@ -1,13 +1,13 @@
-# 95 Record a route — parity with `95 Record a route` (frame 13451)
+# 95 Record a route — parity with `95 Record a route` (frame 13732)
 
-**Frames:** `95 Record a route` (frame 13451; `designs/renders/95.png`)
+**Frames:** `95 Record a route` (frame 13732; `designs/renders/95.png`)
 
 **Project:** Chiga · **Slice:** W1-04 · **Scope:** design-slice plus the
 route-with-first-version contract. W0-04 delivered the generic PWA shell; the
 interactive form lands with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 13451 — score 100, 0 findings; PNG `designs/renders/95.png` (2432 × 1848,
+id 13732 — score 100, 0 findings; PNG `designs/renders/95.png` (2432 × 1848,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

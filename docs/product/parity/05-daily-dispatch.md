@@ -1,6 +1,6 @@
-# 05 Daily dispatch — parity with `05 Daily dispatch` (frame 4498)
+# 05 Daily dispatch — parity with `05 Daily dispatch` (frame 4509)
 
-**Frames:** `05 Daily dispatch` (frame 4498; `designs/renders/05.png`)
+**Frames:** `05 Daily dispatch` (frame 4509; `designs/renders/05.png`)
 
 **Project:** Chiga · **Slice:** W3-02 · **Scope:** design-slice plus the live
 daily dispatch read contract. The legacy W0-05 fixture contract remains the
@@ -8,8 +8,8 @@ acceptance surface for `scripts/assert-day.py`; settlement money columns and
 trip actions are later slices.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 4498 — score 100, 0 findings; PNG `designs/renders/05.png` (2896 × 1192,
-scale 2) re-exported and inspected 2026-12-17.
+id 4509 — score 100, 0 findings; PNG `designs/renders/05.png` (2896 × 1208,
+scale 2) re-exported and inspected 2026-12-20.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `02 Supervisor`.
 **Worker evidence:** live `GET /api/v1/tenants/:tenant/dispatch/daily?date=`

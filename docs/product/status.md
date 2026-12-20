@@ -76,13 +76,13 @@ Result on 2026-12-20:
 
 | Gate | Result |
 | --- | --- |
-| identities | PASS — 651 identities hold, 16,254 generator commands |
-| audit | PASS — 129 frames audited one at a time, `design.assert --failOn high` passed for all, 0 findings |
-| measure | PASS — 129 screens measured, `heights.json` in sync |
-| overlap | PASS — 129 frames on 8 pages, no page/sibling/escape overlap |
+| identities | PASS — 651 identities hold, 16,557 generator commands |
+| audit | PASS — 130 frames audited one at a time, `design.assert --failOn high` passed for all, 0 findings |
+| measure | PASS — 130 screens measured, `heights.json` in sync |
+| overlap | PASS — 130 frames on 8 pages, no page/sibling/escape overlap |
 
 **Toolchain:** `figcraft-cli 0.20.0`, Python 3.11.1, .NET SDK 10.0.405,
-SharpFlare 0.2.1, NetWasm.Sdk 0.17.1, Wrangler 4.176.0. **Design file:** 15,104 nodes, 11 bound colour
+SharpFlare 0.2.1, NetWasm.Sdk 0.17.1, Wrangler 4.176.0. **Design file:** 15,385 nodes, 11 bound colour
 variables, 10 text styles. W0-05 renders inspected: `01.png` (2896 × 2608),
 `03.png` (2896 × 1904), `04.png` (2896 × 2720), `05.png` (2896 × 1192),
 `ops-tenant-health.png` (2896 × 1224). W1-01 renders inspected: `71.png`
@@ -278,4 +278,5 @@ Opened from the full-system go-live review; job sheets in
 | R-42 · Docs and gate drift | **done** | `ci-gates.md` (170 tests, payroll gate row), `worker-contract.md` (fixture gate, lock evidence, cron-direct backup), `production-runbook.md`, `decision-log.md` CHIGA-D-092/093/094/095. |
 | R-43 · Opening balances and go-live lock UI | **done** | Frame `Opening balances · go-live` (id 3237, 1448 × 1972, `01 Owner`, `designs/renders/opening-balances.png`) + parity record `opening-balances-go-live.md` + tenth owner Setup item (`Setup · 10`, shell frames `111`/`112` re-exported, 25 rail items); `renderOpeningBalances` in `screens.js`, owner Setup rail in `app.js`; `OpeningBalanceStore.Lock(actor, OpeningLockRequest)` requires evidence (`422 Opening · evidence required`, audit detail); `TenantDurableObject` strips its tenant prefix before marker routing (`CHIGA-D-095`); Playwright `Opening balances post, refuse a date mismatch and lock go-live from the Setup rail` + axe on the screen; 3 stale R-23 tests repaired (fixture-day sign-off, live empty-day Overview wording); DESIGN GATE PASS (651 identities / 128 frames / 15,834 commands / 14,728 nodes), PARITY AUDIT PASS (128 frames · 114 records · 1151 verdict rows · 189 renders), copy audit 0 findings, 170 xUnit tests, 39 Playwright tests, acceptance 35 checks. |
 | R-44 · Payroll and staff UI | **done** | Frame `Payroll · staff and runs` (id 14800, 1448 × 1816, `01 Owner`, `designs/renders/payroll-staff-runs.png`) + parity record `payroll-staff-runs.md` + owner rail group `Staff` (`Payroll`; Setup disclosure still `Setup · 10`; 26 owner rail items; heights re-pinned, 17 renders re-exported incl. `111`/`112`/`113` at 1136, 127 frame ids resynced by name — `CHIGA-D-097`); `renderPayroll` in `screens.js` (three stats, staff/advances/runs tables, `Record employee`, `Record advance`, `Post payroll run` with the `Lines` row editor — deductions and employer contributions typed as `CODE AMOUNT; …`, no statutory rate in the client; Staff panel chip `{n} staff · {n} run(s) posted`), `Staff` group in `app.js`; Playwright `Payroll adds staff, pays an advance, posts a two-line run and refuses a duplicate period` + axe on the screen; DESIGN GATE PASS (651 identities / 129 frames / 16,254 commands / 15,104 nodes), PARITY AUDIT PASS (129 frames · 115 records · 1175 verdict rows · 190 renders), copy audit 0 findings, 170 xUnit tests, 40 Playwright tests. |
-| R-45–R-55 · Remaining operator UI, workerd smokes, final gate | **queued** | job sheets in `build-plan.md`. |
+| R-45 · Consignment UI | **done** | Frame `Consignments · distributor stock` (id 5328, 1448 × 1820, `02 Supervisor`, `designs/renders/consignments-distributor-stock.png`) + parity record `consignments-distributor-stock.md` + supervisor `Operations` item `Consignments` (the write routes need `Dispatch.LoadOut.Write`, which the owner does not hold; `05`/`66` grew 596 → 604 and were re-exported; 130 frames re-audited; frame ids resynced by name); `renderConsignments` in `screens.js` (stats, consignments/aging/movements tables, `Send consignment`, `Settle consignment`, `Return from consignment` cards) + `Operations` rail item in `app.js`; Playwright `Consignments send, settle and return bags from the supervisor rail and never book stock as debtors` (debtors 72.00 for the 6 settled bags while 10 bags stay out); DESIGN GATE PASS (651 identities / 130 frames / 16,557 commands / 15,385 nodes), PARITY AUDIT PASS (130 frames · 116 records · 1198 verdict rows · 191 renders), copy audit 0 findings, 170 xUnit tests, 41 Playwright tests. |
+| R-46–R-55 · Remaining operator UI, workerd smokes, final gate | **queued** | job sheets in `build-plan.md`. |

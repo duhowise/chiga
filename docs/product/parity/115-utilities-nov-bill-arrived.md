@@ -1,6 +1,6 @@
-# 115 Utilities · November 2026 · bill arrived — parity with `115 Utilities · November 2026 · bill arrived` (frame 6537)
+# 115 Utilities · November 2026 · bill arrived — parity with `115 Utilities · November 2026 · bill arrived` (frame 6818)
 
-**Frames:** `115 Utilities · November 2026 · bill arrived` (frame 6537; `designs/renders/115.png`)
+**Frames:** `115 Utilities · November 2026 · bill arrived` (frame 6818; `designs/renders/115.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 bill-arrived view: the accrual is reversed by the water bill, a separate
