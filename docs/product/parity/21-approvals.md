@@ -1,12 +1,12 @@
-# 21 Approvals — parity with `21 Approvals` (frame 1388)
+# 21 Approvals — parity with `21 Approvals` (frame 1395)
 
-**Frames:** `21 Approvals` (frame 1388; `designs/renders/21.png`)
+**Frames:** `21 Approvals` (frame 1395; `designs/renders/21.png`)
 
 **Project:** Chiga · **Slice:** W3-04 · **Scope:** design-slice plus the live
 owner approvals queue and decision actions. Interactive wiring is the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-`21 Approvals` (page `01 Owner`); PNG `designs/renders/21.png` (2896 × 2912,
+`21 Approvals` (page `01 Owner`); PNG `designs/renders/21.png` (2896 × 2992,
 scale 2) exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.

@@ -7949,6 +7949,229 @@
         return screen;
     }
 
+    const GUARDRAIL_STATUS_LABELS = {
+        current: 'Current',
+        scheduled: 'Scheduled',
+        expired: 'Expired',
+    };
+
+    const PRICE_OVERRIDE_STATUS_LABELS = {
+        pending: 'Pending',
+        approved: 'Approved',
+        rejected: 'Rejected',
+    };
+
+    async function renderPricingGuardrails(ctx) {
+        const [guardrailData, overrideData] = await Promise.all([
+            api(ctx, '/pricing/guardrails'),
+            api(ctx, '/pricing/overrides'),
+        ]);
+        const guardrails = guardrailData.items ?? [];
+        const overrides = overrideData.items ?? [];
+        const guardrailTotal = guardrailData.total ?? guardrails.length;
+        const current = guardrailData.current ?? 0;
+        const overrideTotal = overrideData.total ?? overrides.length;
+        const pending = overrideData.pending ?? 0;
+        const scheduled = guardrails.filter((row) => row.status === 'scheduled').length;
+        const expired = guardrails.filter((row) => row.status === 'expired').length;
+        const approved = overrides.filter((row) => row.status === 'approved').length;
+        const rejected = overrides.filter((row) => row.status === 'rejected').length;
+        const canGuard = hasGrant(ctx, 'Configuration.PriceLists.Write');
+        const canRequest = hasGrant(ctx, 'Dispatch.LoadOut.Write');
+        const canDecide = hasGrant(ctx, 'Dispatch.CreditOverride.Decide');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Pricing guardrails · floors and overrides'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            {
+                label: 'Guardrails',
+                value: qty(guardrailTotal),
+                note: `${qty(current)} current · ${qty(scheduled)} scheduled · ${qty(expired)} expired`,
+            },
+            {
+                label: 'Overrides',
+                value: qty(overrideTotal),
+                note: `${qty(approved)} approved · ${qty(rejected)} rejected`,
+            },
+            {
+                label: 'Pending',
+                value: qty(pending),
+                note: 'waits for a second actor',
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const guardrailPanel = panel('Guardrails', {
+            subtitle: 'Guardrails · price floors and ceilings',
+        });
+        guardrailPanel.append(table(
+            [
+                { label: 'Guardrail', key: 'guardrailNo' },
+                { label: 'Product', key: 'productSku' },
+                { label: 'Tier', key: 'customerTier' },
+                { label: 'Scope', key: 'scope' },
+                { label: 'Floor', align: 'num', render: (row) => plainMoney(row.floorMinor) },
+                { label: 'Ceiling', align: 'num', render: (row) => plainMoney(row.ceilingMinor) },
+                { label: 'From', render: (row) => dateLabel(row.effectiveFrom) },
+                { label: 'To', render: (row) => (row.effectiveTo ? dateLabel(row.effectiveTo) : '—') },
+                { label: 'Evidence', key: 'evidence' },
+                {
+                    label: 'Status',
+                    render: (row) => GUARDRAIL_STATUS_LABELS[row.status] ?? (row.status ?? '—'),
+                },
+            ],
+            guardrails,
+            {
+                empty: 'No guardrails',
+                footer: {
+                    guardrailNo: `${qty(guardrailTotal)} ${guardrailTotal === 1 ? 'guardrail' : 'guardrails'}`,
+                    Status: `${qty(current)} current`,
+                },
+            },
+        ));
+        screen.append(guardrailPanel);
+
+        const overridePanel = panel('Overrides', {
+            subtitle: 'Overrides · requests that break a guardrail',
+        });
+        overridePanel.append(table(
+            [
+                { label: 'Override', key: 'overrideNo' },
+                { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+                { label: 'Customer', render: (row) => row.customerName ?? row.customerCode ?? '—' },
+                { label: 'Product', key: 'productSku' },
+                { label: 'Proposed', align: 'num', render: (row) => plainMoney(row.proposedPriceMinor) },
+                { label: 'Floor', align: 'num', render: (row) => plainMoney(row.floorMinor) },
+                { label: 'Ceiling', align: 'num', render: (row) => plainMoney(row.ceilingMinor) },
+                { label: 'Reason', key: 'reason' },
+                {
+                    label: 'Status',
+                    render: (row) => PRICE_OVERRIDE_STATUS_LABELS[row.status] ?? (row.status ?? '—'),
+                },
+                { label: 'Decision', render: (row) => row.decisionNo ?? '—' },
+                { label: 'By', render: (row) => row.decidedBy ?? '—' },
+            ],
+            overrides,
+            {
+                empty: 'No overrides',
+                footer: {
+                    overrideNo: `${qty(overrideTotal)} ${overrideTotal === 1 ? 'override' : 'overrides'}`,
+                    Status: `${qty(approved)} approved`,
+                },
+            },
+        ));
+        screen.append(overridePanel);
+
+        screen.append(panel('Floor rule', {
+            note: 'A price below the floor or above the ceiling needs an override approved by another actor',
+        }));
+        screen.append(panel('Self-approval rule', {
+            note: 'Same-actor approval is refused — the requester can never decide their own override',
+        }));
+
+        const post = async (path, body) => {
+            await api(ctx, path, { method: 'POST', body });
+            ctx.refresh();
+        };
+        if (canGuard) {
+            const guardCard = panel('Record guardrail');
+            guardCard.append(collapsibleForm(
+                'Record a price guardrail',
+                [
+                    { key: 'productSku', label: 'Product SKU', required: true, placeholder: 'SACHET-500' },
+                    { key: 'customerTier', label: 'Customer tier', required: true, placeholder: 'retail' },
+                    { key: 'scope', label: 'Scope', required: true, placeholder: 'association' },
+                    { key: 'floor', label: 'Floor · GH¢', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'ceiling', label: 'Ceiling · GH¢', type: 'number', min: 0, step: '0.01', required: true },
+                    { key: 'effectiveFrom', label: 'Effective from', type: 'date', required: true, value: ctx.businessDate || '' },
+                    { key: 'effectiveTo', label: 'Effective to', type: 'date' },
+                    { key: 'evidence', label: 'Evidence', required: true, placeholder: 'association circular 12' },
+                ],
+                'Record guardrail',
+                (controls) => post('/pricing/guardrails', {
+                    productSku: controls.productSku.value.trim(),
+                    customerTier: controls.customerTier.value.trim(),
+                    scope: controls.scope.value.trim(),
+                    floorMinor: moneyInput(controls, 'floor'),
+                    ceilingMinor: moneyInput(controls, 'ceiling'),
+                    effectiveFrom: controls.effectiveFrom.value,
+                    effectiveTo: controls.effectiveTo.value || null,
+                    evidence: controls.evidence.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(guardCard);
+        }
+        if (canRequest) {
+            const requestCard = panel('Request override');
+            requestCard.append(collapsibleForm(
+                'Request a price override',
+                [
+                    { key: 'businessDate', label: 'Business date', type: 'date', required: true, value: ctx.businessDate || '' },
+                    { key: 'customerCode', label: 'Customer code', required: true, placeholder: 'C-01' },
+                    { key: 'customerName', label: 'Customer name', required: true, placeholder: 'Maame Serwaa Provisions' },
+                    { key: 'productSku', label: 'Product SKU', required: true, placeholder: 'SACHET-500' },
+                    { key: 'customerTier', label: 'Customer tier', placeholder: 'retail' },
+                    { key: 'scope', label: 'Scope', placeholder: 'association' },
+                    { key: 'proposed', label: 'Proposed price · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                    { key: 'reason', label: 'Reason', required: true, placeholder: 'market day promotion' },
+                    { key: 'evidence', label: 'Evidence', required: true, placeholder: 'promo brief' },
+                ],
+                'Request override',
+                (controls) => post('/pricing/overrides', {
+                    businessDate: controls.businessDate.value,
+                    customerCode: controls.customerCode.value.trim(),
+                    customerName: controls.customerName.value.trim(),
+                    productSku: controls.productSku.value.trim(),
+                    customerTier: controls.customerTier.value.trim() || null,
+                    scope: controls.scope.value.trim() || null,
+                    proposedPriceMinor: moneyInput(controls, 'proposed'),
+                    reason: controls.reason.value.trim(),
+                    evidence: controls.evidence.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(requestCard);
+        }
+        const waiting = overrides.filter((row) => row.status === 'pending');
+        if (canDecide && waiting.length > 0) {
+            const decideCard = panel('Decide override');
+            decideCard.append(collapsibleForm(
+                'Decide a price override',
+                [
+                    {
+                        key: 'overrideNo',
+                        label: 'Override',
+                        type: 'select',
+                        options: waiting.map((row) => [
+                            row.overrideNo,
+                            `${row.overrideNo} · ${row.customerName ?? row.customerCode} · ${plainMoney(row.proposedPriceMinor)}`,
+                        ]),
+                    },
+                    {
+                        key: 'outcome',
+                        label: 'Outcome',
+                        type: 'select',
+                        options: [['Approved', 'Approved'], ['Rejected', 'Rejected']],
+                    },
+                    { key: 'note', label: 'Note', placeholder: 'approved for market day' },
+                ],
+                'Decide override',
+                (controls) => post(
+                    `/pricing/overrides/${encodeURIComponent(controls.overrideNo.value)}/decide`,
+                    {
+                        outcome: controls.outcome.value.toLowerCase(),
+                        note: controls.note.value.trim() || null,
+                    },
+                ),
+                feedback,
+            ));
+            screen.append(decideCard);
+        }
+        return screen;
+    }
+
     const CONSIGNMENT_STATUS_LABELS = {
         open: 'Open',
         'part-settled': 'Part-settled',
@@ -8692,6 +8915,7 @@
         'Tax register': renderTaxRegister,
         'Product lines': renderProductLines,
         'Price list': renderPriceList,
+        'Pricing guardrails': renderPricingGuardrails,
         'Tax rates': renderTaxRates,
         'Customers': renderCustomers,
         'Routes': renderRoutes,

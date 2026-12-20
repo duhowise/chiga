@@ -1,13 +1,13 @@
-# 94 Record a vehicle — parity with `94 Record a vehicle` (frame 15198)
+# 94 Record a vehicle — parity with `94 Record a vehicle` (frame 15524)
 
-**Frames:** `94 Record a vehicle` (frame 15198; `designs/renders/94.png`)
+**Frames:** `94 Record a vehicle` (frame 15524; `designs/renders/94.png`)
 
 **Project:** Chiga · **Slice:** W1-04 · **Scope:** design-slice plus the
 vehicle master contract. W0-04 delivered the generic PWA shell; the
 interactive form lands with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 15198 — score 100, 0 findings; PNG `designs/renders/94.png` (2432 × 1200,
+id 15524 — score 100, 0 findings; PNG `designs/renders/94.png` (2432 × 1200,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

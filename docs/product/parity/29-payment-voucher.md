@@ -1,6 +1,6 @@
-# 29 Payment voucher · PV-0007 — parity with `29 Payment voucher · PV-0007` (frame 11236)
+# 29 Payment voucher · PV-0007 — parity with `29 Payment voucher · PV-0007` (frame 11562)
 
-**Frames:** `29 Payment voucher · PV-0007` (frame 11236; `designs/renders/29.png`)
+**Frames:** `29 Payment voucher · PV-0007` (frame 11562; `designs/renders/29.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 supplier payout document, bill clearing and cash movement. Document buttons and

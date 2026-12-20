@@ -1,6 +1,6 @@
-# 41 Tax register — parity with `41 Tax register · December 2026` (frame 10193)
+# 41 Tax register — parity with `41 Tax register · December 2026` (frame 10519)
 
-**Frames:** `41 Tax register · December 2026` (frame 10193; `designs/renders/41.png`)
+**Frames:** `41 Tax register · December 2026` (frame 10519; `designs/renders/41.png`)
 
 **Project:** Chiga · **Slice:** W4-04 · **Scope:** design-slice plus the tax
 register read contract: the posted document families behind the return and the

@@ -1,13 +1,13 @@
-# Finance · recurring · assets · loans — parity with `Finance · recurring · assets · loans` (frame 9614)
+# Finance · recurring · assets · loans — parity with `Finance · recurring · assets · loans` (frame 9940)
 
-**Frames:** `Finance · recurring · assets · loans` (frame 9614; `designs/renders/finance-recurring-assets-loans.png`)
+**Frames:** `Finance · recurring · assets · loans` (frame 9940; `designs/renders/finance-recurring-assets-loans.png`)
 
 **Project:** Chiga · **Slice:** R-49 (go-live queue) · **Scope:** accountant
 Books screen for recurring templates and their posted occurrences, fixed
 assets with depreciation, and loans with their instalment schedule.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 9614 — score 100, 0 findings; PNG
+id 9940 — score 100, 0 findings; PNG
 `designs/renders/finance-recurring-assets-loans.png` (2896 × 5184, scale 2;
 frame 1448 × 2592) exported and inspected 2026-12-20 (three stats, the four
 tables with their footers, the no-auto-post note and the six posting cards).
@@ -82,7 +82,7 @@ checks the refusals `Recurring · already posted`,
 | Permissions and CSRF | yes | `Cash.CashBook.Read` on every GET, `Cash.CashBook.Write` on every POST and the `X-CSRF-Token` header on mutations; the six cards render only with the write grant | present |
 
 - **Missing:** none at R-49 scope; the live screen draws every section, column,
-  field and action on frame 9614.
+  field and action on frame 9940.
 - **Invented:** none literal. Four live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts, `—` dates),
   plural notes (`{n} templates`, `{n} installments`), the `Post occurrence` and

@@ -2775,6 +2775,106 @@ test('Tax filings draw PAYE from the payroll runs and corporate tax from profit,
     expect(pageErrors).toEqual([]);
 });
 
+test('Pricing guardrails record a floor and ceiling and approve an override requested by another actor', async ({ page }) => {
+    const { tenant, ownerLogin, owner } = await onboard('prguard');
+    const supervisorLogin = `supervisor@${unique('yaw')}.local`;
+    const supervisor = await addUser(owner, tenant, 'Yaw Mensah', supervisorLogin, 'supervisor');
+    const today = new Date().toISOString().slice(0, 10);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, ownerLogin);
+    await openRail(page, 'Pricing guardrails', { setup: true });
+    await expect(page.locator('.header-title')).toHaveText('Pricing guardrails');
+    await expect(page.locator('.stat-card', { hasText: 'Guardrails' })).toContainText('0');
+    await expect(page.locator('.stat-card', { hasText: 'Overrides' })).toContainText('0');
+    await expect(page.locator('.stat-card', { hasText: 'Pending' })).toContainText('0');
+    await expect(panelByTitle(page, 'Guardrails')).toContainText('No guardrails');
+    await expect(panelByTitle(page, 'Overrides')).toContainText('No overrides');
+    await expect(page.locator('.panel-title', { hasText: /^Request override$/ })).toHaveCount(0);
+    await expect(page.locator('.panel-title', { hasText: /^Decide override$/ })).toHaveCount(0);
+
+    const guardForm = await openDetails(page, 'Record a price guardrail');
+    await guardForm.getByLabel('Product SKU', { exact: true }).fill('SACHET-500');
+    await guardForm.getByLabel('Customer tier', { exact: true }).fill('retail');
+    await guardForm.getByLabel('Scope', { exact: true }).fill('association');
+    await guardForm.getByLabel('Floor · GH¢', { exact: true }).fill('10');
+    await guardForm.getByLabel('Ceiling · GH¢', { exact: true }).fill('15');
+    await guardForm.getByLabel('Effective from', { exact: true }).fill(today);
+    await guardForm.getByLabel('Evidence', { exact: true }).fill('association circular 12');
+    await submitAndWait(page, guardForm.getByRole('button', { name: 'Record guardrail' }), {
+        post: '/pricing/guardrails',
+        get: '/pricing/guardrails',
+    });
+    const guardPanel = panelByTitle(page, 'Guardrails');
+    const guardRow = guardPanel.locator('tbody tr', { hasText: 'GR-0001' });
+    await expect(guardRow).toContainText('SACHET-500');
+    await expect(guardRow.locator('td').nth(4)).toHaveText('10.00');
+    await expect(guardRow.locator('td').nth(5)).toHaveText('15.00');
+    await expect(guardRow.locator('td').nth(7)).toHaveText('—');
+    await expect(guardRow.locator('td').nth(9)).toHaveText('Current');
+    await expect(page.locator('.stat-card', { hasText: 'Guardrails' })).toContainText('1');
+
+    const requested = await supervisor.request('POST', `/api/v1/tenants/${tenant}/pricing/overrides`, {
+        businessDate: today, customerCode: 'C-01', customerName: 'Maame Serwaa Provisions',
+        productSku: 'SACHET-500', customerTier: 'retail', scope: 'association',
+        proposedPriceMinor: 900, reason: 'market day promotion', evidence: 'promo brief',
+    });
+    expect(requested.status, JSON.stringify(requested.body)).toBe(200);
+    expect(requested.body.overrideNo).toBe('PO-0001');
+    expect(requested.body.status).toBe('pending');
+
+    await openRail(page, 'Overview');
+    await openRail(page, 'Pricing guardrails', { setup: true });
+    await expect(page.locator('.stat-card', { hasText: 'Pending' })).toContainText('1');
+    const overridePanel = panelByTitle(page, 'Overrides');
+    const overrideRow = overridePanel.locator('tbody tr', { hasText: 'PO-0001' });
+    await expect(overrideRow).toContainText('Maame Serwaa Provisions');
+    await expect(overrideRow.locator('td').nth(4)).toHaveText('9.00');
+    await expect(overrideRow.locator('td').nth(8)).toHaveText('Pending');
+    await expect(overrideRow.locator('td').nth(9)).toHaveText('—');
+    await expect(overrideRow.locator('td').nth(10)).toHaveText('—');
+
+    const decideForm = await openDetails(page, 'Decide a price override');
+    await decideForm.getByLabel('Override', { exact: true }).selectOption('PO-0001');
+    await decideForm.getByLabel('Outcome', { exact: true }).selectOption('Approved');
+    await decideForm.getByLabel('Note', { exact: true }).fill('approved for market day');
+    await submitAndWait(page, decideForm.getByRole('button', { name: 'Decide override' }), {
+        post: '/pricing/overrides/PO-0001/decide',
+        get: '/pricing/overrides',
+    });
+    await expect(overrideRow.locator('td').nth(8)).toHaveText('Approved');
+    await expect(overrideRow.locator('td').nth(9)).toHaveText('PD-0001');
+    await expect(overrideRow.locator('td').nth(10)).toHaveText('Kojo Action');
+    await expect(page.locator('.stat-card', { hasText: 'Pending' })).toContainText('0');
+    await expect(page.locator('.stat-card', { hasText: 'Overrides' })).toContainText('1');
+    await expect(page.locator('.panel-title', { hasText: /^Decide override$/ })).toHaveCount(0);
+
+    const overlap = await owner.request('POST', `/api/v1/tenants/${tenant}/pricing/guardrails`, {
+        productSku: 'SACHET-500', customerTier: 'retail', scope: 'association',
+        floorMinor: 500, ceilingMinor: 700, effectiveFrom: today, evidence: 'overlapping window',
+    });
+    expect(overlap.status).toBe(409);
+    expect(overlap.body.error).toBe('Pricing · guardrail overlaps');
+    const forbidden = await supervisor.request('POST', `/api/v1/tenants/${tenant}/pricing/overrides/PO-0001/decide`, {
+        outcome: 'rejected', note: 'not mine to decide',
+    });
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.error).toBe('Access · not permitted');
+
+    const guardrails = await owner.request('GET', `/api/v1/tenants/${tenant}/pricing/guardrails`);
+    expect(guardrails.status).toBe(200);
+    expect(guardrails.body.total).toBe(1);
+    expect(guardrails.body.current).toBe(1);
+    const overrides = await owner.request('GET', `/api/v1/tenants/${tenant}/pricing/overrides`);
+    expect(overrides.status).toBe(200);
+    expect(overrides.body.total).toBe(1);
+    expect(overrides.body.pending).toBe(0);
+    expect(overrides.body.items[0].decisionNo).toBe('PD-0001');
+    expect(overrides.body.items[0].decidedBy).toBe('Kojo Action');
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

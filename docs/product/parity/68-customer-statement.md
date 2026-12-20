@@ -1,6 +1,6 @@
-# 68 Customer statement · Maame Serwaa — parity with `68 Customer statement · Maame Serwaa` (frame 13436)
+# 68 Customer statement · Maame Serwaa — parity with `68 Customer statement · Maame Serwaa` (frame 13762)
 
-**Frames:** `68 Customer statement · Maame Serwaa` (frame 13436; `designs/renders/68.png`)
+**Frames:** `68 Customer statement · Maame Serwaa` (frame 13762; `designs/renders/68.png`)
 
 **Project:** Chiga · **Slice:** W4-02 · **Scope:** design-slice plus the live
 customer statement read contract (period opening/closing, invoiced/paid/

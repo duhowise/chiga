@@ -1,6 +1,6 @@
-# Tax filings · PAYE and corporate — parity with `Tax filings · PAYE and corporate` (frame 10330)
+# Tax filings · PAYE and corporate — parity with `Tax filings · PAYE and corporate` (frame 10656)
 
-**Frames:** `Tax filings · PAYE and corporate` (frame 10330; `designs/renders/tax-filings-paye-corporate.png`)
+**Frames:** `Tax filings · PAYE and corporate` (frame 10656; `designs/renders/tax-filings-paye-corporate.png`)
 
 **Project:** Chiga · **Slice:** R-50 (go-live queue) · **Scope:** accountant Tax
 screen for the PAYE return drawn from the period's payroll runs, the corporate
@@ -8,7 +8,7 @@ tax return drawn from the year's profit, the filed returns, and the two filing
 cards.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 10330 — score 100, 0 findings; PNG
+id 10656 — score 100, 0 findings; PNG
 `designs/renders/tax-filings-paye-corporate.png` (2896 × 3360, scale 2; frame
 1448 × 1680) exported and inspected 2026-12-20 (three stats, the PAYE and
 corporate return cards, the PAYE and corporate filings tables, the lock note
@@ -74,7 +74,7 @@ filed-rate lock.
 | Permissions and CSRF | yes | `Reporting.TaxReturn.Read` on every GET, `Reporting.TaxReturn.File` on both POSTs and the `X-CSRF-Token` header on mutations; the two filing cards render only with the file grant | present |
 
 - **Missing:** none at R-50 scope; the live screen draws every section, column,
-  field and action on frame 10330.
+  field and action on frame 10656.
 - **Invented:** none literal. Three live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts, `Not filed`,
   `—` note), plural notes (`{n} filings`), and the period / year defaults (the

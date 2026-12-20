@@ -1,6 +1,6 @@
-# 30 Post a payout — parity with `30 Post a payout` (frame 11300)
+# 30 Post a payout — parity with `30 Post a payout` (frame 11626)
 
-**Frames:** `30 Post a payout` (frame 11300; `designs/renders/30.png`)
+**Frames:** `30 Post a payout` (frame 11626; `designs/renders/30.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 payout write contract. The interactive draft form is the UI slice.

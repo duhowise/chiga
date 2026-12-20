@@ -1,13 +1,13 @@
-# 04 Day close — parity with `04 Day close` (frame 8070)
+# 04 Day close — parity with `04 Day close` (frame 8396)
 
-**Frames:** `04 Day close` (frame 8070; `designs/renders/04.png`)
+**Frames:** `04 Day close` (frame 8396; `designs/renders/04.png`)
 
 **Project:** Chiga · **Slice:** W0-05, completed in W4-05 · **Scope:**
 design-slice plus the full day-close read/close/reopen/proof contract. Interactive
 navigation and pack documents are the UI/W4-06 slices.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 8070 — score 100, 0 findings; PNG `designs/renders/04.png` (2896 × 2720,
+id 8396 — score 100, 0 findings; PNG `designs/renders/04.png` (2896 × 2720,
 scale 2; frame 1448 × 1360) re-exported and inspected 2026-12-18 after the
 W4-05 contract pass.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

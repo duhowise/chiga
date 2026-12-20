@@ -1286,3 +1286,29 @@ pages with no painted overlaps, `DESIGN GATE PASS` (18,244 generator commands,
 frames · 121 records · 1,299 verdict rows · 196 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-51 adds the owner `Pricing guardrails` screen: the new frame `Pricing
+guardrails · floors and overrides` (id 2512, 1448 × 1672, `01 Owner`, render
+`pricing-guardrails-floors-overrides.png`, 2896 × 3344 at scale 2) draws the
+three stats (`Guardrails`, `Overrides`, `Pending`), the guardrails table, the
+eleven-column overrides table with its footer, the floor and self-approval
+notes and the three cards (`Record guardrail`, `Request override`, `Decide
+override`). The owner `Setup` group gains `Pricing guardrails` after `Price
+list` (eleven items, `Setup · 11`) and the frame is inserted after
+`screen_price_list` so `01 Owner` still reads in rail order: the fourteen
+rail-driven owner screens grew 1456 → 1496 and `00 Roles and navigation` grew
+1224 → 1252; all fifteen renders were re-exported (`2896 × 2992`,
+`2432 × 2504`) plus the new frame, all 136 frames were re-audited, and 134 of
+135 frame ids moved, so the 120 parity records citing ids and the owner rail
+quotes (`00-map`, `opening-balances-go-live`, `payroll-staff-runs`,
+`statement-imports-bank-momo`, `111-shell-rail-setup-collapsed`, `pwa-shell`)
+were re-synced. Parity record `pricing-guardrails-floors-overrides.md` covers
+the 136th frame.
+
+R-51 gate: **651 identities hold**, 136 frames audited per frame with 0
+findings, 136 screens measured with `heights.json` in sync, 136 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (18,619 generator commands,
+17,217 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 136
+frames · 122 records · 1,321 verdict rows · 197 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).

@@ -18,7 +18,7 @@ designs/nsuosika.figcraft`; page `00 Map`.
 | Title | `Five default bundles · one permission rail` |
 | Subtitle | `Default bundles · permissions · withheld` |
 | Chip | `Five default bundles` |
-| Owner | `Auntie Akos · 01 Owner` — Money: `Overview`, `Approvals`, `Debtors`, `Cash book`, `Statement imports`, `Day close`, `Reports` · Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books: `Statements`, `Stock`, `Rider variance` · Setup: `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` · Staff: `Payroll` · `Not in this role · ledger reports · accountant` |
+| Owner | `Auntie Akos · 01 Owner` — Money: `Overview`, `Approvals`, `Debtors`, `Cash book`, `Statement imports`, `Day close`, `Reports` · Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books: `Statements`, `Stock`, `Rider variance` · Setup: `Product lines`, `Price list`, `Pricing guardrails`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` · Staff: `Payroll` · `Not in this role · ledger reports · accountant` |
 | Supervisor | `Yaw Mensah · 02 Supervisor` — Operations: `Production`, `Batches`, `Goods received`, `Replenishment`, `Load-out`, `Dispatch`, `Settlement`, `Stock`, `Devices`, `Consignments` · `Not in this role · day close · cash book · limit edits` |
 | QA | `Auntie Akos · 03 QA` — Quality: `Release queue`, `Batches` · Read only: `Production` · `Not in this role · load-out · dispatch · money` |
 | Accountant | `Comfort Boateng · 04 Accountant` — Money: `Cash book`, `Returnables`, `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books: `Reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance`, `Finance` · Tax: `Tax return`, `Tax register`, `Tax filings` · Read only: `Settlement` · `Not in this role · production · QA actions` |
@@ -28,7 +28,7 @@ designs/nsuosika.figcraft`; page `00 Map`.
 
 | Section / element | Frame | Generated design | Verdict |
 | --- | --- | --- | --- |
-| Page `00 Map` / frame 00 | yes | frame id 2, page `00 Map`, 1216 × 1224 | present |
+| Page `00 Map` / frame 00 | yes | frame id 2, page `00 Map`, 1216 × 1252 | present |
 | Five role columns | yes | `Owner` · `Supervisor` · `QA` · `Accountant` · `Rider` | present |
 | Per-role rail groups and withheld note | yes | drawn per column with the exact words above | present |
 | Title / subtitle / chip | yes | exact words above | present |

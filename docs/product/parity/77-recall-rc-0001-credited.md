@@ -1,6 +1,6 @@
-# 77 Recall · RC-0001 · credited — parity with `77 Recall · RC-0001 · credited` (frame 13030)
+# 77 Recall · RC-0001 · credited — parity with `77 Recall · RC-0001 · credited` (frame 13356)
 
-**Frames:** `77 Recall · RC-0001 · credited` (frame 13030; `designs/renders/77.png`)
+**Frames:** `77 Recall · RC-0001 · credited` (frame 13356; `designs/renders/77.png`)
 
 **Project:** Chiga · **Slice:** W2-05 · **Scope:** design-slice plus credit
 note/refund postings, the money partition, tax inside the value and loss at

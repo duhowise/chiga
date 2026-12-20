@@ -4494,3 +4494,34 @@ remaining CLI/API until those routes are auth-gated.
   monthly corporate instalments), widen the same frame's panels before adding a
   second screen; when a test seeds a shop whose corporate year is expense-only,
   assert the signed taxable profit rather than the frame's fixture numbers.
+
+## CHIGA-D-104 · `Pricing guardrails` sits on the owner Setup rail; three cards, three grants
+- **Evidence:** the pricing routes carry three different grants: `GET
+  /pricing/guardrails` and `GET /pricing/overrides` need
+  `Configuration.PriceLists.Read`; `POST /pricing/guardrails` needs
+  `Configuration.PriceLists.Write`; `POST /pricing/overrides` needs
+  `Dispatch.LoadOut.Write`; `POST /pricing/overrides/:overrideNo/decide` needs
+  `Dispatch.CreditOverride.Decide`. Only the owner role seed holds the price
+  list grants and the decide grant; the supervisor holds the load-out write but
+  cannot read the lists. The owner `Setup` group gained `Pricing guardrails`
+  after `Price list` (eleven items): the fourteen rail-driven owner frames grew
+  1456 → 1496, `00 Roles and navigation` grew 1224 → 1252, and the shell records
+  now read `Setup · 11`, 28 expanded rail items and `17 closed / 28 open items`
+  (`pwa-shell.md` had drifted at 26 open items since R-47). The frame fixture is
+  the end state of `PricingGuardrailTests` (`GR-0001`; `PO-0001` approved as
+  `PD-0001`; `PO-0002` rejected as `PD-0002`, both by `Auntie Akos`).
+- **Decision:** one frame `Pricing guardrails · floors and overrides` holds the
+  two tables, two notes and three cards; `Pricing guardrails` is the third owner
+  `Setup` item and `screen_pricing_guardrails` is inserted after
+  `screen_price_list` (rail rank 18). Each card is gated by its own grant: the
+  owner sees `Record guardrail` and `Decide override`, while `Request override`
+  renders only for a session holding `Dispatch.LoadOut.Write` (the supervisor or
+  a custom bundle). The `Decide override` card renders only while a pending
+  override exists. The Playwright flow records the guardrail as the owner, seeds
+  `PO-0001` through a supervisor session, decides it as the owner, and checks
+  `409 Pricing · guardrail overlaps` and the supervisor's `403 Access · not
+  permitted`; the same-actor refusal stays asserted by `PricingGuardrailTests`.
+- **Revisit trigger:** when a pricing route moves to a different grant, move the
+  card (or the frame) with it; when the owner rail gains another Setup item,
+  expect the same fan-out (fifteen owner renders, `00` +28 px, 134+ frame ids
+  re-synced, `Setup · N` quoted across six records and two specs).

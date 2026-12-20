@@ -1,6 +1,6 @@
-# 20 Goods received — parity with `20 Goods received` (frame 4256)
+# 20 Goods received — parity with `20 Goods received` (frame 4582)
 
-**Frames:** `20 Goods received` (frame 4256; `designs/renders/20.png`)
+**Frames:** `20 Goods received` (frame 4582; `designs/renders/20.png`)
 
 **Project:** Chiga · **Slice:** W2-06 · **Scope:** design-slice plus the material
 day ledger, goods-received list and store-leg-only material movements. Stock
@@ -8,7 +8,7 @@ count opening and transfer rows remain W2-07; the interactive screen is the UI
 slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3458 (page `02 Supervisor`); PNG `designs/renders/20.png` (2896 × 1768,
+id 3780 (page `02 Supervisor`); PNG `designs/renders/20.png` (2896 × 1768,
 scale 2) exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.

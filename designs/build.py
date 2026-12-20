@@ -942,9 +942,10 @@ NAV = {
               # The shop's own facts: what a line sells in, what it costs, what
               # tax sits on it. Owner-only, because a supervisor may not edit a
               # posted price and a rate is not an operator's business.
-              ("Setup", ["Product lines", "Price list", "Tax rates",
-                         "Customers", "Routes", "Riders", "Retention",
-                         "Shop settings", "Roles", "Opening balances"]),
+              ("Setup", ["Product lines", "Price list", "Pricing guardrails",
+                         "Tax rates", "Customers", "Routes", "Riders",
+                         "Retention", "Shop settings", "Roles",
+                         "Opening balances"]),
               # People the shop pays: the register, advances and posted runs.
               ("Staff", ["Payroll"])],
     "supervisor": [("Operations", ["Production", "Batches", "Goods received",
@@ -1025,6 +1026,7 @@ PAGE_OF = {
     "Replenishment · materials and purchase orders": "02 Supervisor",
     "31 Product lines": "01 Owner",
     "32 Price list": "01 Owner",
+    "Pricing guardrails · floors and overrides": "01 Owner",
     "33 Tax rates": "01 Owner",
     "42 Customers": "01 Owner",
     "48 Routes": "01 Owner",
@@ -7916,6 +7918,106 @@ def screen_price_list():
     return page
 
 
+def screen_pricing_guardrails():
+    """Price floors and ceilings per product, tier and scope, and the override
+    requests that break them with another actor's approval. Frame: `Pricing
+    guardrails · floors and overrides` on `01 Owner`.
+    """
+    page, main = desktop(
+        "Pricing guardrails · floors and overrides", "Pricing guardrails",
+        "Owner · price floors and ceilings · overrides · decisions",
+        "1 guardrail · 2 overrides", "owner", "Pricing guardrails", 1669)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Guardrails", 365, 144, "Guardrails", "1",
+         "1 current · 0 scheduled · 0 expired")
+    stat(row, "Overrides", 365, 144, "Overrides", "2",
+         "1 approved · 1 rejected")
+    stat(row, "Pending", 366, 144, "Pending", "0",
+         "waits for a second actor")
+
+    text(main, "Guardrails · price floors and ceilings", "micro", 500,
+         "muted-foreground", w=1144, upper=True)
+    g_cols = [("Guardrail", 84, "left"), ("Product", 100, "left"),
+              ("Tier", 66, "left"), ("Scope", 96, "left"),
+              ("Floor", 70, "right"), ("Ceiling", 70, "right"),
+              ("From", 88, "left"), ("To", 88, "left"),
+              ("Evidence", 170, "left"), ("Status", 78, "left")]
+    g_rows = [
+        ("GR-0001", "SACHET-500", "retail", "association", fmt(1_000),
+         fmt(1_500), "1 Dec 2026", "31 Dec 2026",
+         "association circular 12", "Current"),
+    ]
+    table(main, 1144, g_cols, g_rows, row_h=44,
+          foot=["1 guardrail", "", "", "", "", "", "", "", "", "1 current"])
+
+    text(main, "Overrides · requests that break a guardrail", "micro", 500,
+         "muted-foreground", w=1144, upper=True)
+    o_cols = [("Override", 84, "left"), ("Date", 92, "left"),
+              ("Customer", 130, "left"), ("Product", 100, "left"),
+              ("Proposed", 82, "right"), ("Floor", 54, "right"),
+              ("Ceiling", 56, "right"), ("Reason", 100, "left"),
+              ("Status", 84, "left"), ("Decision", 68, "left"),
+              ("By", 96, "left")]
+    o_rows = [
+        ("PO-0001", "10 Dec 2026", "Maame Serwaa Provisions", "SACHET-500",
+         fmt(900), fmt(1_000), fmt(1_500), "market day promotion", "Approved",
+         "PD-0001", "Auntie Akos"),
+        ("PO-0002", "10 Dec 2026", "Golden Spoon Chop Bar", "SACHET-500",
+         fmt(1_600), fmt(1_000), fmt(1_500), "premium stop", "Rejected",
+         "PD-0002", "Auntie Akos"),
+    ]
+    table(main, 1144, o_cols, o_rows, row_h=44,
+          foot=["2 overrides", "", "", "", "", "", "", "", "1 approved", "",
+                ""])
+
+    text(main, "A price below the floor or above the ceiling needs an "
+         "override approved by another actor", "micro", 400,
+         "muted-foreground", w=1144)
+    text(main, "Same-actor approval is refused — the requester can never "
+         "decide their own override", "micro", 400, "muted-foreground",
+         w=1144)
+
+    def guardrail_card(name, fields, action_label, action_w):
+        c = card(main, name, 1144, 0, gap=8)
+        label(c, name)
+        form_field_grid(c, fields, 1104, cols=4, gap=16, row_gap=12)
+        bar = actions(c, [(action_label, "primary", action_w)], w=1104)
+        link(bar[action_label], "Pricing guardrails · floors and overrides",
+             "Pricing guardrails")
+
+    guardrail_card("Record guardrail", [
+        ("Product SKU", "SACHET-500", "input", "left"),
+        ("Customer tier", "retail", "input", "left"),
+        ("Scope", "association", "input", "left"),
+        ("Floor · GH¢", "10.00", "input", "right"),
+        ("Ceiling · GH¢", "15.00", "input", "right"),
+        ("Effective from", "1 Dec 2026", "date", "left"),
+        ("Effective to", "31 Dec 2026", "date", "left"),
+        ("Evidence", "association circular 12", "input", "left"),
+    ], "Record guardrail", 180)
+
+    guardrail_card("Request override", [
+        ("Business date", "10 Dec 2026", "date", "left"),
+        ("Customer code", "C-01", "input", "left"),
+        ("Customer name", "Maame Serwaa Provisions", "input", "left"),
+        ("Product SKU", "SACHET-500", "input", "left"),
+        ("Customer tier", "retail", "input", "left"),
+        ("Scope", "association", "input", "left"),
+        ("Proposed price · GH¢", "9.00", "input", "right"),
+        ("Reason", "market day promotion", "input", "left"),
+        ("Evidence", "promo brief", "input", "left"),
+    ], "Request override", 180)
+
+    guardrail_card("Decide override", [
+        ("Override", "PO-0001", "input", "left"),
+        ("Outcome", "Approved", "select", "left"),
+        ("Note", "approved for market day", "input", "left"),
+    ], "Decide override", 170)
+    return page
+
+
 def screen_tax_rates():
     page, main = desktop("33 Tax rates", "Tax rates · configuration",
                          "One rate · ordered parts · posting keys",
@@ -10987,9 +11089,9 @@ def verify():
           sorted({r[5] for r in REPORTS}), ["Not posted", "Ready", "Unbilled"])
     check("one report row per frame reference", len(REPORT_NAV), len(REPORTS))
 
-    # --- P9-30: the shell reductions. The Setup group holds ten items; each
+    # --- P9-30: the shell reductions. The Setup group holds eleven items; each
     # pinned action is a row on its own role's rail and opens a frame that exists.
-    check("Setup group holds ten items", len(_setup_items()), 10)
+    check("Setup group holds eleven items", len(_setup_items()), 11)
     check("each pinned action is a row on its role's rail",
           sorted(role for role, (action, _) in PINNED_ACTION.items()
                  if action not in {i for _, its in NAV[role] for i in its}), [])
@@ -12262,7 +12364,8 @@ def main():
                screen_shell_header_strip,
                screen_money, screen_approvals, screen_debtors,
                screen_statement_imports, screen_reports,
-               screen_product_lines, screen_price_list, screen_tax_rates,
+               screen_product_lines, screen_price_list,
+               screen_pricing_guardrails, screen_tax_rates,
                screen_customers, screen_routes, screen_riders, screen_retention,
                screen_shop_settings, screen_roles_admin,
                screen_opening_balances,

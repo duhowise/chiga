@@ -1,6 +1,6 @@
-# 110 Reconcile wallet · MTN 0244000001 · open — parity with `110 Reconcile wallet · MTN 0244000001 · open` (frame 12048)
+# 110 Reconcile wallet · MTN 0244000001 · open — parity with `110 Reconcile wallet · MTN 0244000001 · open` (frame 12374)
 
-**Frames:** `110 Reconcile wallet · MTN 0244000001 · open` (frame 12048; `designs/renders/110.png`)
+**Frames:** `110 Reconcile wallet · MTN 0244000001 · open` (frame 12374; `designs/renders/110.png`)
 
 **Project:** Chiga · **Slice:** W4-01 · **Scope:** design-slice plus the open
 wallet period read contract. Draft count fields and interactive controls are

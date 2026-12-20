@@ -1,6 +1,6 @@
-# 13 Reports — parity with `13 Reports` (frame 1961)
+# 13 Reports — parity with `13 Reports` (frame 1974)
 
-**Frames:** `13 Reports` (frame 1961; `designs/renders/13.png`)
+**Frames:** `13 Reports` (frame 1974; `designs/renders/13.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the report
 document catalogue and the HTML/CSV/PDF export routes. The interactive report
@@ -8,7 +8,7 @@ selectors and Export button remain the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 id 1569 (page `01 Owner`) — 0 findings; PNG `designs/renders/13.png`
-(2896 × 2912, scale 2; frame 1448 × 1456) re-exported and inspected 2026-12-18.
+(2896 × 2992, scale 2; frame 1448 × 1496) re-exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/reports?date=2026-12-01`

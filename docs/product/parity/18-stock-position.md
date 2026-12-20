@@ -1,6 +1,6 @@
-# 18 Stock position — parity with `18 Stock position` (frame 5657)
+# 18 Stock position — parity with `18 Stock position` (frame 5983)
 
-**Frames:** `18 Stock position` (frame 5657; `designs/renders/18.png`)
+**Frames:** `18 Stock position` (frame 5983; `designs/renders/18.png`)
 
 **Project:** Chiga · **Slice:** W2-06, extended in W2-07 · **Scope:** design-slice plus the stock
 position read contract, stock counts, custody lanes and transfers.

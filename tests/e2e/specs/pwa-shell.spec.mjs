@@ -99,14 +99,14 @@ test('shell rail, install prompt and update prompt follow frames 111, 112 and 11
 
     const setup = page.locator('.setup-disclosure');
     await expect(setup).toHaveAttribute('aria-expanded', 'false');
-    await expect(setup).toContainText('Setup · 10');
+    await expect(setup).toContainText('Setup · 11');
     await expect(page.locator('.rail-item', { hasText: 'Product lines' })).toHaveCount(0);
     await expect(page.locator('.rail-item')).toHaveCount(17);
 
     await setup.click();
     await expect(setup).toHaveAttribute('aria-expanded', 'true');
-    await expect(setup).toContainText('Setup · 10');
-    await expect(page.locator('.rail-item')).toHaveCount(27);
+    await expect(setup).toContainText('Setup · 11');
+    await expect(page.locator('.rail-item')).toHaveCount(28);
     await expect(page.locator('.rail-item', { hasText: 'Product lines' })).toBeVisible();
 
     await page.locator('.rail-item', { hasText: 'Product lines' }).click();

@@ -1,6 +1,6 @@
-# 03 Trip settlement — parity with `03 Trip settlement` (frame 5145)
+# 03 Trip settlement — parity with `03 Trip settlement` (frame 5471)
 
-**Frames:** `03 Trip settlement` (frame 5145; `designs/renders/03.png`)
+**Frames:** `03 Trip settlement` (frame 5471; `designs/renders/03.png`)
 
 **Project:** Chiga · **Slice:** W3-03, completed by W3-04 resolution · **Scope:** design-slice plus the live
 settlement post and locked document. Variance approval and resolution are live
@@ -8,7 +8,7 @@ from W3-04; the interactive controls are the UI slice, and the legacy W0-05
 fixture route stays as its acceptance contract.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 5145 — score 100, 0 findings; PNG `designs/renders/03.png` (2896 × 1904,
+id 5471 — score 100, 0 findings; PNG `designs/renders/03.png` (2896 × 1904,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `02 Supervisor`.

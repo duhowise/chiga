@@ -1,6 +1,6 @@
-# Statement imports · bank and MoMo — parity with `Statement imports · bank and MoMo` (frame 1706)
+# Statement imports · bank and MoMo — parity with `Statement imports · bank and MoMo` (frame 1717)
 
-**Frames:** `Statement imports · bank and MoMo` (frame 1706; `designs/renders/statement-imports-bank-momo.png`)
+**Frames:** `Statement imports · bank and MoMo` (frame 1717; `designs/renders/statement-imports-bank-momo.png`)
 
 **Project:** Chiga · **Slice:** R-47 (go-live queue) · **Scope:** owner Money
 screen for bank and MoMo statement imports: the batches, every imported line
@@ -8,9 +8,9 @@ with its match, state, movement and reject reason, the open-line Accept /
 Reject controls, and the import card.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 1706 — score 100, 0 findings; PNG
-`designs/renders/statement-imports-bank-momo.png` (2896 × 2912, scale 2;
-frame 1448 × 1456) exported and inspected 2026-12-20 (three stats, the
+id 1717 — score 100, 0 findings; PNG
+`designs/renders/statement-imports-bank-momo.png` (2896 × 2992, scale 2;
+frame 1448 × 1496) exported and inspected 2026-12-20 (three stats, the
 nine-column batches table with its footer, the eleven-column lines table, the
 ledger note and the `Import statement` card with its six-column line editor).
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
@@ -41,7 +41,7 @@ never posts).
 | Title | `Statement imports` |
 | Subtitle | `Owner · bank and MoMo statement import · accept or reject lines` |
 | Chip | `2 batches · 4 lines · 2 accepted` |
-| Rail | Owner: Money `Overview`, `Approvals`, `Debtors`, `Cash book`, `Statement imports` (active), `Day close`, `Reports` · Operations `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books `Statements`, `Stock`, `Rider variance` · Setup `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` · Staff `Payroll` · `Not in this role · ledger reports · accountant` |
+| Rail | Owner: Money `Overview`, `Approvals`, `Debtors`, `Cash book`, `Statement imports` (active), `Day close`, `Reports` · Operations `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books `Statements`, `Stock`, `Rider variance` · Setup `Product lines`, `Price list`, `Pricing guardrails`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` · Staff `Payroll` · `Not in this role · ledger reports · accountant` |
 | Stats | `Batches` `2` (`1 account · 1 source`) · `Lines` `4` (`0 duplicates · 4 added`) · `Accepted` `2` (`1 linked · 1 posted`) |
 | Batches table | Columns `Batch`, `Account`, `Source`, `Statement ref`, `Imported`, `Added`, `Duplicates`, `Accepted`, `Rejected`; rows `STMT-0001 · CASH-01 · GCB statement · ST-12 · 12 Dec 2026 · 3 · 0 · 2 · 0`, `STMT-0003 · CASH-01 · GCB statement · ST-12b · 12 Dec 2026 · 1 · 0 · 0 · 1`; footer `2 batches` · `4` · `0` · `2` · `1` |
 | Lines caption | `Lines · 4 lines · 2 accepted · 1 unmatched · 1 rejected` |
@@ -76,7 +76,7 @@ never posts).
 | Permissions and CSRF | yes | `Configuration.Settings.Read` on every GET, `Configuration.Settings.Write` on every POST and the `X-CSRF-Token` header on mutations; the Import card and the line Accept / Reject controls render only with the write grant | present |
 
 - **Missing:** none at R-47 scope; the live screen draws every section, column,
-  field and action on frame 1706.
+  field and action on frame 1717.
 - **Invented:** none literal. Three live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts, `—` dates),
   plural notes (`{n} batches`, `{n} account(s)`), and the `In` / `Out`

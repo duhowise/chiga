@@ -238,7 +238,7 @@ test('shell keyboard navigation keeps focus, visible outline and ARIA state', as
     await page.locator('.setup-disclosure').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.setup-disclosure')).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('.rail-item')).toHaveCount(27);
+    await expect(page.locator('.rail-item')).toHaveCount(28);
     current = await focused();
     expect(current.focus).toBe('setup-disclosure');
     expect(current.outline).toBe('2px');

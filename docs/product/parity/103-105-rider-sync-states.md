@@ -1,10 +1,10 @@
-# Rider · sync paused, device revoked and stop conflict — parity with `103 Rider · sync paused` (frame 10774) and `104 Rider · device revoked` (frame 10795) and `105 Rider · stop conflict` (frame 10822)
+# Rider · sync paused, device revoked and stop conflict — parity with `103 Rider · sync paused` (frame 11100) and `104 Rider · device revoked` (frame 11121) and `105 Rider · stop conflict` (frame 11148)
 
-**Frames:** `103 Rider · sync paused` (frame 10774; `designs/renders/103-rider-sync-paused.png`) · `104 Rider · device revoked` (frame 10795; `designs/renders/104-rider-device-revoked.png`) · `105 Rider · stop conflict` (frame 10822; `designs/renders/105-rider-stop-conflict.png`)
+**Frames:** `103 Rider · sync paused` (frame 11100; `designs/renders/103-rider-sync-paused.png`) · `104 Rider · device revoked` (frame 11121; `designs/renders/104-rider-device-revoked.png`) · `105 Rider · stop conflict` (frame 11148; `designs/renders/105-rider-stop-conflict.png`)
 
 **Project:** Chiga · **Slice:** W5-02 · **Frames:** `103 Rider · sync paused`
-(id 10774, 400 × 584), `104 Rider · device revoked` (id 10795, 400 × 484) and
-`105 Rider · stop conflict` (id 10822, 400 × 512), all on page `05 Rider`.
+(id 11100, 400 × 584), `104 Rider · device revoked` (id 11121, 400 × 484) and
+`105 Rider · stop conflict` (id 11148, 400 × 512), all on page `05 Rider`.
 Scale-2 renders: `103-rider-sync-paused.png` (800 × 1168),
 `104-rider-device-revoked.png` (800 × 968) and `105-rider-stop-conflict.png`
 (800 × 1024).
