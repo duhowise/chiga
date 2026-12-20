@@ -1,13 +1,13 @@
-# 57 Roles · permission bundles — parity with `57 Roles · permission bundles` (frame 3104)
+# 57 Roles · permission bundles — parity with `57 Roles · permission bundles` (frame 3167)
 
-**Frames:** `57 Roles · permission bundles` (frame 3104; `designs/renders/57.png`)
+**Frames:** `57 Roles · permission bundles` (frame 3167; `designs/renders/57.png`)
 
 **Project:** Chiga · **Slice:** W0-03 · **Scope:** design-slice plus the Worker
 access contract. W0-04 delivers the generic PWA shell; the tenant-bound Roles
 screen lands with the access UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3104 — score 100, 0 findings; PNG `designs/renders/57.png` (2896 × 2688,
+id 3167 — score 100, 0 findings; PNG `designs/renders/57.png` (2896 × 2832,
 scale 2) inspected 2026-12-16.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner`.
@@ -27,7 +27,7 @@ smoke `node scripts/smoke-access.mjs`; tests
 | Bundles | `Bundles` — `owner system · 53 grants · 1 member`; `supervisor system · 12 grants · 0 members`; `qa system · 3 grants · 0 members`; `accountant system · 12 grants · 0 members`; `rider system · 3 grants · 0 members`; `batch-reader custom · 1 grant · 0 members` |
 | Permissions | `Permissions` — `Production · Runs · read`, `Production · Runs · write`, `Production · Runs · submit`, `Production · Batches · read`, `Production · Releases · manage` |
 | Members | `Members` — `No member assigned` · `User` `Select` |
-| Rail | `OWNER` `Auntie Akos` · rail groups `Money`, `Operations`, `Books`, `Setup` · `Roles` · `Not in this role · ledger reports · accountant` |
+| Rail | `OWNER` `Auntie Akos` · rail groups `Money`, `Operations`, `Books`, `Setup`, `Staff` · `Roles` · `Not in this role · ledger reports · accountant` |
 
 ## Verdict
 

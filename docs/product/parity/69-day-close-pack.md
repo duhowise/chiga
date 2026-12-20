@@ -1,6 +1,6 @@
-# 69 Day-close pack — parity with `69 Day-close pack · 1 December 2026` (frame 11731)
+# 69 Day-close pack — parity with `69 Day-close pack · 1 December 2026` (frame 11802)
 
-**Frames:** `69 Day-close pack · 1 December 2026` (frame 11731; `designs/renders/69.png`)
+**Frames:** `69 Day-close pack · 1 December 2026` (frame 11802; `designs/renders/69.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the
 day-close pack report document rendered from the day-close contract into HTML,

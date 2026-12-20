@@ -1973,6 +1973,122 @@ test('Opening balances post, refuse a date mismatch and lock go-live from the Se
     expect(pageErrors).toEqual([]);
 });
 
+test('Payroll adds staff, pays an advance, posts a two-line run and refuses a duplicate period', async ({ page }) => {
+    const { tenant, ownerLogin, owner } = await onboard('payroll');
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, ownerLogin);
+    await openRail(page, 'Payroll');
+    await expect(page.locator('.header-title')).toHaveText('Payroll');
+    await expect(page.locator('.stat-card', { hasText: 'Staff on payroll' })).toContainText('0');
+    await expect(page.locator('.stat-card', { hasText: 'Advances outstanding' })).toContainText('0.00');
+    await expect(page.locator('.stat-card', { hasText: 'Net paid' })).toContainText('0.00');
+    await expect(panelByTitle(page, 'Staff')).toContainText('No staff on payroll');
+    await expect(panelByTitle(page, 'Payroll runs')).toContainText('No payroll runs');
+
+    const addEmployee = async (code, name, basis, rate) => {
+        const form = await openDetails(page, 'Add an employee');
+        await form.getByLabel('Code', { exact: true }).fill(code);
+        await form.getByLabel('Name', { exact: true }).fill(name);
+        await form.getByLabel('Pay basis', { exact: true }).selectOption(basis);
+        await form.getByLabel('Rate · GH¢', { exact: true }).fill(rate);
+        await submitAndWait(page, form.getByRole('button', { name: 'Add employee' }), {
+            post: '/payroll/employees',
+            get: '/payroll/employees',
+        });
+    };
+    await addEmployee('E-DAILY', 'Ama Packer', 'daily', '40');
+    await addEmployee('E-MONTH', 'Yaw Supervisor', 'monthly', '800');
+    const staffPanel = panelByTitle(page, 'Staff');
+    const dailyRow = staffPanel.locator('tbody tr', { hasText: 'E-DAILY' });
+    await expect(dailyRow).toContainText('Ama Packer');
+    await expect(dailyRow).toContainText('Daily');
+    await expect(dailyRow).toContainText('40.00');
+    await expect(staffPanel.locator('tbody tr', { hasText: 'E-MONTH' })).toContainText('800.00');
+    await expect(page.locator('.stat-card', { hasText: 'Staff on payroll' })).toContainText('2');
+
+    const accounts = await owner.request('GET', `/api/v1/tenants/${tenant}/money/accounts`);
+    expect(accounts.status).toBe(200);
+    const payAccount = (accounts.body.accounts ?? [])[0]?.code;
+    expect(payAccount, 'a money account exists').toBeTruthy();
+
+    const advanceForm = await openDetails(page, 'Pay an advance');
+    await advanceForm.getByLabel('Employee', { exact: true }).selectOption('E-DAILY');
+    await advanceForm.getByLabel('Business date', { exact: true }).fill('2026-12-15');
+    await advanceForm.getByLabel('Amount · GH¢', { exact: true }).fill('100');
+    await advanceForm.getByLabel('Pay account', { exact: true }).selectOption(payAccount);
+    await advanceForm.getByLabel('Evidence', { exact: true }).fill('signed advance slip');
+    await submitAndWait(page, advanceForm.getByRole('button', { name: 'Post advance' }), {
+        post: '/payroll/advances',
+        get: '/payroll/advances',
+    });
+    const advanceRow = panelByTitle(page, 'Advances').locator('tbody tr', { hasText: 'ADV-0001' });
+    await expect(advanceRow).toContainText('Ama Packer');
+    await expect(advanceRow).toContainText('100.00');
+    await expect(advanceRow).toContainText('signed advance slip');
+    await expect(page.locator('.stat-card', { hasText: 'Advances outstanding' })).toContainText('100.00');
+
+    const runForm = await openDetails(page, 'Post a run');
+    await runForm.getByLabel('Run no', { exact: true }).fill('PAY-2026-12');
+    await runForm.getByLabel('Period key', { exact: true }).fill('2026-12');
+    await runForm.getByLabel('Business date', { exact: true }).fill('2026-12-31');
+    await runForm.getByLabel('Pay account', { exact: true }).selectOption(payAccount);
+    await runForm.getByLabel('Note', { exact: true }).fill('December payroll');
+    const lines = runForm.locator('.inline-row');
+    await lines.nth(0).getByLabel('Employee', { exact: true }).selectOption('E-DAILY');
+    await lines.nth(0).getByLabel('Days worked', { exact: true }).fill('5');
+    await lines.nth(0).getByLabel('Advance repayment · GH¢', { exact: true }).fill('50');
+    await lines.nth(0).getByLabel('Deductions', { exact: true }).fill('PAYE 20.00; SSNIT-EE 10.00');
+    await lines.nth(0).getByLabel('Employer', { exact: true }).fill('SSNIT-ER 25.00');
+    await runForm.getByRole('button', { name: 'Add line' }).click();
+    await lines.nth(1).getByLabel('Employee', { exact: true }).selectOption('E-MONTH');
+    await lines.nth(1).getByLabel('Gross override · GH¢', { exact: true }).fill('800');
+    await lines.nth(1).getByLabel('Deductions', { exact: true }).fill('PAYE 100.00');
+    await lines.nth(1).getByLabel('Employer', { exact: true }).fill('SSNIT-ER 50.00');
+    await submitAndWait(page, runForm.getByRole('button', { name: 'Post run' }), {
+        post: '/payroll/runs',
+        get: '/payroll/runs',
+    });
+    const runRow = panelByTitle(page, 'Payroll runs').locator('tbody tr', { hasText: 'PAY-2026-12' });
+    await expect(runRow).toContainText('2026-12');
+    await expect(runRow).toContainText('1,000.00');
+    await expect(runRow).toContainText('130.00');
+    await expect(runRow).toContainText('50.00');
+    await expect(runRow).toContainText('820.00');
+    await expect(runRow).toContainText('75.00');
+    await expect(runRow).toContainText('120.00');
+    await expect(runRow).toContainText('Posted');
+    await expect(page.locator('.stat-card', { hasText: 'Net paid' })).toContainText('820.00');
+    await expect(page.locator('.stat-card', { hasText: 'Advances outstanding' })).toContainText('50.00');
+    await expect(panelByTitle(page, 'Staff').locator('tbody tr', { hasText: 'E-DAILY' }))
+        .toContainText('50.00');
+
+    const runs = await owner.request('GET', `/api/v1/tenants/${tenant}/payroll/runs`);
+    expect(runs.status).toBe(200);
+    expect(runs.body.count).toBe(1);
+    expect(runs.body.grossMinor).toBe(100000);
+    expect(runs.body.netMinor).toBe(82000);
+    const employees = await owner.request('GET', `/api/v1/tenants/${tenant}/payroll/employees`);
+    expect(employees.body.items.find((item) => item.code === 'E-DAILY').advanceBalanceMinor).toBe(5000);
+
+    const secondRun = await openDetails(page, 'Post a run');
+    await secondRun.getByLabel('Run no', { exact: true }).fill('PAY-2026-12-B');
+    await secondRun.getByLabel('Period key', { exact: true }).fill('2026-12');
+    await secondRun.getByLabel('Business date', { exact: true }).fill('2026-12-31');
+    await secondRun.getByLabel('Pay account', { exact: true }).selectOption(payAccount);
+    const secondLine = secondRun.locator('.inline-row').nth(0);
+    await secondLine.getByLabel('Employee', { exact: true }).selectOption('E-MONTH');
+    await secondLine.getByLabel('Gross override · GH¢', { exact: true }).fill('800');
+    const refusal = page.waitForResponse((response) => response.request().method() === 'POST'
+        && response.url().includes('/payroll/runs'));
+    await secondRun.getByRole('button', { name: 'Post run' }).click();
+    expect((await refusal).status()).toBe(409);
+    await expect(page.locator('.screen-feedback')).toBeVisible();
+    await expect(page.locator('.screen-feedback')).toContainText('Payroll · already posted');
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

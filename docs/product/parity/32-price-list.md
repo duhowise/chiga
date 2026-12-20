@@ -1,6 +1,6 @@
-# 32 Price list — parity with `32 Price list` (frame 1971) and `34 Set a price` (frame 9510)
+# 32 Price list — parity with `32 Price list` (frame 2006) and `34 Set a price` (frame 9581)
 
-**Frames:** `32 Price list` (frame 1971; `designs/renders/32.png`) · `34 Set a price` (frame 9510; `designs/renders/34.png`)
+**Frames:** `32 Price list` (frame 2006; `designs/renders/32.png`) · `34 Set a price` (frame 9581; `designs/renders/34.png`)
 
 **Project:** Chiga · **Slice:** W1-03 · **Scope:** design-slice plus the
 effective-dated tiered price-list contract. W0-04 delivered the generic PWA
@@ -9,7 +9,7 @@ slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 ids 1956, 9166 — score 100, 0 findings; PNGs `designs/renders/32.png`
-(2896 × 2688, scale 2) and `designs/renders/34.png` (2432 × 1384, scale 2)
+(2896 × 2832, scale 2) and `designs/renders/34.png` (2432 × 1384, scale 2)
 re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner` for 32, `06 Documents` for 34.

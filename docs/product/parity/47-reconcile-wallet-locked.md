@@ -1,6 +1,6 @@
-# 47 Reconcile wallet · MTN 0244000001 — parity with `47 Reconcile wallet · MTN 0244000001` (frame 10019)
+# 47 Reconcile wallet · MTN 0244000001 — parity with `47 Reconcile wallet · MTN 0244000001` (frame 10090)
 
-**Frames:** `47 Reconcile wallet · MTN 0244000001` (frame 10019; `designs/renders/47.png`)
+**Frames:** `47 Reconcile wallet · MTN 0244000001` (frame 10090; `designs/renders/47.png`)
 
 **Project:** Chiga · **Slice:** W4-01 · **Scope:** design-slice plus the
 locked zero-difference wallet reconciliation read contract. Interactive

@@ -54,7 +54,7 @@ report() {
 # --- build and static gates -------------------------------------------------
 
 build_solution() {
-    dotnet build Chiga.slnx --nologo -v q
+    dotnet build Chiga.slnx --nologo -v q -c Release
 }
 
 test_dotnet() {

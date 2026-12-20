@@ -1,6 +1,6 @@
-# 48 Routes — parity with `48 Routes` (frame 2533) and `95 Record a route` (frame 13380)
+# 48 Routes — parity with `48 Routes` (frame 2580) and `95 Record a route` (frame 13451)
 
-**Frames:** `48 Routes` (frame 2533; `designs/renders/48.png`) · `95 Record a route` (frame 13380; `designs/renders/95.png`)
+**Frames:** `48 Routes` (frame 2580; `designs/renders/48.png`) · `95 Record a route` (frame 13451; `designs/renders/95.png`)
 
 **Project:** Chiga · **Slice:** W1-04 · **Scope:** design-slice plus the
 versioned route, rider/vehicle assignment and ordered-stop contract. W0-04
@@ -9,7 +9,7 @@ with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 ids 2512, 13036 — score 100, 0 findings; PNGs `designs/renders/48.png`
-(2896 × 2688, scale 2) and `designs/renders/95.png` (2432 × 1848, scale 2)
+(2896 × 2832, scale 2) and `designs/renders/95.png` (2432 × 1848, scale 2)
 re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner` for 48, `06 Documents` for 95.

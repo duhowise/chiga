@@ -113,7 +113,7 @@ test('Access, setup and signed-in screens pass axe with zero findings', async ({
     await signIn(page, 'owner@nsuosika.local');
     await expect(page.locator('.app-shell')).toBeVisible();
     await axe(page, 'Overview');
-    for (const screen of ['Debtors', 'Cash book', 'Day close', 'Reports', 'Settlement', 'Rider variance', 'Statements']) {
+    for (const screen of ['Debtors', 'Cash book', 'Day close', 'Reports', 'Settlement', 'Rider variance', 'Statements', 'Payroll']) {
         await page.locator('.rail-item', { hasText: new RegExp(`^${screen}$`) }).click();
         await expect(page.locator('.panel-title').first()).toBeVisible();
         await axe(page, screen);

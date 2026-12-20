@@ -1,6 +1,6 @@
-# 63 Delivery list — parity with `63 Delivery list · B-0412-A` (frame 11340)
+# 63 Delivery list — parity with `63 Delivery list · B-0412-A` (frame 11411)
 
-**Frames:** `63 Delivery list · B-0412-A` (frame 11340; `designs/renders/63.png`)
+**Frames:** `63 Delivery list · B-0412-A` (frame 11411; `designs/renders/63.png`)
 
 **Project:** Chiga · **Slice:** W3-02 · **Scope:** design-slice plus the live
 batch delivery list read contract. Printing and opening the batch are UI
@@ -48,7 +48,7 @@ smoke `node scripts/smoke-dispatch-day.mjs`; test
 - **Divergences recorded:** the frame prints the generic route label
   `Ashaiman/Tema Station` on every row, while the live contract returns the
   saved trip-snapshot route names (`ASH-01 Ashaiman` for `T-1201-A`,
-  `ASH-02 Afienya` for `T-1201-B`) from the same data that produces frame 05;
+  `ASH-02 Afienya` for `T-1201-B`) from the same data that produces frame 5;
   no invented label is added. The frame's `Generated 3 December 2026 · 16:40 ·
   Auntie Akos` is the fixture's static fixture time/actor; the live response
   returns `generatedAt` from the worker clock and `generatedBy` from the

@@ -32,7 +32,7 @@ Stop with Ctrl+C.
 ## Equivalent raw commands
 
 ```sh
-dotnet build src/Chiga.Worker/Chiga.Worker.csproj
+dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release
 cd src/Chiga.Worker && npx wrangler dev
 ```
 
@@ -42,14 +42,16 @@ Or through the SharpFlare MSBuild wrapper:
 dotnet build src/Chiga.Worker/Chiga.Worker.csproj -t:WranglerDev
 ```
 
-`wrangler.jsonc` carries `build.command: "dotnet build Chiga.Worker.csproj"`,
-so `wrangler dev` builds the worker itself on startup. `build.watch_dir`
+`wrangler.jsonc` carries `build.command: "dotnet build Chiga.Worker.csproj -c Release"`,
+so `wrangler dev` builds the worker itself on startup. `Chiga.Worker.csproj` pins
+NetWasm.Sdk 0.17.1 ahead of the SharpFlare 0.2.1 default (0.16.1) — see decision
+CHIGA-D-096. `build.watch_dir`
 covers `Worker.cs`, `TenantDurableObject.cs`, `SharpFlareTenantDatabase.cs`
 and `Chiga.Worker.csproj`; a change to those files rebuilds the wasm and
 restarts workerd (about 10–20 s, silent at `--log-level info`). `Chiga.Core`
 is not in `watch_dir` (watching the directory would also watch its `obj/` and
 `bin/` build outputs and loop); after editing `Chiga.Core`, stop `dev.sh`,
-run `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` and start `dev.sh`
+run `dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release` and start `dev.sh`
 again, or touch one of the watched worker files. `public/` assets are served
 straight from disk, so UI changes appear on reload without a rebuild.
 

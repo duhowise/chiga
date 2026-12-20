@@ -944,7 +944,9 @@ NAV = {
               # posted price and a rate is not an operator's business.
               ("Setup", ["Product lines", "Price list", "Tax rates",
                          "Customers", "Routes", "Riders", "Retention",
-                         "Shop settings", "Roles", "Opening balances"])],
+                         "Shop settings", "Roles", "Opening balances"]),
+              # People the shop pays: the register, advances and posted runs.
+              ("Staff", ["Payroll"])],
     "supervisor": [("Operations", ["Production", "Batches", "Goods received",
                                    "Load-out", "Dispatch", "Settlement", "Stock",
                                    "Devices"])],
@@ -1012,6 +1014,7 @@ PAGE_OF = {
     "113 Shell · header · status strip": "00 Map",
     "57 Roles · permission bundles": "01 Owner",
     "Opening balances · go-live": "01 Owner",
+    "Payroll · staff and runs": "01 Owner",
     "01 Owner money view": "01 Owner",
     "21 Approvals": "01 Owner",
     "02 Debtors": "01 Owner",
@@ -6631,6 +6634,138 @@ def screen_opening_balances():
     return page
 
 
+def screen_payroll():
+    """Staff and payroll: the staff register, advances outstanding, posted
+    runs, and the cards that add an employee, an advance and a run.
+    Frame: `Payroll · staff and runs` on `01 Owner`.
+    """
+    page, main = desktop(
+        "Payroll · staff and runs", "Payroll",
+        "Owner · staff register · advances · posted runs",
+        "2 staff · 1 run posted", "owner", "Payroll", 1816)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Staff on payroll", 365, 144, "Staff on payroll", "2",
+         "1 daily · 1 monthly")
+    stat(row, "Advances outstanding", 365, 144, "Advances outstanding",
+         fmt(5_000), "1 advance · ADV-0001")
+    stat(row, "Net paid", 366, 144, "Net paid", fmt(82_000),
+         "1 run · 2026-12")
+
+    cols = [("Code", 120, "left"), ("Name", 320, "left"),
+            ("Pay basis", 120, "left"), ("Rate", 130, "right"),
+            ("Advance balance", 150, "right"), ("Active", 100, "left")]
+    rows = [
+        ("E-DAILY", "Ama Packer", "Daily", fmt(4_000), fmt(5_000), "Active"),
+        ("E-MONTH", "Yaw Supervisor", "Monthly", fmt(80_000), fmt(0),
+         "Active"),
+    ]
+    table(main, 1144, cols, rows, row_h=44,
+          foot=["2 staff", "", "", "", fmt(5_000), "2 active"])
+
+    adv_cols = [("Advance no", 120, "left"), ("Employee", 200, "left"),
+                ("Date", 110, "left"), ("Amount", 110, "right"),
+                ("Outstanding", 120, "right"), ("Pay account", 130, "left"),
+                ("Evidence", 200, "left")]
+    adv_rows = [
+        ("ADV-0001", "Ama Packer", "15 Dec 2026", fmt(10_000), fmt(5_000),
+         "CASH-01", "signed advance slip"),
+    ]
+    table(main, 1144, adv_cols, adv_rows, row_h=44,
+          foot=["1 advance", "", "", fmt(10_000), fmt(5_000), "", ""])
+
+    run_cols = [("Run no", 130, "left"), ("Period", 80, "left"),
+                ("Date", 100, "left"), ("Gross", 96, "right"),
+                ("Deductions", 100, "right"), ("Advance", 90, "right"),
+                ("Net", 100, "right"), ("Employer", 100, "right"),
+                ("Tax", 96, "right"), ("Status", 92, "left")]
+    run_rows = [
+        ("PAY-2026-12", "2026-12", "31 Dec 2026", fmt(100_000), fmt(13_000),
+         fmt(5_000), fmt(82_000), fmt(7_500), fmt(12_000), "Posted"),
+    ]
+    table(main, 1144, run_cols, run_rows, row_h=44,
+          foot=["1 run", "", "", fmt(100_000), fmt(13_000), fmt(5_000),
+                fmt(82_000), fmt(7_500), fmt(12_000), "Posted"])
+
+    staff = card(main, "Record employee", 1144, 0, gap=8)
+    label(staff, "Record employee")
+    form_field_grid(staff, [
+        ("Code", "E-DAILY", "input", "left"),
+        ("Name", "Ama Packer", "input", "left"),
+        ("Pay basis", "Daily", "select", "left"),
+        ("Rate", "40.00", "input", "right"),
+        ("Active", "Yes", "select", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    staff_bar = actions(staff, [("Add employee", "primary", 168)], w=1104)
+    link(staff_bar["Add employee"], "Payroll · staff and runs", "Payroll")
+
+    advance = card(main, "Record advance", 1144, 0, gap=8)
+    label(advance, "Record advance")
+    form_field_grid(advance, [
+        ("Employee", "E-DAILY · Ama Packer", "select", "left"),
+        ("Business date", "15 Dec 2026", "date", "left"),
+        ("Amount", "100.00", "input", "right"),
+        ("Pay account", "CASH-01", "select", "left"),
+        ("Evidence", "signed advance slip", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    advance_bar = actions(advance, [("Post advance", "primary", 156)], w=1104)
+    link(advance_bar["Post advance"], "Payroll · staff and runs", "Payroll")
+
+    run = card(main, "Post payroll run", 1144, 0, gap=8)
+    label(run, "Post payroll run")
+    form_field_grid(run, [
+        ("Run no", "PAY-2026-12", "input", "left"),
+        ("Period key", "2026-12", "input", "left"),
+        ("Business date", "31 Dec 2026", "date", "left"),
+        ("Pay account", "CASH-01", "select", "left"),
+        ("Note", "December payroll", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    lines_head = frame(run, "run lines head", 1104, 32, layout="horizontal",
+                       gap=12, fill=None, main="spaceBetween", cross="center")
+    label(lines_head, "Lines")
+    add = frame(lines_head, "btn Add line", 84, 32, layout="horizontal",
+                gap=8, pad=[6, 10, 6, 10], fill="card", radius=4,
+                stroke="border", cross="center", main="center")
+    text(add, "Add line", "micro", 500, "foreground")
+    line_cols = [("Employee", 170, "left"), ("Days worked", 100, "right"),
+                 ("Gross override", 120, "right"),
+                 ("Advance repayment", 130, "right"),
+                 ("Deductions", 220, "left"), ("Employer", 180, "left")]
+    header = frame(run, "run lines header", 1104, 32, layout="horizontal",
+                   gap=8, pad=[6, 12, 6, 12], fill="muted", radius=4,
+                   cross="center")
+    for name, w, align in line_cols:
+        text(header, name, "micro", 600, "muted-foreground", w=w, upper=True,
+             align=None if align == "left" else "right")
+    for idx, values in enumerate([
+            ("E-DAILY", "5", "—", "50.00", "PAYE 20.00 · SSNIT-EE 10.00",
+             "SSNIT-ER 25.00"),
+            ("E-MONTH", "—", "800.00", "0.00", "PAYE 100.00",
+             "SSNIT-ER 50.00")]):
+        line = frame(run, f"run line {idx + 1}", 1104, 56,
+                     layout="horizontal", gap=8, pad=[8, 12, 8, 12],
+                     fill=None, cross="center")
+        for (name, w, align), value in zip(line_cols, values):
+            text(line, value, "body", 400, "foreground", w=w,
+                 align=None if align == "left" else "right")
+    run_foot = frame(run, "run lines footer", 1104, 30, layout="horizontal",
+                     gap=8, pad=[0, 12, 0, 12], fill=None, cross="center")
+    text(run_foot, "2 lines", "micro", 600, "foreground", w=170)
+    text(run_foot, "", "micro", 400, "muted-foreground", w=100)
+    text(run_foot, fmt(100_000), "micro", 600, "foreground", w=120,
+         align="right", tnum=True)
+    text(run_foot, fmt(5_000), "micro", 600, "foreground", w=130,
+         align="right", tnum=True)
+    text(run_foot, fmt(13_000), "micro", 600, "foreground", w=220,
+         align="left", tnum=True)
+    text(run_foot, fmt(7_500), "micro", 600, "foreground", w=180,
+         align="left", tnum=True)
+    run_bar = actions(run, [("Post run", "primary", 140)], w=1104)
+    link(run_bar["Post run"], "Payroll · staff and runs", "Payroll")
+    return page
+
+
 def screen_roles_admin():
     page, main = desktop("57 Roles · permission bundles",
                          "Roles · permission bundles",
@@ -11531,7 +11666,7 @@ def main():
                screen_ops_alerts, screen_ops_alerts_empty,
                screen_ops_health, screen_ops_health_degraded,
                screen_ops_telemetry, screen_ops_backup,
-               screen_platform_sign_in):
+               screen_platform_sign_in, screen_payroll):
         fn()
     check_actions()  # no action may be drawn without a destination
     route()      # declared clicks become interactions, and are proved first

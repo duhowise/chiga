@@ -1,4 +1,16 @@
-<Project Sdk="SharpFlare.Sdk/0.2.1">
+<Project>
+  <PropertyGroup>
+    <!-- R-41 (CHIGA-D-096): SharpFlare.Sdk 0.2.1 Sdk.props defaults
+         SharpFlareNetWasmSdkVersion to 0.16.1 and imports NetWasm.Sdk there.
+         With the project SDK attribute that import runs before this body, so
+         the override is set here and the SDK props/targets are imported
+         explicitly (instead of via Sdk="SharpFlare.Sdk/0.2.1") so it is in
+         effect during evaluation of the import. -->
+    <SharpFlareNetWasmSdkVersion>0.17.1</SharpFlareNetWasmSdkVersion>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="SharpFlare.Sdk" Version="0.2.1" />
+
   <PropertyGroup>
     <TargetFramework>net10.0-netwasm</TargetFramework>
     <Nullable>enable</Nullable>
@@ -19,4 +31,6 @@
   <ItemGroup>
     <ProjectReference Include="../Chiga.Core/Chiga.Core.csproj" />
   </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="SharpFlare.Sdk" Version="0.2.1" />
 </Project>

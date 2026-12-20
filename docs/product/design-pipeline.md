@@ -1117,3 +1117,26 @@ pages with no painted overlaps, `DESIGN GATE PASS` (15,834 generator commands,
 14,728 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 128
 frames · 114 records · 1,151 verdict rows · 189 renders · 0 missing rows · 0
 invented rows`; copy audit holds (0 findings).
+
+R-44 adds the owner `Payroll` screen: the new frame `Payroll · staff and runs`
+(id 14800, 1448 × 1816, `01 Owner`, render `payroll-staff-runs.png`,
+2896 × 3632 at scale 2) draws the three stats (`Staff on payroll`,
+`Advances outstanding`, `Net paid`), the staff table with its footer, the
+advances table, the ten-column payroll-runs table, and the three posting cards
+(`Record employee`, `Record advance`, `Post payroll run` with the `Lines`
+editor). The owner rail gains a last group `Staff` holding `Payroll`, so every
+owner frame's rail is a group taller: heights were re-measured and re-pinned
+(13 owner frames 1344 → 1416, `00 Roles and navigation` 1132 → 1196, the three
+shell frames `1068` → `1136` so the 1103 px rail content clears the frame), all
+129 frames were re-audited, 17 renders were re-exported and every parity record
+was re-synced to the shifted frame ids (127 frames moved because the extra rail
+nodes sit inside earlier frames) and the new sizes. Parity record
+`payroll-staff-runs.md` covers the 129th frame.
+
+R-44 gate: **651 identities hold**, 129 frames audited per frame with 0
+findings, 129 screens measured with `heights.json` in sync, 129 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (16,254 generator commands,
+15,104 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 129
+frames · 115 records · 1,175 verdict rows · 190 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).

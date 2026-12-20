@@ -4286,3 +4286,49 @@ remaining CLI/API until those routes are auth-gated.
   paths are untouched. No route or handler depended on the prefixed form.
 - **Revisit trigger:** when a new module marker is added, keep it a path
   segment matched against the stripped path.
+
+## CHIGA-D-096 · NetWasm.Sdk 0.17.1 selected ahead of the SharpFlare 0.2.1 pin
+- **Evidence:** `SharpFlare.Sdk/0.2.1` `Sdk.props` defaults
+  `SharpFlareNetWasmSdkVersion` to 0.16.1 and imports `NetWasm.Sdk` with that
+  version before the project body is evaluated, so a
+  `<Project Sdk="SharpFlare.Sdk/0.2.1">` project cannot override it from its
+  own `PropertyGroup`. A `Directory.Build.rsp` carrying
+  `-p:SharpFlareNetWasmSdkVersion=0.17.1` is honoured by the build leg but not
+  by the implicit restore leg, which fails with `NWSDK040: Restored host-tools
+  package must be NetWasm.HostTools.osx-arm64 0.17.1 for osx-arm64`.
+- **Decision:** `Chiga.Worker.csproj` sets
+  `<SharpFlareNetWasmSdkVersion>0.17.1</SharpFlareNetWasmSdkVersion>` in a
+  `PropertyGroup` before importing `Sdk.props` / `Sdk.targets` of
+  `SharpFlare.Sdk` with `Version="0.2.1"` (the project has no `Sdk` attribute;
+  the slash form `Sdk="SharpFlare.Sdk/0.2.1"` on an `Import` trips the workload
+  SDK resolver with `MSB4014 … 'id' must be a valid path component`, the
+  separate `Version` attribute resolves). Every `dotnet build` entry point now
+  resolves NetWasm.Sdk 0.17.1 without a command-line property, and no script
+  carries a version flag. The Release wasm is 42,835,476 bytes (40.85 MiB raw,
+  4,188,336 bytes gzipped) against 46,455,968 bytes / 4.55 MiB gzipped on
+  0.16.1. The Debug configuration of the worker no longer fits the NetWasm
+  compiler's 2 GiB buffer (`NW1011: Cannot allocate a buffer of size
+  2147483592`), so `ci.sh` `build_solution` builds the solution `-c Release`
+  (`dev.sh`, `podman-up.sh` and `wrangler.jsonc` already built Release).
+- **Revisit trigger:** when `SharpFlare.Sdk` defaults to NetWasm.Sdk ≥ 0.17.1 —
+  drop the explicit SDK imports and the override; if a Debug worker build is
+  ever needed, raise the compiler's buffer or trim the program first.
+
+## CHIGA-D-097 · Owner rail gains a last `Staff` group; parity frame ids resynced by name
+- **Evidence:** adding a rail item to the owner rail adds nodes inside every
+  owner frame that draws it, so even a frame appended at the end of the build
+  order does not leave frame ids alone: the extra `Staff` label, nav row and
+  text moved 127 of 129 frames (map frames +3, later frames +71), and the
+  `design-gate` audit failed `layout.clipped` ×3 in the three map shell frames
+  because the owner rail content grew to 1103 px inside a 1100 px rail.
+- **Decision:** `Payroll` sits in a new owner group `Staff` placed last in
+  `NAV["owner"]` (`ROLES` in `app.js` mirrors it) so the Setup disclosure keeps
+  `Setup · 10`; `screen_payroll` is the last frame in the build order. Heights
+  were re-measured and re-pinned (`heights.json`: owner frames 1344 → 1416,
+  `00 Roles and navigation` 1132 → 1196, `111`/`112`/`113` → 1136), and the
+  parity records were re-synced by frame name from `figcraft-cli info` — the
+  `**Frames:**` entries first, then every `id N` / `frame N` mention through
+  the same old→new table, never remapping rewritten text.
+- **Revisit trigger:** when a row adds an owner rail item, expect the same
+  fan-out: re-measure heights, re-audit, re-export the rail-affected renders
+  and resync the parity ids by name.

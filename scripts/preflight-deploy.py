@@ -128,7 +128,7 @@ def main() -> int:
     if not WASM.exists():
         blockers.append(
             "worker bundle missing — run `dotnet build "
-            "src/Chiga.Worker/Chiga.Worker.csproj` first")
+            "src/Chiga.Worker/Chiga.Worker.csproj -c Release` first")
     else:
         data = WASM.read_bytes()
         raw = len(data)

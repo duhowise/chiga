@@ -1,6 +1,6 @@
-# 42 Customers — parity with `42 Customers` (frame 2395) and `91 Record a customer` (frame 13109)
+# 42 Customers — parity with `42 Customers` (frame 2438) and `91 Record a customer` (frame 13180)
 
-**Frames:** `42 Customers` (frame 2395; `designs/renders/42.png`) · `91 Record a customer` (frame 13109; `designs/renders/91.png`)
+**Frames:** `42 Customers` (frame 2438; `designs/renders/42.png`) · `91 Record a customer` (frame 13180; `designs/renders/91.png`)
 
 **Project:** Chiga · **Slice:** W1-04 · **Scope:** design-slice plus the
 customer master contract. W0-04 delivered the generic PWA shell; the
@@ -8,7 +8,7 @@ interactive configuration screen lands with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 ids 2376, 12765 — score 100, 0 findings; PNGs `designs/renders/42.png`
-(2896 × 2688, scale 2) and `designs/renders/91.png` (2432 × 1424, scale 2)
+(2896 × 2832, scale 2) and `designs/renders/91.png` (2432 × 1424, scale 2)
 re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner` for 42, `06 Documents` for 91.

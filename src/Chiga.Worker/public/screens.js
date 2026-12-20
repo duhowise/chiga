@@ -6700,6 +6700,331 @@
         return screen;
     }
 
+    const PAY_BASIS_LABELS = {
+        daily: 'Daily',
+        monthly: 'Monthly',
+    };
+
+    function payBasisLabel(value) {
+        return PAY_BASIS_LABELS[String(value ?? '')] ?? (value ? String(value) : '—');
+    }
+
+    function payCodeLines(text) {
+        // "PAYE 20.00; SSNIT-EE 10.00" → [{ code, label, amountMinor }]; null on a malformed entry.
+        const out = [];
+        for (const piece of String(text ?? '').split(';')) {
+            const trimmed = piece.trim();
+            if (!trimmed) {
+                continue;
+            }
+            const match = trimmed.match(/^(\S+)\s+([0-9]+(?:\.[0-9]+)?)$/);
+            if (!match) {
+                return null;
+            }
+            const amountMinor = Math.round(Number(match[2]) * 100);
+            if (amountMinor <= 0) {
+                return null;
+            }
+            out.push({ code: match[1], label: match[1], amountMinor });
+        }
+        return out;
+    }
+
+    async function renderPayroll(ctx) {
+        const [employeesData, advancesData, runsData, accountsData] = await Promise.all([
+            api(ctx, '/payroll/employees'),
+            api(ctx, '/payroll/advances'),
+            api(ctx, '/payroll/runs'),
+            api(ctx, '/money/accounts').catch(() => ({ accounts: [] })),
+        ]);
+        const employees = employeesData.items ?? [];
+        const advances = advancesData.items ?? [];
+        const runs = runsData.items ?? [];
+        const accounts = accountsData.accounts ?? [];
+        const canWrite = hasGrant(ctx, 'Configuration.Settings.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Payroll · staff register · advances · posted runs'));
+        screen.append(toolbar(ctx, { date: false }));
+        const daily = employees.filter((item) => item.payBasis === 'daily').length;
+        const monthly = employees.filter((item) => item.payBasis === 'monthly').length;
+        screen.append(stats([
+            {
+                label: 'Staff on payroll',
+                value: qty(employeesData.count ?? employees.length),
+                note: `${qty(daily)} daily · ${qty(monthly)} monthly`,
+            },
+            {
+                label: 'Advances outstanding',
+                value: plainMoney(advancesData.outstandingMinor),
+                note: `${qty(advancesData.count ?? advances.length)} ${advances.length === 1 ? 'advance' : 'advances'}`,
+            },
+            {
+                label: 'Net paid',
+                value: plainMoney(runsData.netMinor),
+                note: `${qty(runsData.count ?? runs.length)} ${runs.length === 1 ? 'run' : 'runs'}`,
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const staffCount = employeesData.count ?? employees.length;
+        const runCount = runsData.count ?? runs.length;
+        const staffPanel = panel('Staff', {
+            chip: stateChip(`${qty(staffCount)} staff · ${qty(runCount)} ${runCount === 1 ? 'run' : 'runs'} posted`),
+        });
+        staffPanel.append(table(
+            [
+                { label: 'Code', key: 'code' },
+                { label: 'Name', key: 'name' },
+                { label: 'Pay basis', render: (row) => payBasisLabel(row.payBasis) },
+                { label: 'Rate', align: 'num', render: (row) => plainMoney(row.rateMinor) },
+                { label: 'Advance balance', align: 'num', render: (row) => plainMoney(row.advanceBalanceMinor) },
+                { label: 'Active', render: (row) => (row.active ? 'Active' : 'Inactive') },
+            ],
+            employees,
+            {
+                empty: 'No staff on payroll',
+                footer: {
+                    code: `${qty(employeesData.count ?? employees.length)} staff`,
+                    'Advance balance': plainMoney(employees.reduce(
+                        (sum, row) => sum + (row.advanceBalanceMinor ?? 0), 0)),
+                    Active: `${qty(employees.filter((row) => row.active).length)} active`,
+                },
+            },
+        ));
+        screen.append(staffPanel);
+
+        const advancePanel = panel('Advances');
+        advancePanel.append(table(
+            [
+                { label: 'Advance no', key: 'advanceNo' },
+                { label: 'Employee', render: (row) => row.employeeName ?? row.employeeCode ?? '—' },
+                { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+                { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+                { label: 'Outstanding', align: 'num', render: (row) => plainMoney(row.outstandingMinor) },
+                { label: 'Pay account', key: 'payAccountCode' },
+                { label: 'Evidence', key: 'evidence' },
+            ],
+            advances,
+            {
+                empty: 'No advances',
+                footer: {
+                    advanceNo: `${qty(advancesData.count ?? advances.length)} ${(advancesData.count ?? advances.length) === 1 ? 'advance' : 'advances'}`,
+                    'Outstanding': plainMoney(advancesData.outstandingMinor),
+                },
+            },
+        ));
+        screen.append(advancePanel);
+
+        const runsPanel = panel('Payroll runs');
+        runsPanel.append(table(
+            [
+                { label: 'Run no', key: 'runNo' },
+                { label: 'Period', key: 'periodKey' },
+                { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+                { label: 'Gross', align: 'num', render: (row) => plainMoney(row.grossMinor) },
+                { label: 'Deductions', align: 'num', render: (row) => plainMoney(row.deductionMinor) },
+                { label: 'Advance', align: 'num', render: (row) => plainMoney(row.advanceRepaymentMinor) },
+                { label: 'Net', align: 'num', render: (row) => plainMoney(row.netMinor) },
+                { label: 'Employer', align: 'num', render: (row) => plainMoney(row.employerCostMinor) },
+                { label: 'Tax withheld', align: 'num', render: (row) => plainMoney(row.taxWithheldMinor) },
+                { label: 'Status', render: (row) => stateChip(row.status === 'posted' ? 'Posted' : (row.status ?? '—'), 'neutral') },
+            ],
+            runs,
+            {
+                empty: 'No payroll runs',
+                footer: {
+                    runNo: `${qty(runsData.count ?? runs.length)} ${(runsData.count ?? runs.length) === 1 ? 'run' : 'runs'}`,
+                    Gross: plainMoney(runsData.grossMinor),
+                    Net: plainMoney(runsData.netMinor),
+                },
+            },
+        ));
+        screen.append(runsPanel);
+
+        if (!canWrite) {
+            return screen;
+        }
+        const post = async (path, body) => {
+            await api(ctx, `/payroll/${path}`, { method: 'POST', body });
+            ctx.refresh();
+        };
+        const amountField = {
+            key: 'amount',
+            label: 'Amount · GH¢',
+            type: 'number',
+            min: 0.01,
+            step: '0.01',
+            required: true,
+        };
+        const accountField = {
+            key: 'payAccountCode',
+            label: 'Pay account',
+            type: 'select',
+            options: accounts.length
+                ? accounts.map((item) => [item.code, item.label ?? item.name ?? item.code])
+                : [['CASH-01', 'CASH-01']],
+            required: true,
+        };
+
+        const staffCard = panel('Record employee');
+        staffCard.append(collapsibleForm(
+            'Add an employee',
+            [
+                { key: 'code', label: 'Code', required: true, placeholder: 'E-DAILY' },
+                { key: 'name', label: 'Name', required: true, placeholder: 'Ama Packer' },
+                {
+                    key: 'payBasis',
+                    label: 'Pay basis',
+                    type: 'select',
+                    options: [['daily', 'Daily'], ['monthly', 'Monthly']],
+                    value: 'daily',
+                },
+                { key: 'rate', label: 'Rate · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                {
+                    key: 'active',
+                    label: 'Active',
+                    type: 'select',
+                    options: [['true', 'Yes'], ['false', 'No']],
+                    value: 'true',
+                },
+            ],
+            'Add employee',
+            (controls) => post('employees', {
+                code: controls.code.value.trim(),
+                name: controls.name.value.trim(),
+                payBasis: controls.payBasis.value,
+                rateMinor: moneyInput(controls, 'rate'),
+                active: controls.active.value === 'true',
+            }),
+            feedback,
+        ));
+        screen.append(staffCard);
+
+        if (employees.length > 0) {
+            const advanceCard = panel('Record advance');
+            advanceCard.append(collapsibleForm(
+                'Pay an advance',
+                [
+                    {
+                        key: 'employeeCode',
+                        label: 'Employee',
+                        type: 'select',
+                        options: employees.map((item) => [item.code, `${item.code} · ${item.name}`]),
+                    },
+                    {
+                        key: 'businessDate',
+                        label: 'Business date',
+                        type: 'date',
+                        required: true,
+                        value: ctx.businessDate || '',
+                    },
+                    amountField,
+                    accountField,
+                    { key: 'evidence', label: 'Evidence', required: true, placeholder: 'signed advance slip' },
+                ],
+                'Post advance',
+                (controls) => post('advances', {
+                    employeeCode: controls.employeeCode.value,
+                    businessDate: controls.businessDate.value,
+                    amountMinor: moneyInput(controls, 'amount'),
+                    payAccountCode: controls.payAccountCode.value,
+                    evidence: controls.evidence.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(advanceCard);
+
+            const runPanel = panel('Post payroll run');
+            const runForm = detailsForm('Post a run', 'Post run', feedback, async (controls) => {
+                const rows = payLines.rows().filter((row) => row.employeeCode.value);
+                if (rows.length === 0) {
+                    throw new Error('Payroll · lines required');
+                }
+                const lines = rows.map((row) => {
+                    const line = { employeeCode: row.employeeCode.value };
+                    if (String(row.daysWorked.value ?? '').trim() !== '') {
+                        line.daysWorked = Math.round(Number(row.daysWorked.value));
+                    }
+                    if (String(row.grossOverride.value ?? '').trim() !== '') {
+                        line.grossMinor = Math.round(Number(row.grossOverride.value) * 100);
+                    }
+                    if (String(row.advanceRepayment.value ?? '').trim() !== '') {
+                        line.advanceRepaymentMinor = Math.round(Number(row.advanceRepayment.value) * 100);
+                    }
+                    const deductions = payCodeLines(row.deductions.value);
+                    if (deductions === null) {
+                        throw new Error('Payroll · deduction reads CODE AMOUNT');
+                    }
+                    if (deductions.length > 0) {
+                        line.deductions = deductions;
+                    }
+                    const employer = payCodeLines(row.employer.value);
+                    if (employer === null) {
+                        throw new Error('Payroll · employer reads CODE AMOUNT');
+                    }
+                    if (employer.length > 0) {
+                        line.employerContributions = employer;
+                    }
+                    return line;
+                });
+                await post('runs', {
+                    runNo: controls.runNo.value.trim(),
+                    periodKey: controls.periodKey.value.trim(),
+                    businessDate: controls.businessDate.value,
+                    payAccountCode: controls.payAccountCode.value,
+                    note: controls.note.value.trim(),
+                    lines,
+                });
+            });
+            runForm.field({ key: 'runNo', label: 'Run no', required: true, placeholder: 'PAY-2026-12' });
+            runForm.field({
+                key: 'periodKey',
+                label: 'Period key',
+                required: true,
+                placeholder: '2026-12',
+                value: String(ctx.businessDate ?? '').slice(0, 7),
+            });
+            runForm.field({
+                key: 'businessDate',
+                label: 'Business date',
+                type: 'date',
+                required: true,
+                value: ctx.businessDate || '',
+            });
+            runForm.field(accountField);
+            runForm.field({ key: 'note', label: 'Note', placeholder: 'December payroll' });
+            const payLines = rowEditor(
+                [
+                    {
+                        key: 'employeeCode',
+                        label: 'Employee',
+                        type: 'select',
+                        options: [['', '—'], ...employees.map((item) => [item.code, `${item.code} · ${item.name}`])],
+                    },
+                    { key: 'daysWorked', label: 'Days worked', type: 'number', min: 1, step: '1' },
+                    { key: 'grossOverride', label: 'Gross override · GH¢', type: 'number', min: 0, step: '0.01' },
+                    { key: 'advanceRepayment', label: 'Advance repayment · GH¢', type: 'number', min: 0, step: '0.01' },
+                    { key: 'deductions', label: 'Deductions', placeholder: 'PAYE 20.00; SSNIT-EE 10.00' },
+                    { key: 'employer', label: 'Employer', placeholder: 'SSNIT-ER 25.00' },
+                ],
+                'Add line',
+                [{
+                    employeeCode: '',
+                    daysWorked: '',
+                    grossOverride: '',
+                    advanceRepayment: '',
+                    deductions: '',
+                    employer: '',
+                }],
+            );
+            runForm.add(payLines.node);
+            runPanel.append(runForm.details);
+            screen.append(runPanel);
+        }
+        return screen;
+    }
+
     async function renderDevices(ctx) {
         const data = await api(ctx, '/dispatch/devices');
         const screen = el('div', 'screen');
@@ -7011,6 +7336,7 @@
         'Shop settings': renderSettings,
         'Roles': renderRoles,
         'Opening balances': renderOpeningBalances,
+        'Payroll': renderPayroll,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,
