@@ -1,6 +1,6 @@
-# 35 Record a payment — parity with `35 Record a payment` (frame 11761)
+# 35 Record a payment — parity with `35 Record a payment` (frame 12008)
 
-**Frames:** `35 Record a payment` (frame 11761; `designs/renders/35.png`)
+**Frames:** `35 Record a payment` (frame 12008; `designs/renders/35.png`)
 
 **Project:** Chiga · **Slice:** W3-05, extended W4-02 · **Scope:** design-slice
 plus live customer payment posting with oldest-due-first invoice allocation,
@@ -9,7 +9,7 @@ posting. The interactive draft form is the UI slice; the full debtors
 register/ageing, statements, write-offs and money movement are W4-02.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 9509, `35 Record a payment` (page `06 Documents`); PNG
+id 9742, `35 Record a payment` (page `06 Documents`); PNG
 `designs/renders/35.png` (2432 × 1728, scale 2; frame 1216 × 864) exported and
 inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

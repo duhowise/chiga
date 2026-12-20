@@ -1,6 +1,6 @@
-# 86 Record a supplier — parity with `86 Record a supplier` (frame 15021)
+# 86 Record a supplier — parity with `86 Record a supplier` (frame 15268)
 
-**Frames:** `86 Record a supplier` (frame 15021; `designs/renders/86.png`)
+**Frames:** `86 Record a supplier` (frame 15268; `designs/renders/86.png`)
 
 **Project:** Chiga · **Slice:** W2-06 · **Scope:** design-slice plus the supplier
 register contract. The form screen itself is the UI slice.

@@ -1,6 +1,6 @@
-# Tax filings · PAYE and corporate — parity with `Tax filings · PAYE and corporate` (frame 10656)
+# Tax filings · PAYE and corporate — parity with `Tax filings · PAYE and corporate` (frame 10901)
 
-**Frames:** `Tax filings · PAYE and corporate` (frame 10656; `designs/renders/tax-filings-paye-corporate.png`)
+**Frames:** `Tax filings · PAYE and corporate` (frame 10901; `designs/renders/tax-filings-paye-corporate.png`)
 
 **Project:** Chiga · **Slice:** R-50 (go-live queue) · **Scope:** accountant Tax
 screen for the PAYE return drawn from the period's payroll runs, the corporate
@@ -8,7 +8,7 @@ tax return drawn from the year's profit, the filed returns, and the two filing
 cards.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 10656 — score 100, 0 findings; PNG
+id 10901 — score 100, 0 findings; PNG
 `designs/renders/tax-filings-paye-corporate.png` (2896 × 3360, scale 2; frame
 1448 × 1680) exported and inspected 2026-12-20 (three stats, the PAYE and
 corporate return cards, the PAYE and corporate filings tables, the lock note
@@ -40,7 +40,7 @@ filed-rate lock.
 | Title | `Tax filings` |
 | Subtitle | `Accountant · PAYE from payroll · corporate tax from profit · filings` |
 | Chip | `1 PAYE period · 1 corporate year` |
-| Rail | Accountant: Money `Cash book`, `Returnables`, `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books `Reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance`, `Finance` · Tax `Tax return`, `Tax register`, `Tax filings` (active) · Read only `Settlement` · `Not in this role · production · QA actions` |
+| Rail | Accountant: Money `Cash book`, `Returnables`, `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books `Reports`, `Management reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance`, `Finance` · Tax `Tax return`, `Tax register`, `Tax filings` (active) · Read only `Settlement` · `Not in this role · production · QA actions` |
 | Stats | `PAYE tax withheld` `120.00` (`2026-12 · 1 run · gross 1,000.00`) · `Corporate tax` `481.25` (`2026 · 25% · taxable 1,925.00`) · `Filings` `2` (`1 PAYE · 1 corporate`) |
 | PAYE return | `PAYE return · 2026-12`: `Period` `1 Dec 2026 – 31 Dec 2026`; `Gross` `1,000.00`; `Tax withheld` `120.00`; `Deductions` `120.00`; `Employer cost` `75.00`; `Runs` `1`; `Filing` `PAYE-0001 · filed` |
 | Corporate tax return | `Corporate tax · 2026`: `Period` `1 Jan 2026 – 31 Dec 2026`; `Revenue` `3,000.00`; `Expenses` `1,075.00`; `Taxable profit` `1,925.00`; `Rate` `25%`; `Tax` `481.25`; `Filing` `CIT-0001 · filed`; `Note` `annual return` |
@@ -74,7 +74,7 @@ filed-rate lock.
 | Permissions and CSRF | yes | `Reporting.TaxReturn.Read` on every GET, `Reporting.TaxReturn.File` on both POSTs and the `X-CSRF-Token` header on mutations; the two filing cards render only with the file grant | present |
 
 - **Missing:** none at R-50 scope; the live screen draws every section, column,
-  field and action on frame 10656.
+  field and action on frame 10901.
 - **Invented:** none literal. Three live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts, `Not filed`,
   `—` note), plural notes (`{n} filings`), and the period / year defaults (the

@@ -1,14 +1,14 @@
-# 56 Utilities · bills — parity with `56 Utilities · bills` (frame 7590)
+# 56 Utilities · bills — parity with `56 Utilities · bills` (frame 7597)
 
-**Frames:** `56 Utilities · bills` (frame 7590; `designs/renders/56.png`)
+**Frames:** `56 Utilities · bills` (frame 7597; `designs/renders/56.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 utility-month ledger for an open month: received bills, expected schedule rows
 and the service-period lane. Interactive schedule button is the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 7590 (page `04 Accountant`); PNG `designs/renders/56.png` (2896 × 2128,
-scale 2; frame 1448 × 1064) exported and inspected 2026-12-18.
+id 7597 (page `04 Accountant`); PNG `designs/renders/56.png` (2896 × 2208,
+scale 2; frame 1448 × 1104) exported and inspected 2026-12-18.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/utilities?month=2026-12&asOf=`
 backed by `PayablesStore.GetUtilityMonth`; smoke `node scripts/smoke-payables.mjs`;
 tests `PayablesTests`.

@@ -956,8 +956,9 @@ NAV = {
            ("Read only", ["Production"])],
     "accountant": [("Money", ["Cash book", "Returnables", "Debtors", "Payables",
                               "Utilities", "Day close", "Period close"]),
-                   ("Books", ["Reports", "Ledger", "Trial balance", "Audit trail",
-                              "Statements", "Rider variance", "Finance"]),
+                   ("Books", ["Reports", "Management reports", "Ledger",
+                              "Trial balance", "Audit trail", "Statements",
+                              "Rider variance", "Finance"]),
                    # A return is filed, not read: it belongs to the accountant and
                    # it is the only surface that computes tax over a period.
                    ("Tax", ["Tax return", "Tax register", "Tax filings"]),
@@ -1065,6 +1066,7 @@ PAGE_OF = {
     "51 Period close · December 2026": "04 Accountant",
     "Finance · recurring · assets · loans": "04 Accountant",
     "Tax filings · PAYE and corporate": "04 Accountant",
+    "Management reports · cost trend · route margin · variances": "04 Accountant",
     "52 Approval decision · AD-0001": "06 Documents",
     "Variance resolution": "06 Documents",
     "53 Recall · RC-0001": "06 Documents",
@@ -7801,6 +7803,84 @@ def screen_taxfilings():
     return page
 
 
+def screen_management_reports():
+    """Cost trend, route margin and the open-variance dashboard read from the
+    ledger's own events. Frame: `Management reports · cost trend · route margin
+    · variances` on `04 Accountant`.
+    """
+    page, main = desktop(
+        "Management reports · cost trend · route margin · variances",
+        "Management reports",
+        "Accountant · cost trend · route margin · open variances",
+        "2 runs · 2 routes · 1 open variance", "accountant",
+        "Management reports", 1134)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Cost per good bag", 365, 144, "Cost per good bag", fmt(640),
+         "2 runs · 150 good bags")
+    stat(row, "Route gross margin", 365, 144, "Route gross margin", fmt(42_000),
+         f"2 routes · revenue {fmt(84_000)}")
+    stat(row, "Open variance", 366, 144, "Open variance", fmt(-5_000),
+         "1 open · 1 resolved")
+
+    text(main, "Cost trend · 1–31 Dec 2026", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    c_cols = [("Run", 100, "left"), ("Batch", 110, "left"),
+              ("Date", 110, "left"), ("Product", 130, "left"),
+              ("Produced", 90, "right"), ("Rejected", 90, "right"),
+              ("Good", 80, "right"), ("Cost", 110, "right"),
+              ("Per good bag", 130, "right")]
+    c_rows = [
+        ("R-M1", "B-M1", "1 Dec 2026", "SACHET-BAG", "100", "0", "100",
+         fmt(60_000), fmt(600)),
+        ("R-M2", "B-M2", "1 Dec 2026", "SACHET-BAG", "50", "0", "50",
+         fmt(36_000), fmt(720)),
+    ]
+    table(main, 1144, c_cols, c_rows, row_h=44,
+          foot=["2 runs", "", "", "", "150", "0", "150", fmt(96_000),
+                fmt(640)])
+
+    text(main, "Route margin · 1–31 Dec 2026", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    m_cols = [("Route", 160, "left"), ("Trips", 90, "right"),
+              ("Sold", 90, "right"), ("Returned", 110, "right"),
+              ("Revenue", 130, "right"), ("COGS", 120, "right"),
+              ("Margin", 130, "right"), ("Margin %", 110, "right")]
+    m_rows = [
+        ("ASH-01", "1", "70", "10", fmt(84_000), fmt(42_000), fmt(42_000),
+         "50.00%"),
+        ("ASH-02", "1", "40", "0", fmt(0), fmt(0), fmt(0), "0.00%"),
+    ]
+    table(main, 1144, m_cols, m_rows, row_h=44,
+          foot=["2 routes", "2", "110", "10", fmt(84_000), fmt(42_000),
+                fmt(42_000), ""])
+
+    text(main, "Open variances · as of 31 Dec 2026", "micro", 500,
+         "muted-foreground", w=1144, upper=True)
+    v_cols = [("Trip", 80, "left"), ("Date", 104, "left"),
+              ("Route", 84, "left"), ("Rider", 160, "left"),
+              ("Variance", 100, "right"), ("Reason", 130, "left"),
+              ("State", 84, "left"), ("Decision", 84, "left"),
+              ("Decided by", 140, "left")]
+    v_rows = [
+        ("T-M1", "1 Dec 2026", "ASH-01", "Musah Ibrahim", fmt(-5_000),
+         "cash short", "open", "—", "—"),
+        ("T-M2", "2 Dec 2026", "ASH-02", "Kofi Mensah", fmt(2_000), "overage",
+         "resolved", "AD-M2", "Auntie Akos"),
+    ]
+    table(main, 1144, v_cols, v_rows, row_h=44,
+          foot=["2 variances", "", "", "", "", "", "1 open", "", ""])
+
+    text(main, "Cost trend reads production runs and their cost lines; route "
+         "margin reads posted sale documents and their batch costs", "micro",
+         400, "muted-foreground", w=1144)
+    text(main, "An open variance has no approval decision; a resolved variance "
+         "names the decision that closed it", "micro", 400, "muted-foreground",
+         w=1144)
+    return page
+
+
 def screen_product_lines():
     page, main = desktop("31 Product lines", "Product lines · configuration",
                          "Unit and grammar per line",
@@ -12380,7 +12460,8 @@ def main():
                screen_utilities_accrued, screen_utilities_bill_arrived,
                screen_utilities_missing, screen_dayclose,
                screen_dayclose_blocked, screen_dayclose_closed, screen_period,
-               screen_ledger, screen_trial, screen_audit,
+               screen_management_reports, screen_ledger, screen_trial,
+               screen_audit,
                screen_statements, screen_variance, screen_finance,
                screen_taxreturn, screen_taxregister, screen_taxfilings,
                screen_rider, screen_rider_pin, screen_rider_states,

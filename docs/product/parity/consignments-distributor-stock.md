@@ -1,13 +1,13 @@
-# Consignments · distributor stock — parity with `Consignments · distributor stock` (frame 6187)
+# Consignments · distributor stock — parity with `Consignments · distributor stock` (frame 6188)
 
-**Frames:** `Consignments · distributor stock` (frame 6187; `designs/renders/consignments-distributor-stock.png`)
+**Frames:** `Consignments · distributor stock` (frame 6188; `designs/renders/consignments-distributor-stock.png`)
 
 **Project:** Chiga · **Slice:** R-45 (go-live queue) · **Scope:** supervisor
 Operations screen for distributor consignment stock: what left the depot, what
 sold, what came back, what is still out, and the three posting cards.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 6187 — score 100, 0 findings; PNG
+id 6188 — score 100, 0 findings; PNG
 `designs/renders/consignments-distributor-stock.png` (2896 × 3640, scale 2;
 frame 1448 × 1820) exported and inspected 2026-12-20 (three stats, the
 ten-column consignments table, the aging table, the movements table, the three
@@ -75,7 +75,7 @@ the settled bags only).
 | Permissions and CSRF | yes | `Dispatch.LoadOut.Read` on every GET, `Dispatch.LoadOut.Write` on every POST and the `X-CSRF-Token` header on mutations; the three posting cards render only with the write grant | present |
 
 - **Missing:** none at R-45 scope; the live screen draws every section, column,
-  field and action on frame 6187.
+  field and action on frame 6188.
 - **Invented:** none. Two live states are derived from the contract rather than
   drawn on the frame: the empty register (`0` counts, `—` dates) and the
   plural notes (`{n} customers · {n} batches`). The frame's `Unit price`

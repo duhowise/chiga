@@ -1,13 +1,13 @@
-# Platform sign in — parity with `Platform · sign in` (frame 16879)
+# Platform sign in — parity with `Platform · sign in` (frame 17126)
 
-**Frames:** `Platform · sign in` (frame 16879; `designs/renders/platform-sign-in.png`)
+**Frames:** `Platform · sign in` (frame 17126; `designs/renders/platform-sign-in.png`)
 
 **Project:** Chiga · **Slice:** W6-10 · **Scope:** platform operator sign-in
 at `/platform` for the Worker-level platform session; no shop ledger or
 customer surface.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high`
-on id 16879 — score 100, 0 findings; PNG
+on id 17126 — score 100, 0 findings; PNG
 `designs/renders/platform-sign-in.png` (2432 × 986, scale 2) exported and
 inspected 2026-12-19.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
@@ -45,7 +45,7 @@ to `Session · signed out`; `scripts/smoke-ops.mjs`, `smoke-telemetry.mjs` and
 | Anonymous operations guard | — | every `/api/v1/ops/*` read and tenant backup/restore mutation answers `401 Platform · signed out` without the cookie; missing CSRF on a mutation is `403 Platform · not permitted`; unconfigured env is `503 Platform · not configured` | present |
 
 - **Missing:** none at W6-10 scope; the `/platform` sign-in renders every
-  section, control and state drawn on frame 16879.
+  section, control and state drawn on frame 17126.
 - **Invented:** none. The session cookie, CSRF token and env-configured
   operator credentials are Worker auth, not product fields; the screen has no
   shop ledger or customer data.
@@ -53,7 +53,7 @@ to `Session · signed out`; `scripts/smoke-ops.mjs`, `smoke-telemetry.mjs` and
 ## Rework this forced
 
 - W6-10 initially reused the shop `58 Access · sign in` grammar without a
-  platform frame; the frame `Platform · sign in` (id 16879) was added to
+  platform frame; the frame `Platform · sign in` (id 17126) was added to
   `designs/build.py`, generated, audited/asserted, measured, overlap-checked,
   exported to `platform-sign-in.png` and inspected 2026-12-19, and the
   `/platform` screen was aligned to its words.

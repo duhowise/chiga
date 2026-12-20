@@ -1,13 +1,13 @@
-# Finance · recurring · assets · loans — parity with `Finance · recurring · assets · loans` (frame 9940)
+# Finance · recurring · assets · loans — parity with `Finance · recurring · assets · loans` (frame 10179)
 
-**Frames:** `Finance · recurring · assets · loans` (frame 9940; `designs/renders/finance-recurring-assets-loans.png`)
+**Frames:** `Finance · recurring · assets · loans` (frame 10179; `designs/renders/finance-recurring-assets-loans.png`)
 
 **Project:** Chiga · **Slice:** R-49 (go-live queue) · **Scope:** accountant
 Books screen for recurring templates and their posted occurrences, fixed
 assets with depreciation, and loans with their instalment schedule.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 9940 — score 100, 0 findings; PNG
+id 10179 — score 100, 0 findings; PNG
 `designs/renders/finance-recurring-assets-loans.png` (2896 × 5184, scale 2;
 frame 1448 × 2592) exported and inspected 2026-12-20 (three stats, the four
 tables with their footers, the no-auto-post note and the six posting cards).
@@ -39,7 +39,7 @@ checks the refusals `Recurring · already posted`,
 | Title | `Finance` |
 | Subtitle | `Accountant · recurring templates · fixed assets · loans` |
 | Chip | `1 template · 1 asset · 1 loan` |
-| Rail | Accountant: Money `Cash book`, `Returnables`, `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books `Reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance`, `Finance` (active) · Tax `Tax return`, `Tax register`, `Tax filings` · Read only `Settlement` · `Not in this role · production · QA actions` |
+| Rail | Accountant: Money `Cash book`, `Returnables`, `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books `Reports`, `Management reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance`, `Finance` (active) · Tax `Tax return`, `Tax register`, `Tax filings` · Read only `Settlement` · `Not in this role · production · QA actions` |
 | Stats | `Recurring` `1` (`1 active · 200.00 monthly`) · `Fixed assets` `1` (`cost 1,200.00 · net 1,100.00`) · `Loans` `1` (`outstanding 500.00`) |
 | Recurring | Caption `Recurring templates · 1 template`; columns `Template`, `Name`, `Category`, `Supplier`, `Expected`, `Frequency`, `Next due`, `State`, `Last bill`; row `REC-0001 · Shop rent · rent · SUP-RENT · 200.00 · Monthly · 5 Jan 2027 · Active · RECB-0001`; footer `1 template` · `200.00` · `1 active` |
 | Fixed assets | Caption `Fixed assets · 1 asset`; columns `Asset`, `Name`, `Category`, `Acquired`, `Cost`, `Life`, `Monthly`, `Accumulated`, `Net book`, `Status`; row `FA-0001 · Sealing machine #3 · machinery · 2 Dec 2026 · 1,200.00 · 12 · 100.00 · 100.00 · 1,100.00 · Active`; footer `1 asset` · `1,200.00` · `100.00` · `1,100.00` |
@@ -82,7 +82,7 @@ checks the refusals `Recurring · already posted`,
 | Permissions and CSRF | yes | `Cash.CashBook.Read` on every GET, `Cash.CashBook.Write` on every POST and the `X-CSRF-Token` header on mutations; the six cards render only with the write grant | present |
 
 - **Missing:** none at R-49 scope; the live screen draws every section, column,
-  field and action on frame 9940.
+  field and action on frame 10179.
 - **Invented:** none literal. Four live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts, `—` dates),
   plural notes (`{n} templates`, `{n} installments`), the `Post occurrence` and

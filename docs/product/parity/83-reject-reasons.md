@@ -1,13 +1,13 @@
-# 83 Reject reasons — parity with `83 Reject reasons` (frame 14724)
+# 83 Reject reasons — parity with `83 Reject reasons` (frame 14971)
 
-**Frames:** `83 Reject reasons` (frame 14724; `designs/renders/83.png`)
+**Frames:** `83 Reject reasons` (frame 14971; `designs/renders/83.png`)
 
 **Project:** Chiga · **Slice:** W2-02 · **Scope:** design-slice plus the fixed
 reject-reason vocabulary, label rename and run reject snapshot contract. QA
 release is owned by W2-03.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 14724 — score 100, 0 findings; PNG `designs/renders/83.png` (2432 × 1368,
+id 14971 — score 100, 0 findings; PNG `designs/renders/83.png` (2432 × 1368,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

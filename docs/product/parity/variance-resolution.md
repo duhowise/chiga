@@ -1,6 +1,6 @@
-# Variance resolution — parity with `Variance resolution` (frame 12976)
+# Variance resolution — parity with `Variance resolution` (frame 13223)
 
-**Frames:** `Variance resolution` (frame 12976; `designs/renders/variance-resolution.png`)
+**Frames:** `Variance resolution` (frame 13223; `designs/renders/variance-resolution.png`)
 
 **Project:** Chiga · **Slice:** W3-04 · **Scope:** new decision sheet plus the
 live owner variance-resolution contract. Interactive form wiring is the UI

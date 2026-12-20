@@ -1,13 +1,13 @@
-# Pricing guardrails · floors and overrides — parity with `Pricing guardrails · floors and overrides` (frame 2512)
+# Pricing guardrails · floors and overrides — parity with `Pricing guardrails · floors and overrides` (frame 2513)
 
-**Frames:** `Pricing guardrails · floors and overrides` (frame 2512; `designs/renders/pricing-guardrails-floors-overrides.png`)
+**Frames:** `Pricing guardrails · floors and overrides` (frame 2513; `designs/renders/pricing-guardrails-floors-overrides.png`)
 
 **Project:** Chiga · **Slice:** R-51 (go-live queue) · **Scope:** owner Setup
 screen for price floors and ceilings per product, tier and scope, the override
 requests that break a guardrail, and the decisions that approve or reject them.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 2512 — score 100, 0 findings; PNG
+id 2513 — score 100, 0 findings; PNG
 `designs/renders/pricing-guardrails-floors-overrides.png` (2896 × 3344, scale
 2; frame 1448 × 1672) exported and inspected 2026-12-20 (three stats, the
 guardrails table, the eleven-column overrides table, the two rule notes and the
@@ -77,7 +77,7 @@ refusal is asserted by `PricingGuardrailTests`.
 | Permissions and CSRF | yes | `Configuration.PriceLists.Read` on both GETs, `Configuration.PriceLists.Write` on the guardrail card, `Dispatch.LoadOut.Write` on the request card, `Dispatch.CreditOverride.Decide` on the decide card, and the `X-CSRF-Token` header on mutations; each card renders only with its grant | present |
 
 - **Missing:** none at R-51 scope; the live screen draws every section, column,
-  field and action on frame 2512.
+  field and action on frame 2513.
 - **Invented:** none literal. Three live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts,
   `No guardrails`, `No overrides`, `—` decision), the plural footer labels

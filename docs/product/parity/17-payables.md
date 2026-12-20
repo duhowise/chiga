@@ -1,14 +1,14 @@
-# 17 Payables — parity with `17 Payables` (frame 7424)
+# 17 Payables — parity with `17 Payables` (frame 7429)
 
-**Frames:** `17 Payables` (frame 7424; `designs/renders/17.png`)
+**Frames:** `17 Payables` (frame 7429; `designs/renders/17.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 payables register, aging, 2100 tie and choice list. Interactive table actions
 are the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 5533 (page `04 Accountant`); PNG `designs/renders/17.png` (2896 × 2128,
-scale 2; frame 1448 × 1064) exported and inspected 2026-12-18.
+id 5533 (page `04 Accountant`); PNG `designs/renders/17.png` (2896 × 2208,
+scale 2; frame 1448 × 1104) exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/payables/register?asOf=` and

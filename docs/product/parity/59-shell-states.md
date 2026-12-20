@@ -1,6 +1,6 @@
-# 59 Shell states — parity with `59 Shell states · install · update · offline` (frame 583)
+# 59 Shell states — parity with `59 Shell states · install · update · offline` (frame 584)
 
-**Frames:** `59 Shell states · install · update · offline` (frame 583; `designs/renders/59.png`)
+**Frames:** `59 Shell states · install · update · offline` (frame 584; `designs/renders/59.png`)
 
 **Project:** Chiga · **Slice:** W0-01, built in W0-04 · **Scope:** the shell
 state catalogue; W0-04 builds the install, update and offline conditions into
@@ -8,7 +8,7 @@ the PWA shell. Rider outbox states land in W5 and tenant-bound access states
 land with the access screen.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 583 — score 100, 0 findings; PNG `designs/renders/59.png` (2432 × 1744,
+id 584 — score 100, 0 findings; PNG `designs/renders/59.png` (2432 × 1744,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `00 Map`.

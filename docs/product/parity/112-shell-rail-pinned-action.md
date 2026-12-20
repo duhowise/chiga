@@ -1,12 +1,12 @@
-# 112 Shell · rail · pinned action — parity with `112 Shell · rail · pinned action` (frame 871)
+# 112 Shell · rail · pinned action — parity with `112 Shell · rail · pinned action` (frame 872)
 
-**Frames:** `112 Shell · rail · pinned action` (frame 871; `designs/renders/112.png`)
+**Frames:** `112 Shell · rail · pinned action` (frame 872; `designs/renders/112.png`)
 
 **Project:** Chiga · **Slice:** W0-01, built in W0-04 · **Scope:** the pinned
 rail action and the rider phone-tab shell are built into the PWA shell.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 871 — score 100, 0 findings; PNG `designs/renders/112.png` (2896 × 2360,
+id 872 — score 100, 0 findings; PNG `designs/renders/112.png` (2896 × 2360,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `00 Map`.

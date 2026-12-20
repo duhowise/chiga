@@ -1312,3 +1312,31 @@ pages with no painted overlaps, `DESIGN GATE PASS` (18,619 generator commands,
 frames · 122 records · 1,321 verdict rows · 197 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-52 adds the accountant `Management reports` screen: the new frame
+`Management reports · cost trend · route margin · variances` (id 9178,
+1448 × 1136, `04 Accountant`, render
+`management-reports-cost-trend-route-margin-variances.png`, 2896 × 2272 at
+scale 2) draws the three stats (`Cost per good bag`, `Route gross margin`,
+`Open variance`), the cost-trend, route-margin and open-variance tables with
+their footers and the two rule notes. The accountant `Books` group gains
+`Management reports` after `Reports` and the frame is inserted after
+`screen_period` so `04 Accountant` still reads in rail order: the twelve
+rail-driven accountant screens grew 1064 → 1104, all twelve renders were
+re-exported (`2896 × 2208`) plus the new frame, all 137 frames were
+re-audited, and 135 of 136 frame ids moved, so the 121 parity records citing
+ids and the accountant rail quotes (`00-map`,
+`finance-recurring-assets-loans`, `returnables-customer-deposits`,
+`tax-filings-paye-corporate`) were re-synced. Parity record
+`management-reports-cost-trend-route-margin-variances.md` covers the 137th
+frame; the `ui` gate adds the two jsdom tests in
+`tests/ui/screens-reports.test.mjs`.
+
+R-52 gate: **651 identities hold**, 137 frames audited per frame with 0
+findings, 137 screens measured with `heights.json` in sync, 137 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (18,905 generator commands,
+17,464 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 137
+frames · 123 records · 1,341 verdict rows · 198 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings); ui contract 291 worker routes · 132 static + 53 templated client
+paths · 69 rail items · 50 `SCREENS` entries · 16 jsdom tests.

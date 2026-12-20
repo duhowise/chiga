@@ -1,6 +1,6 @@
-# 53 Recall · RC-0001 — parity with `53 Recall · RC-0001` (frame 13056)
+# 53 Recall · RC-0001 — parity with `53 Recall · RC-0001` (frame 13303)
 
-**Frames:** `53 Recall · RC-0001` (frame 13056; `designs/renders/53.png`)
+**Frames:** `53 Recall · RC-0001` (frame 13303; `designs/renders/53.png`)
 
 **Project:** Chiga · **Slice:** W2-04 · **Scope:** design-slice plus the recall
 raise, custody snapshot, value identity and notice register. Recovery close,
@@ -8,7 +8,7 @@ customer credit/refund, loss at cost and the day-close blocker are W2-05; the
 stock position is W2-06/W2-07; the interactive screen is the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 12199 (page `06 Documents`, 1216 × 704 logical); PNG
+id 12446 (page `06 Documents`, 1216 × 704 logical); PNG
 `designs/renders/53.png` (2432 × 1408, scale 2) re-exported and inspected
 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

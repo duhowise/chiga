@@ -1,6 +1,6 @@
-# 71–74 Setup wizard — parity with `71 Setup · shop` (frame 341) and `72 Setup · owner` (frame 398) and `73 Setup · sachet line` (frame 456) and `74 Setup · money` (frame 521)
+# 71–74 Setup wizard — parity with `71 Setup · shop` (frame 342) and `72 Setup · owner` (frame 399) and `73 Setup · sachet line` (frame 457) and `74 Setup · money` (frame 522)
 
-**Frames:** `71 Setup · shop` (frame 341; `designs/renders/71.png`) · `72 Setup · owner` (frame 398; `designs/renders/72.png`) · `73 Setup · sachet line` (frame 456; `designs/renders/73.png`) · `74 Setup · money` (frame 521; `designs/renders/74.png`)
+**Frames:** `71 Setup · shop` (frame 342; `designs/renders/71.png`) · `72 Setup · owner` (frame 399; `designs/renders/72.png`) · `73 Setup · sachet line` (frame 457; `designs/renders/73.png`) · `74 Setup · money` (frame 522; `designs/renders/74.png`)
 
 **Project:** Chiga · **Slice:** W1-01 contract plus product UI · **Scope:**
 design-slice, the public onboarding contract and the four-step Setup wizard

@@ -1,13 +1,13 @@
-# 36 Day close · blocked — parity with `36 Day close · blocked` (frame 8624)
+# 36 Day close · blocked — parity with `36 Day close · blocked` (frame 8641)
 
-**Frames:** `36 Day close · blocked` (frame 8624; `designs/renders/36.png`)
+**Frames:** `36 Day close · blocked` (frame 8641; `designs/renders/36.png`)
 
 **Project:** Chiga · **Slice:** W4-05 · **Scope:** design-slice plus the blocked
 day-close contract. An open trip keeps the close refused; the interactive
 screens and the pack export are the UI/report-document slices.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 6697 (page `04 Accountant`); PNG `designs/renders/36.png` (2896 × 2128,
+id 6697 (page `04 Accountant`); PNG `designs/renders/36.png` (2896 × 2208,
 scale 2; frame 1448 × 1060) exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.

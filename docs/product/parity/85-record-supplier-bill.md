@@ -1,6 +1,6 @@
-# 85 Record a supplier bill — parity with `85 Record a supplier bill` (frame 14883)
+# 85 Record a supplier bill — parity with `85 Record a supplier bill` (frame 15130)
 
-**Frames:** `85 Record a supplier bill` (frame 14883; `designs/renders/85.png`)
+**Frames:** `85 Record a supplier bill` (frame 15130; `designs/renders/85.png`)
 
 **Project:** Chiga · **Slice:** W2-06, completed in W4-03 · **Scope:** design-slice
 plus the supplier bill write contract and derived 2100 payables posting. The form

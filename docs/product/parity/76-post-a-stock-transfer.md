@@ -1,6 +1,6 @@
-# 76 Post a stock transfer — parity with `76 Post a stock transfer` (frame 14287)
+# 76 Post a stock transfer — parity with `76 Post a stock transfer` (frame 14534)
 
-**Frames:** `76 Post a stock transfer` (frame 14287; `designs/renders/76.png`)
+**Frames:** `76 Post a stock transfer` (frame 14534; `designs/renders/76.png`)
 
 **Project:** Chiga · **Slice:** W2-07, re-audited in W4-01 · **Scope:**
 design-slice plus stock custody transfers: paired movements, before/after

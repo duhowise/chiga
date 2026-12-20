@@ -1,13 +1,13 @@
-# 10 Cash book — parity with `10 Cash book` (frame 7010)
+# 10 Cash book — parity with `10 Cash book` (frame 7011)
 
-**Frames:** `10 Cash book` (frame 7010; `designs/renders/10.png`)
+**Frames:** `10 Cash book` (frame 7011; `designs/renders/10.png`)
 
 **Project:** Chiga · **Slice:** W4-01 · **Scope:** design-slice plus the live
 cash book read contract, fixture-seeded money movements and period
 reconciliation states. Interactive controls are the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 5372 (page `04 Accountant`); PNG `designs/renders/10.png` (2896 × 2128,
+id 5372 (page `04 Accountant`); PNG `designs/renders/10.png` (2896 × 2208,
 scale 2) exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.

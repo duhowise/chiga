@@ -1,6 +1,6 @@
-# Public batch passport — parity with `Public batch passport` (frame 275)
+# Public batch passport — parity with `Public batch passport` (frame 276)
 
-**Frames:** `Public batch passport` (frame 275; `designs/renders/public-batch-passport.png`)
+**Frames:** `Public batch passport` (frame 276; `designs/renders/public-batch-passport.png`)
 
 **Project:** Chiga · **Slice:** W6-01 · **Frame:** `Public batch passport`
 (id 249) on page `00 Map` (1216 × 720; scale-2 render

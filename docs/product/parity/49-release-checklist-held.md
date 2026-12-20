@@ -1,6 +1,6 @@
-# 49 Release checklist · held — parity with `49 Release checklist · held` (frame 12690)
+# 49 Release checklist · held — parity with `49 Release checklist · held` (frame 12937)
 
-**Frames:** `49 Release checklist · held` (frame 12690; `designs/renders/49.png`)
+**Frames:** `49 Release checklist · held` (frame 12937; `designs/renders/49.png`)
 
 **Project:** Chiga · **Slice:** W2-03 · **Scope:** design-slice plus the held
 quarantine state, failing-gate snapshot and re-test/release path. Culture
@@ -8,7 +8,7 @@ readings/recall are W2-04; stock transfer is W2-06/W2-07; the screen is
 deferred to the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 12690 — score 100, 0 findings; PNG `designs/renders/49.png` (2432 × 2880,
+id 12937 — score 100, 0 findings; PNG `designs/renders/49.png` (2432 × 2880,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

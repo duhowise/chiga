@@ -1,12 +1,12 @@
-# 111 Shell · rail · Setup collapsed — parity with `111 Shell · rail · Setup collapsed` (frame 698)
+# 111 Shell · rail · Setup collapsed — parity with `111 Shell · rail · Setup collapsed` (frame 699)
 
-**Frames:** `111 Shell · rail · Setup collapsed` (frame 698; `designs/renders/111.png`)
+**Frames:** `111 Shell · rail · Setup collapsed` (frame 699; `designs/renders/111.png`)
 
 **Project:** Chiga · **Slice:** W0-01, built in W0-04 · **Scope:** the owner
 rail disclosure is built into the PWA shell.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 698 — score 100, 0 findings; PNG `designs/renders/111.png` (2896 × 2360,
+id 699 — score 100, 0 findings; PNG `designs/renders/111.png` (2896 × 2360,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `00 Map`.

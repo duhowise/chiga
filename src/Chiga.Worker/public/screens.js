@@ -2070,6 +2070,133 @@
         return screen;
     }
 
+    function compactRangeLabel(from, to) {
+        const start = dateLabel(from);
+        const end = dateLabel(to);
+        const [day1, month1, year1] = start.split(' ');
+        const [day2, month2, year2] = end.split(' ');
+        if (year1 && year1 === year2 && month1 === month2) {
+            return `${day1}–${day2} ${month1} ${year1}`;
+        }
+        return `${start} – ${end}`;
+    }
+
+    async function renderManagementReports(ctx) {
+        const asOf = ctx.businessDate || new Date().toISOString().slice(0, 10);
+        const from = `${asOf.slice(0, 7)}-01`;
+        const [trend, margin, variances] = await Promise.all([
+            api(ctx, withQuery('/reports/cost-trend', { from, to: asOf })),
+            api(ctx, withQuery('/reports/route-margin', { from, to: asOf })),
+            api(ctx, withQuery('/reports/open-variances', { asOf })),
+        ]);
+        const runs = trend.rows ?? [];
+        const routes = margin.rows ?? [];
+        const varianceRows = variances.rows ?? [];
+        const runCount = trend.runCount ?? runs.length;
+        const varianceCount = variances.varianceCount ?? varianceRows.length;
+        const trendRange = compactRangeLabel(trend.fromDate ?? from, trend.toDate ?? asOf);
+        const marginRange = compactRangeLabel(margin.fromDate ?? from, margin.toDate ?? asOf);
+        const asOfDate = dateLabel(variances.asOfDate ?? asOf);
+
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Management reports · cost trend · route margin · open variances'));
+        screen.append(toolbar(ctx));
+        screen.append(stats([
+            {
+                label: 'Cost per good bag',
+                value: plainMoney(trend.blendedCostPerGoodBagMinor),
+                note: `${qty(runCount)} ${runCount === 1 ? 'run' : 'runs'} · ${qty(trend.goodBags ?? 0)} good bags`,
+            },
+            {
+                label: 'Route gross margin',
+                value: plainMoney(margin.grossMarginMinor),
+                note: `${qty(routes.length)} ${routes.length === 1 ? 'route' : 'routes'} · revenue ${plainMoney(margin.revenueMinor ?? 0)}`,
+            },
+            {
+                label: 'Open variance',
+                value: plainMoney(variances.openMinor ?? 0),
+                note: `${qty(variances.openCount ?? 0)} open · ${qty(variances.resolvedCount ?? 0)} resolved`,
+            },
+        ]));
+
+        const trendPanel = panel('Cost trend', { subtitle: `Cost trend · ${trendRange}` });
+        trendPanel.append(table([
+            { label: 'Run', key: 'runNo' },
+            { label: 'Batch', key: 'batchCode' },
+            { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+            { label: 'Product', key: 'productSku' },
+            { label: 'Produced', align: 'num', render: (row) => qty(row.producedBags) },
+            { label: 'Rejected', align: 'num', render: (row) => qty(row.rejectedBags) },
+            { label: 'Good', align: 'num', render: (row) => qty(row.goodBags) },
+            { label: 'Cost', align: 'num', render: (row) => plainMoney(row.totalCostMinor) },
+            { label: 'Per good bag', align: 'num', render: (row) => plainMoney(row.costPerGoodBagMinor) },
+        ], runs, {
+            empty: 'No production runs',
+            footer: {
+                Run: `${qty(runCount)} ${runCount === 1 ? 'run' : 'runs'}`,
+                Produced: qty(runs.reduce((sum, row) => sum + (row.producedBags ?? 0), 0)),
+                Rejected: qty(runs.reduce((sum, row) => sum + (row.rejectedBags ?? 0), 0)),
+                Good: qty(trend.goodBags ?? 0),
+                Cost: plainMoney(trend.totalCostMinor ?? 0),
+                'Per good bag': plainMoney(trend.blendedCostPerGoodBagMinor ?? 0),
+            },
+        }));
+        screen.append(trendPanel);
+
+        const marginPanel = panel('Route margin', { subtitle: `Route margin · ${marginRange}` });
+        marginPanel.append(table([
+            { label: 'Route', key: 'routeName' },
+            { label: 'Trips', align: 'num', render: (row) => qty(row.trips) },
+            { label: 'Sold', align: 'num', render: (row) => qty(row.soldBags) },
+            { label: 'Returned', align: 'num', render: (row) => qty(row.returnedBags) },
+            { label: 'Revenue', align: 'num', render: (row) => plainMoney(row.revenueMinor) },
+            { label: 'COGS', align: 'num', render: (row) => plainMoney(row.cogsMinor) },
+            { label: 'Margin', align: 'num', render: (row) => plainMoney(row.grossMarginMinor) },
+            { label: 'Margin %', align: 'num', render: (row) => `${Number(row.grossMarginPercent ?? 0).toFixed(2)}%` },
+        ], routes, {
+            empty: 'No routes with settlements',
+            footer: {
+                Route: `${qty(routes.length)} ${routes.length === 1 ? 'route' : 'routes'}`,
+                Trips: qty(margin.trips ?? 0),
+                Sold: qty(margin.soldBags ?? 0),
+                Returned: qty(routes.reduce((sum, row) => sum + (row.returnedBags ?? 0), 0)),
+                Revenue: plainMoney(margin.revenueMinor ?? 0),
+                COGS: plainMoney(margin.cogsMinor ?? 0),
+                Margin: plainMoney(margin.grossMarginMinor ?? 0),
+                'Margin %': '',
+            },
+        }));
+        screen.append(marginPanel);
+
+        const variancePanel = panel('Open variances', { subtitle: `Open variances · as of ${asOfDate}` });
+        variancePanel.append(table([
+            { label: 'Trip', key: 'tripNo' },
+            { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+            { label: 'Route', key: 'routeName' },
+            { label: 'Rider', key: 'riderName' },
+            { label: 'Variance', align: 'num', render: (row) => plainMoney(row.varianceMinor) },
+            { label: 'Reason', render: (row) => row.reasonLabel ?? row.reason ?? '—' },
+            { label: 'State', render: (row) => row.state ?? '—' },
+            { label: 'Decision', render: (row) => row.decisionNo ?? '—' },
+            { label: 'Decided by', render: (row) => row.decidedBy ?? '—' },
+        ], varianceRows, {
+            empty: 'No variances',
+            footer: {
+                Trip: `${qty(varianceCount)} ${varianceCount === 1 ? 'variance' : 'variances'}`,
+                State: `${qty(variances.openCount ?? 0)} open`,
+            },
+        }));
+        screen.append(variancePanel);
+
+        screen.append(panel('Cost trend rule', {
+            note: 'Cost trend reads production runs and their cost lines; route margin reads posted sale documents and their batch costs',
+        }));
+        screen.append(panel('Variance rule', {
+            note: 'An open variance has no approval decision; a resolved variance names the decision that closed it',
+        }));
+        return screen;
+    }
+
     async function renderReports(ctx) {
         const month = (ctx.businessDate || '').slice(0, 7);
         const [data, signatures] = await Promise.all([
@@ -8895,6 +9022,7 @@
         'Cash book': renderCashBook,
         'Day close': renderDayClose,
         'Reports': renderReports,
+        'Management reports': renderManagementReports,
         'Production': renderProduction,
         'Batches': renderBatches,
         'Goods received': renderGoodsReceived,

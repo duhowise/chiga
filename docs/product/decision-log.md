@@ -4564,3 +4564,60 @@ remaining CLI/API until those routes are auth-gated.
   browser runner deliberately and keep it out of the default `ci.sh all`
   sequence; for new screens, extend `tests/ui` and let the contract audit catch
   route, grant and body drift.
+
+## CHIGA-D-106 · `Management reports` is a read-only accountant Books screen; the frame fixture is the management reporting end state
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+- **Decision:**
+  - Add the accountant `Books` rail item `Management reports` after `Reports`
+    (`ROLES` in `app.js`, `NAV["accountant"]` in `designs/build.py`), the new
+    frame `Management reports · cost trend · route margin · variances`
+    (id 9178, 1448 × 1136, `04 Accountant`, render
+    `designs/renders/management-reports-cost-trend-route-margin-variances.png`,
+    2896 × 2272 at scale 2) and the parity record
+    `management-reports-cost-trend-route-margin-variances.md`.
+  - The screen is read-only: three stats (`Cost per good bag`, `Route gross
+    margin`, `Open variance`), the cost-trend table over
+    `GET /reports/cost-trend?from&to`, the route-margin table over
+    `GET /reports/route-margin?from&to` and the open-variance table over
+    `GET /reports/open-variances?asOf`. No cards, no CSRF mutation; the period
+    is the business date's month (`from` = first of the month of `asOf`, `to`
+    = `asOf`). All three routes check `Reporting.Reports.Read`.
+  - The live screen reads only existing events: cost trend sums
+    `production_run_cost_lines` per `production_runs` row and blends
+    `totalCost / goodBags`; route margin reads posted `sale_documents` and
+    `sale_document_batches` per `trip_settlements` trip grouped by
+    `dispatch_load_outs.route_name`; open variances LEFT JOIN
+    `approval_decisions` (`kind = 'variance'`) and call an outcome `approved`
+    or `resolved` resolved, everything else open. No new table, migration or
+    route was needed.
+  - The frame fixture is the end state of
+    `tests/Chiga.Tests/ManagementReportingTests.cs`: runs `R-M1`/`R-M2`
+    (`B-M1`/`B-M2`, 150 good bags, `960.00`, `6.00`/`7.20` per bag, blended
+    `6.40`), routes `ASH-01`/`ASH-02` (`840.00` revenue, `420.00` margin,
+    `50.00%`), variances `T-M1` open (`−50.00`) and `T-M2` resolved as
+    `AD-M2` by `Auntie Akos` (`20.00`).
+  - **Placement:** the item is on the accountant rail only even though the
+    owner seed also holds `Reporting.Reports.Read`; the owner's `Reports`
+    item stays the document catalogue and a second owner rail row would grow
+    fourteen owner frames for no new capability. The worker router admits any
+    holder of the grant.
+  - **Divergences recorded:** the chip is derived from the three register
+    counts; the `Margin %` footer is blank (the contract has no blended
+    percentage); the returned footer sums row `returnedBags` (no returned
+    total in `RouteMarginResponse`); captions render the compact month range
+    `1–31 Dec 2026` via `compactRangeLabel`.
+- **Evidence:** `python3 designs/build.py` → `651 identities hold`,
+  `18,905 commands`; design gate PASS — 137 frames audited/measured, 137 on
+  8 pages, no painted overlaps, `heights.json` in sync, 17,464 nodes;
+  `python3 scripts/parity-audit.py` → `PARITY AUDIT PASS — 137 frames · 123
+  records · 1341 verdict rows · 198 renders · 0 missing rows · 0 invented
+  rows`; `python3 scripts/copy-audit.py` → 1,258 state words · 133 refusal
+  literals · 0 findings; `python3 scripts/ui-contract.py` → `UI CONTRACT
+  PASS` (291 worker routes · 132 static + 53 templated client paths · 5
+  dynamic call sites · 69 rail items · 50 `SCREENS` entries · 31 grants ·
+  126 body keys against 253 `*Request` fields); `node
+  scripts/run-ui-tests.mjs` → 16/16 pass (`tests/ui/screens-reports.test.mjs`
+  adds the two report tests). No C# or worker-wasm rebuild was needed:
+  `screens.js` and `app.js` are static assets.
