@@ -4465,3 +4465,32 @@ remaining CLI/API until those routes are auth-gated.
 - **Revisit trigger:** when a finance module gains a write, add its card and a
   parity row rather than a second frame; expect accountant rail additions to
   grow the same ten rail-driven frames by 40 px.
+
+## CHIGA-D-103 · `Tax filings` is a third accountant Tax screen; the frame fixture is the filed end state, the live test files from a real run
+- **Evidence:** both filing routes (`POST /tax-breadth/paye?period=…`, `POST
+  /tax-breadth/corporate`) check `Reporting.TaxReturn.File`, which only the
+  accountant role seed holds; the reads check `Reporting.TaxReturn.Read`. The
+  accountant `Tax` group gained `Tax filings` after `Tax register`: ten
+  rail-driven accountant frames grew 1024 → 1064 and were re-exported at 2896 ×
+  2128, and `36 Day close · blocked` (1060 → 1064) and `39 Tax return ·
+  December 2026` (1028 → 1064) grew with the rail. The frame's fixture is the
+  end state of `TaxBreadthTests` (PAYE `2026-12` filed as `PAYE-0001` on
+  `1,000.00` gross / `120.00` withheld; corporate `2026` filed as `CIT-0001` at
+  `25%` on `1,925.00` taxable = `481.25` tax over `3,000.00` revenue and
+  `1,075.00` expenses). In the live Playwright flow the shop's corporate year
+  has only the payroll expense, so the return reads `−1,075.00` taxable and
+  `0.00` tax before and after filing; the test asserts that, the `25%` rate
+  label and the filed record, not the frame's fixture numbers.
+- **Decision:** one frame `Tax filings · PAYE and corporate` holds the two
+  returns (key/value panels), the two filing tables and the two filing cards;
+  `Tax filings` is the third accountant `Tax` item and `screen_taxfilings` is
+  inserted after `screen_taxregister` (rail rank 16). Both cards render only
+  with the file grant; a filed return still shows its card because the store's
+  refusals (`Payroll tax · already filed`, `Corporate tax · already filed`)
+  explain why. The corporate rate field is entered in basis points (`Rate
+  (bps)`) because the store's contract is bps and the returned labels read
+  `25%`.
+- **Revisit trigger:** when a tax module adds a second period shape (e.g.
+  monthly corporate instalments), widen the same frame's panels before adding a
+  second screen; when a test seeds a shop whose corporate year is expense-only,
+  assert the signed taxable profit rather than the frame's fixture numbers.

@@ -1,6 +1,6 @@
-# 67 Audit trail — parity with `67 Audit trail` (frame 9156)
+# 67 Audit trail — parity with `67 Audit trail` (frame 9183)
 
-**Frames:** `67 Audit trail` (frame 9156; `designs/renders/67.png`)
+**Frames:** `67 Audit trail` (frame 9183; `designs/renders/67.png`)
 
 **Project:** Chiga · **Slice:** W4-05 · **Scope:** design-slice plus the
 read-only audit trail contract: close proof, stored audit rows, derived posted
@@ -8,8 +8,8 @@ record projections, period filter and backup/restore. Interactive filtering UI
 is deferred.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 7552 (page `04 Accountant`); PNG `designs/renders/67.png` (2896 × 2048,
-scale 2; frame 1448 × 1024) exported and inspected 2026-12-18.
+id 7552 (page `04 Accountant`); PNG `designs/renders/67.png` (2896 × 2128,
+scale 2; frame 1448 × 1064) exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/audit[?from=&to=&limit=]`

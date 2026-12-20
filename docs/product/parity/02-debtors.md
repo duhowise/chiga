@@ -1,6 +1,6 @@
-# 02 Debtors — parity with `02 Debtors` (frame 1541)
+# 02 Debtors — parity with `02 Debtors` (frame 1542)
 
-**Frames:** `02 Debtors` (frame 1541; `designs/renders/02.png`)
+**Frames:** `02 Debtors` (frame 1542; `designs/renders/02.png`)
 
 **Project:** Chiga · **Slice:** W4-02 · **Scope:** design-slice plus the live
 receivables register, aging by due date, credit-not-netted display and filter

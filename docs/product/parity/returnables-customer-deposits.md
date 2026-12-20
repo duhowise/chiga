@@ -1,6 +1,6 @@
-# Returnables · customer deposits — parity with `Returnables · customer deposits` (frame 6848)
+# Returnables · customer deposits — parity with `Returnables · customer deposits` (frame 6851)
 
-**Frames:** `Returnables · customer deposits` (frame 6848; `designs/renders/returnables-customer-deposits.png`)
+**Frames:** `Returnables · customer deposits` (frame 6851; `designs/renders/returnables-customer-deposits.png`)
 
 **Project:** Chiga · **Slice:** R-46 (go-live queue) · **Scope:** accountant
 Money screen for returnable containers and customer deposits: who holds
@@ -8,7 +8,7 @@ containers, how much deposit is held, the collect / return ledger, and the two
 posting cards.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 6848 — score 100, 0 findings; PNG
+id 6851 — score 100, 0 findings; PNG
 `designs/renders/returnables-customer-deposits.png` (2896 × 3048, scale 2;
 frame 1448 × 1524) exported and inspected 2026-12-20 (three stats, the custody
 table, the eleven-column ledger table, the two posting cards and the two
@@ -38,7 +38,7 @@ a collect on the sachet line is refused `Returnables · line not returnable`.
 | Title | `Returnables` |
 | Subtitle | `Accountant · returnable containers · customer deposits` |
 | Chip | `2 containers with customers · 100.00 held` |
-| Rail | Accountant: Money `Cash book`, `Returnables` (active), `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books `Reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance`, `Finance` · Tax `Tax return`, `Tax register` · Read only `Settlement` · `Not in this role · production · QA actions` |
+| Rail | Accountant: Money `Cash book`, `Returnables` (active), `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books `Reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance`, `Finance` · Tax `Tax return`, `Tax register`, `Tax filings` · Read only `Settlement` · `Not in this role · production · QA actions` |
 | Stats | `Containers with customers` `2` (`1 customer · 1 container kind`) · `Deposit held` `100.00` (`2 bottles · customer liability`) · `Entries` `2` (`1 collect · 1 return`) |
 | Custody | Caption `Custody · containers with customers`; columns `Customer`, `Product`, `Container`, `With customer`, `Deposit held`; row `Ashaiman Lorry Station Kiosk #4 · 19 L dispenser · bottle · 2 · 100.00`; footer `1 customer` · `2` · `100.00` |
 | Ledger | Caption `Ledger · deposits collected, refunded, forfeited`; columns `Entry`, `Kind`, `Date`, `Customer`, `Container`, `Qty`, `Missing`, `Deposit change`, `Refund`, `Forfeit`, `Movement`; rows `RET-0001 · Collect · 20 Dec 2026 · Ashaiman Lorry Station Kiosk #4 · bottle · 10 · — · 500.00 · — · — · DEP-0001`, `RET-0002 · Return · 20 Dec 2026 · Ashaiman Lorry Station Kiosk #4 · bottle · 6 · 2 · −400.00 · 300.00 · 100.00 · DRF-0002`; footer `2 entries` · `2` · `100.00` · `300.00` · `100.00` |
@@ -70,7 +70,7 @@ a collect on the sachet line is refused `Returnables · line not returnable`.
 | Permissions and CSRF | yes | `Cash.CashBook.Read` on the GET, `Cash.CashBook.Write` on both POSTs and the `X-CSRF-Token` header on mutations; the two posting cards render only with the write grant | present |
 
 - **Missing:** none at R-46 scope; the live screen draws every section, column,
-  field and action on frame 6848.
+  field and action on frame 6851.
 - **Invented:** none literal. Two live states are derived from the contract
   rather than drawn on the frame: the empty ledger (`0` counts, `No containers
   with customers` and `No returnable movements`), and the `Deposit held` note,

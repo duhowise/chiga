@@ -1,6 +1,6 @@
-# 25 Supplier bill · FB-8841 — parity with `25 Supplier bill · FB-8841` (frame 10816)
+# 25 Supplier bill · FB-8841 — parity with `25 Supplier bill · FB-8841` (frame 11078)
 
-**Frames:** `25 Supplier bill · FB-8841` (frame 10816; `designs/renders/25.png`)
+**Frames:** `25 Supplier bill · FB-8841` (frame 11078; `designs/renders/25.png`)
 
 **Project:** Chiga · **Slice:** W2-06, completed in W4-03 · **Scope:** design-slice
 plus supplier bills, supplier register, per-lot bill evidence and the derived

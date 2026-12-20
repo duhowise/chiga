@@ -1,13 +1,13 @@
-# Opening balances · go-live — parity with `Opening balances · go-live` (frame 3596)
+# Opening balances · go-live — parity with `Opening balances · go-live` (frame 3597)
 
-**Frames:** `Opening balances · go-live` (frame 3596; `designs/renders/opening-balances.png`)
+**Frames:** `Opening balances · go-live` (frame 3597; `designs/renders/opening-balances.png`)
 
 **Project:** Chiga · **Slice:** R-43 (go-live queue) · **Scope:** owner Setup
 screen for dated, evidence-backed opening balances (customer debt, supplier
 balance, cash, finished goods) and the go-live lock.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3596 — score 100, 0 findings; PNG `designs/renders/opening-balances.png`
+id 3597 — score 100, 0 findings; PNG `designs/renders/opening-balances.png`
 (2896 × 3944, scale 2; frame 1448 × 1972) exported and inspected 2026-12-19
 (stats row, eight-column documents table with footer, four posting cards and
 the `Go-live lock` card).
@@ -74,7 +74,7 @@ refusal.
 | Ledger backing | — | each document writes the underlying record it names: `sale_documents` `doc_type='opening_invoice'` + line (`OB-CUST-`), `payables_supplier_bills` + line (`OB-SUP-`), `money_movements` `kind='opening'` (`OB-CASH-`), `production_batches` `OPENING-OB-STK-…` (`OB-STK-`); every post appends an audit row (`opening`), the lock appends `opening_lock`; the first posted date pins the go-live date and later posts on another date refuse `Opening · date mismatch`; `OpeningBalanceTests` prove the tied identities (customer debt 150,000; supplier 40,000; cash 500,000; stock 120 × 600 = 72,000; trial-balance difference 0) and the lock | present |
 
 - **Missing:** none at R-43 scope; the live screen draws every section, column,
-  field and action on frame 3596.
+  field and action on frame 3597.
 - **Invented:** none. Two live states are derived from the contract rather than
   drawn on the open frame: the panel chip `Go-live · locked` and the
   `Locked {date} · {actor}` note when `OpeningSummaryResponse.locked` is true.

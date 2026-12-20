@@ -1,13 +1,13 @@
-# Replenishment · materials and purchase orders — parity with `Replenishment · materials and purchase orders` (frame 4405)
+# Replenishment · materials and purchase orders — parity with `Replenishment · materials and purchase orders` (frame 4406)
 
-**Frames:** `Replenishment · materials and purchase orders` (frame 4405; `designs/renders/replenishment-materials-purchase-orders.png`)
+**Frames:** `Replenishment · materials and purchase orders` (frame 4406; `designs/renders/replenishment-materials-purchase-orders.png`)
 
 **Project:** Chiga · **Slice:** R-48 (go-live queue) · **Scope:** supervisor
 Operations screen for material cover, the replenishment settings, purchase
 orders and the goods-received link that clears a low-cover alert.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 4405 — score 100, 0 findings; PNG
+id 4406 — score 100, 0 findings; PNG
 `designs/renders/replenishment-materials-purchase-orders.png` (2896 × 3280,
 scale 2; frame 1448 × 1640) exported and inspected 2026-12-20 (three stats, the
 nine-column materials table with its footer, the nine-column purchase orders
@@ -77,7 +77,7 @@ and the cleared alert.
 | Permissions and CSRF | yes | `Stock.GoodsReceived.Read` on every GET, `Stock.GoodsReceived.Write` on every POST and the `X-CSRF-Token` header on mutations; the four cards render only with the write grant | present |
 
 - **Missing:** none at R-48 scope; the live screen draws every section, column,
-  field and action on frame 4405.
+  field and action on frame 4406.
 - **Invented:** none literal. Three live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts, `—` dates,
   `No materials watched`), plural notes (`{n} materials`, `{n} orders`), and

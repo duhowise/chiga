@@ -2666,6 +2666,115 @@ test('Finance raises a recurring rent, registers an asset, posts depreciation an
     expect(pageErrors).toEqual([]);
 });
 
+test('Tax filings draw PAYE from the payroll runs and corporate tax from profit, then file and lock both returns', async ({ page }) => {
+    const { tenant, owner } = await onboard('taxfile');
+    const accountantLogin = `accountant@${unique('comfort')}.local`;
+    const accountant = await addUser(owner, tenant, 'Comfort Boateng', accountantLogin, 'accountant');
+    const accounts = await accountant.request('GET', `/api/v1/tenants/${tenant}/money/accounts`);
+    expect(accounts.status).toBe(200);
+    const payAccount = (accounts.body.accounts ?? [])[0]?.code;
+    expect(payAccount, 'a money account exists').toBeTruthy();
+    const today = new Date().toISOString().slice(0, 10);
+    const periodKey = today.slice(0, 7);
+    const year = today.slice(0, 4);
+    const employee = await owner.request('POST', `/api/v1/tenants/${tenant}/payroll/employees`, {
+        code: 'E-01', name: 'Yaw Supervisor', payBasis: 'monthly', rateMinor: 100000,
+    });
+    expect(employee.status, JSON.stringify(employee.body)).toBe(200);
+    const run = await owner.request('POST', `/api/v1/tenants/${tenant}/payroll/runs`, {
+        runNo: 'PR-0001', periodKey, businessDate: today, payAccountCode: payAccount,
+        note: 'December payroll',
+        lines: [{
+            employeeCode: 'E-01', daysWorked: 22, grossMinor: 100000,
+            deductions: [{ code: 'PAYE', label: 'PAYE', amountMinor: 12000 }],
+            employerContributions: [{ code: 'SSNIT-ER', label: 'Employer SSNIT', amountMinor: 7500 }],
+        }],
+    });
+    expect(run.status, JSON.stringify(run.body)).toBe(200);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, accountantLogin);
+    await openRail(page, 'Tax filings');
+    await expect(page.locator('.header-title')).toHaveText('Tax filings');
+    await expect(page.locator('.stat-card', { hasText: 'PAYE tax withheld' })).toContainText('120.00');
+    await expect(page.locator('.stat-card', { hasText: 'Corporate tax' })).toContainText('0.00');
+    await expect(page.locator('.stat-card', { hasText: 'Filings' })).toContainText('0');
+    const payePanel = panelByTitle(page, 'PAYE return');
+    await expect(payePanel).toContainText('1,000.00');
+    await expect(payePanel).toContainText('120.00');
+    await expect(payePanel).toContainText('75.00');
+    await expect(payePanel).toContainText('Not filed');
+    const corporatePanel = panelByTitle(page, 'Corporate tax return');
+    await expect(corporatePanel).toContainText('1,075.00');
+    await expect(corporatePanel).toContainText('Not filed');
+    await expect(panelByTitle(page, 'PAYE filings')).toContainText('No PAYE filings');
+    await expect(panelByTitle(page, 'Corporate filings')).toContainText('No corporate filings');
+
+    const payeForm = await openDetails(page, 'File a PAYE return');
+    await payeForm.getByLabel('Period key', { exact: true }).fill(periodKey);
+    await submitAndWait(page, payeForm.getByRole('button', { name: 'File PAYE' }), {
+        post: '/tax-breadth/paye',
+        get: '/tax-breadth/paye',
+    });
+    await expect(payePanel).toContainText('PAYE-0001 · filed');
+    const payeFilings = panelByTitle(page, 'PAYE filings');
+    const payeRow = payeFilings.locator('tbody tr', { hasText: 'PAYE-0001' });
+    await expect(payeRow.locator('td').nth(1)).toHaveText(periodKey);
+    await expect(payeRow.locator('td').nth(2)).toHaveText('1,000.00');
+    await expect(payeRow.locator('td').nth(3)).toHaveText('120.00');
+    await expect(page.locator('.stat-card', { hasText: 'Filings' })).toContainText('1');
+
+    const corporateForm = await openDetails(page, 'File a corporate tax return');
+    await corporateForm.getByLabel('Year', { exact: true }).fill(year);
+    await corporateForm.getByLabel('Rate (bps)', { exact: true }).fill('2500');
+    await corporateForm.getByLabel('Note', { exact: true }).fill('annual return');
+    await submitAndWait(page, corporateForm.getByRole('button', { name: 'File corporate tax' }), {
+        post: '/tax-breadth/corporate',
+        get: '/tax-breadth/corporate',
+    });
+    await expect(corporatePanel).toContainText('25%');
+    await expect(corporatePanel).toContainText('CIT-0001 · filed');
+    await expect(corporatePanel).toContainText('annual return');
+    const corporateFilings = panelByTitle(page, 'Corporate filings');
+    const corporateRow = corporateFilings.locator('tbody tr', { hasText: 'CIT-0001' });
+    await expect(corporateRow.locator('td').nth(1)).toHaveText(year);
+    await expect(corporateRow.locator('td').nth(5)).toHaveText('25%');
+    await expect(corporateRow.locator('td').nth(7)).toHaveText('annual return');
+    await expect(page.locator('.stat-card', { hasText: 'Filings' })).toContainText('2');
+
+    const payeAgain = await accountant.request('POST', `/api/v1/tenants/${tenant}/tax-breadth/paye?period=${periodKey}`);
+    expect(payeAgain.status).toBe(409);
+    expect(payeAgain.body.error).toBe('Payroll tax · already filed');
+    const corporateAgain = await accountant.request('POST', `/api/v1/tenants/${tenant}/tax-breadth/corporate`, {
+        year, taxRateBps: 1000, note: 'second attempt',
+    });
+    expect(corporateAgain.status).toBe(409);
+    expect(corporateAgain.body.error).toBe('Corporate tax · already filed');
+
+    const paye = await accountant.request('GET', `/api/v1/tenants/${tenant}/tax-breadth/paye?period=${periodKey}`);
+    expect(paye.status).toBe(200);
+    expect(paye.body.filed).toBe(true);
+    expect(paye.body.filingNo).toBe('PAYE-0001');
+    expect(paye.body.grossMinor).toBe(100000);
+    expect(paye.body.taxWithheldMinor).toBe(12000);
+    expect(paye.body.runCount).toBe(1);
+    const corporate = await accountant.request('GET', `/api/v1/tenants/${tenant}/tax-breadth/corporate?year=${year}`);
+    expect(corporate.status).toBe(200);
+    expect(corporate.body.filed).toBe(true);
+    expect(corporate.body.filingNo).toBe('CIT-0001');
+    expect(corporate.body.taxRateBps).toBe(2500);
+    expect(corporate.body.rateLabel).toBe('25%');
+    expect(corporate.body.expensesMinor).toBe(107500);
+    expect(corporate.body.taxableProfitMinor).toBe(-107500);
+    expect(corporate.body.taxMinor).toBe(0);
+    const filings = await accountant.request('GET', `/api/v1/tenants/${tenant}/tax-breadth/filings`);
+    expect(filings.status).toBe(200);
+    expect(filings.body.payeFilings.length).toBe(1);
+    expect(filings.body.corporateFilings.length).toBe(1);
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

@@ -1,13 +1,13 @@
-# 115 Utilities · November 2026 · bill arrived — parity with `115 Utilities · November 2026 · bill arrived` (frame 7613)
+# 115 Utilities · November 2026 · bill arrived — parity with `115 Utilities · November 2026 · bill arrived` (frame 7624)
 
-**Frames:** `115 Utilities · November 2026 · bill arrived` (frame 7613; `designs/renders/115.png`)
+**Frames:** `115 Utilities · November 2026 · bill arrived` (frame 7624; `designs/renders/115.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 bill-arrived view: the accrual is reversed by the water bill, a separate
 difference document records the 4.00 variance and the utility expense ties.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 6574 (page `06 Decision detail`); PNG `designs/renders/115.png`
+id 6575 (page `06 Decision detail`); PNG `designs/renders/115.png`
 (2896 × 2656, scale 2; frame 1448 × 1328) exported and inspected 2026-12-18.
 **Worker evidence:** `POST /payables/bills` FB-8921 triggers
 `EnsureAccrualReversal`; `GET /utilities?month=2026-11&asOf=2027-01-10`;

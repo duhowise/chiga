@@ -959,7 +959,7 @@ NAV = {
                               "Statements", "Rider variance", "Finance"]),
                    # A return is filed, not read: it belongs to the accountant and
                    # it is the only surface that computes tax over a period.
-                   ("Tax", ["Tax return", "Tax register"]),
+                   ("Tax", ["Tax return", "Tax register", "Tax filings"]),
                    ("Read only", ["Settlement"])],
     # The platform operator is host-level: a shop's ledger and its users are
     # not on this rail; it carries the registry, tenant health and the ops
@@ -1062,6 +1062,7 @@ PAGE_OF = {
     "39 Tax return · December 2026": "04 Accountant",
     "51 Period close · December 2026": "04 Accountant",
     "Finance · recurring · assets · loans": "04 Accountant",
+    "Tax filings · PAYE and corporate": "04 Accountant",
     "52 Approval decision · AD-0001": "06 Documents",
     "Variance resolution": "06 Documents",
     "53 Recall · RC-0001": "06 Documents",
@@ -7709,6 +7710,95 @@ def screen_finance():
     return page
 
 
+def screen_taxfilings():
+    """PAYE from the period's payroll runs, corporate tax from the year's
+    profit, and the filed returns. Frame: `Tax filings · PAYE and corporate`
+    on `04 Accountant`.
+    """
+    page, main = desktop(
+        "Tax filings · PAYE and corporate", "Tax filings",
+        "Accountant · PAYE from payroll · corporate tax from profit · filings",
+        "1 PAYE period · 1 corporate year", "accountant", "Tax filings", 1780)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "PAYE tax withheld", 365, 144, "PAYE tax withheld", fmt(12_000),
+         f"2026-12 · 1 run · gross {fmt(100_000)}")
+    stat(row, "Corporate tax", 365, 144, "Corporate tax", fmt(48_125),
+         f"2026 · 25% · taxable {fmt(192_500)}")
+    stat(row, "Filings", 366, 144, "Filings", "2", "1 PAYE · 1 corporate")
+
+    paye = card(main, "PAYE return", 1144, 0, gap=8)
+    label(paye, "PAYE return · 2026-12")
+    kv_row(paye, 1104, "Period", "1 Dec 2026 – 31 Dec 2026", vw=260)
+    kv_row(paye, 1104, "Gross", fmt(100_000), vw=260)
+    kv_row(paye, 1104, "Tax withheld", fmt(12_000), vw=260, weight=600)
+    kv_row(paye, 1104, "Deductions", fmt(12_000), vw=260)
+    kv_row(paye, 1104, "Employer cost", fmt(7_500), vw=260)
+    kv_row(paye, 1104, "Runs", "1", vw=260)
+    kv_row(paye, 1104, "Filing", "PAYE-0001 · filed", vw=260)
+
+    corp = card(main, "Corporate tax return", 1144, 0, gap=8)
+    label(corp, "Corporate tax · 2026")
+    kv_row(corp, 1104, "Period", "1 Jan 2026 – 31 Dec 2026", vw=260)
+    kv_row(corp, 1104, "Revenue", fmt(300_000), vw=260)
+    kv_row(corp, 1104, "Expenses", fmt(107_500), vw=260)
+    kv_row(corp, 1104, "Taxable profit", fmt(192_500), vw=260, weight=600)
+    kv_row(corp, 1104, "Rate", "25%", vw=260)
+    kv_row(corp, 1104, "Tax", fmt(48_125), vw=260, weight=600)
+    kv_row(corp, 1104, "Filing", "CIT-0001 · filed", vw=260)
+    kv_row(corp, 1104, "Note", "annual return", vw=260)
+
+    text(main, "PAYE filings · 1 filing", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    paye_cols = [("Filing", 100, "left"), ("Period", 90, "left"),
+                 ("Gross", 110, "right"), ("Tax withheld", 110, "right"),
+                 ("Filed by", 140, "left"), ("Filed at", 150, "left")]
+    paye_rows = [
+        ("PAYE-0001", "2026-12", fmt(100_000), fmt(12_000), "Comfort Boateng",
+         "31 Dec 2026"),
+    ]
+    table(main, 1144, paye_cols, paye_rows, row_h=44,
+          foot=["1 filing", "", fmt(100_000), fmt(12_000), "", ""])
+
+    text(main, "Corporate filings · 1 filing", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    corp_cols = [("Filing", 100, "left"), ("Year", 80, "left"),
+                 ("Revenue", 110, "right"), ("Expenses", 110, "right"),
+                 ("Taxable", 110, "right"), ("Rate", 70, "right"),
+                 ("Tax", 100, "right"), ("Note", 140, "left")]
+    corp_rows = [
+        ("CIT-0001", "2026", fmt(300_000), fmt(107_500), fmt(192_500), "25%",
+         fmt(48_125), "annual return"),
+    ]
+    table(main, 1144, corp_cols, corp_rows, row_h=44,
+          foot=["1 filing", "", fmt(300_000), fmt(107_500), fmt(192_500), "",
+                fmt(48_125), ""])
+
+    text(main, "PAYE comes from the posted payroll runs of the period; corporate "
+         "tax comes from the year's profit — a filed return is locked", "micro",
+         400, "muted-foreground", w=1144)
+
+    def filing_card(name, fields, action_label, action_w):
+        c = card(main, name, 1144, 0, gap=8)
+        label(c, name)
+        form_field_grid(c, fields, 1104, cols=4, gap=16, row_gap=12)
+        bar = actions(c, [(action_label, "primary", action_w)], w=1104)
+        link(bar[action_label], "Tax filings · PAYE and corporate",
+             "Tax filings")
+
+    filing_card("File PAYE", [
+        ("Period key", "2026-12", "input", "left"),
+    ], "File PAYE", 120)
+
+    filing_card("File corporate tax", [
+        ("Year", "2026", "input", "left"),
+        ("Rate (bps)", "2500", "input", "right"),
+        ("Note", "annual return", "input", "left"),
+    ], "File corporate tax", 180)
+    return page
+
+
 def screen_product_lines():
     page, main = desktop("31 Product lines", "Product lines · configuration",
                          "Unit and grammar per line",
@@ -12189,7 +12279,7 @@ def main():
                screen_dayclose_blocked, screen_dayclose_closed, screen_period,
                screen_ledger, screen_trial, screen_audit,
                screen_statements, screen_variance, screen_finance,
-               screen_taxreturn, screen_taxregister,
+               screen_taxreturn, screen_taxregister, screen_taxfilings,
                screen_rider, screen_rider_pin, screen_rider_states,
                screen_document_receipt, screen_document_invoice, screen_creditnote,
                screen_document_bill, screen_document_issue,

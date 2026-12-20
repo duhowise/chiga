@@ -1,6 +1,6 @@
-# 64 Riders · roster — parity with `64 Riders · roster` (frame 3078)
+# 64 Riders · roster — parity with `64 Riders · roster` (frame 3079)
 
-**Frames:** `64 Riders · roster` (frame 3078; `designs/renders/64.png`)
+**Frames:** `64 Riders · roster` (frame 3079; `designs/renders/64.png`)
 
 **Project:** Chiga · **Slice:** W1-04 · **Scope:** design-slice plus the rider
 roster, optional login link and retirement contract. W0-04 delivered the
@@ -8,7 +8,7 @@ generic PWA shell; the interactive roster screen lands with the configuration
 UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3078 — score 100, 0 findings; PNG `designs/renders/64.png` (2896 × 2912,
+id 3079 — score 100, 0 findings; PNG `designs/renders/64.png` (2896 × 2912,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner`.

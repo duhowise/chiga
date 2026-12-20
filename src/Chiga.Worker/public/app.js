@@ -52,7 +52,7 @@
             groups: [
                 ['Money', ['Cash book', 'Returnables', 'Debtors', 'Payables', 'Utilities', 'Day close', 'Period close']],
                 ['Books', ['Reports', 'Ledger', 'Trial balance', 'Audit trail', 'Statements', 'Rider variance', 'Finance']],
-                ['Tax', ['Tax return', 'Tax register']],
+                ['Tax', ['Tax return', 'Tax register', 'Tax filings']],
                 ['Read only', ['Settlement']],
             ],
         },

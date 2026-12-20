@@ -1263,3 +1263,26 @@ pages with no painted overlaps, `DESIGN GATE PASS` (17,943 generator commands,
 frames · 120 records · 1,281 verdict rows · 195 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-50 adds the accountant `Tax filings` screen: the new frame `Tax filings · PAYE
+and corporate` (id 10330, 1448 × 1680, `04 Accountant`, render
+`tax-filings-paye-corporate.png`, 2896 × 3360 at scale 2) draws the three stats
+(`PAYE tax withheld`, `Corporate tax`, `Filings`), the PAYE and corporate return
+cards, the PAYE and corporate filings tables, the lock note and the two filing
+cards (`File PAYE`, `File corporate tax`). The accountant `Tax` group gains
+`Tax filings` after `Tax register` and the frame is inserted after
+`screen_taxregister` so `04 Accountant` still reads in rail order: the ten
+rail-driven accountant frames grew 1024 → 1064 and two more grew into the rail
+(`36 Day close · blocked` 1060 → 1064, `39 Tax return · December 2026`
+1028 → 1064); all twelve renders were re-exported at 2896 × 2128. The screen
+sits on the accountant rail because both filing routes require
+`Reporting.TaxReturn.File`; the fixtures are the end state of `TaxBreadthTests`.
+Parity record `tax-filings-paye-corporate.md` covers the 135th frame.
+
+R-50 gate: **651 identities hold**, 135 frames audited per frame with 0
+findings, 135 screens measured with `heights.json` in sync, 135 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (18,244 generator commands,
+16,889 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 135
+frames · 121 records · 1,299 verdict rows · 196 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).

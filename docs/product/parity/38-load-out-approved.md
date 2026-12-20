@@ -1,6 +1,6 @@
-# 38 Load-out · approved — parity with `38 Load-out · approved` (frame 4826)
+# 38 Load-out · approved — parity with `38 Load-out · approved` (frame 4827)
 
-**Frames:** `38 Load-out · approved` (frame 4826; `designs/renders/38.png`)
+**Frames:** `38 Load-out · approved` (frame 4827; `designs/renders/38.png`)
 
 **Project:** Chiga · **Slice:** W3-01 design, completed by W3-04 decision · **Scope:**
 design-slice plus the live approved-load projection. The owner credit-override

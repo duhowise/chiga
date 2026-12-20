@@ -7786,6 +7786,169 @@
         return screen;
     }
 
+    async function renderTaxFilings(ctx) {
+        const periodKey = String(ctx.businessDate || new Date().toISOString().slice(0, 7)).slice(0, 7);
+        const year = periodKey.slice(0, 4);
+        const [paye, corporate, filingsData] = await Promise.all([
+            api(ctx, withQuery('/tax-breadth/paye', { period: periodKey })),
+            api(ctx, withQuery('/tax-breadth/corporate', { year })),
+            api(ctx, '/tax-breadth/filings'),
+        ]);
+        const payeFilings = filingsData.payeFilings ?? [];
+        const corporateFilings = filingsData.corporateFilings ?? [];
+        const canFile = hasGrant(ctx, 'Reporting.TaxReturn.File');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Tax filings · PAYE and corporate'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            {
+                label: 'PAYE tax withheld',
+                value: plainMoney(paye.taxWithheldMinor),
+                note: `${paye.periodKey ?? periodKey} · ${qty(paye.runCount)} run · gross ${plainMoney(paye.grossMinor)}`,
+            },
+            {
+                label: 'Corporate tax',
+                value: plainMoney(corporate.taxMinor),
+                note: `${corporate.year ?? year} · ${corporate.rateLabel ?? '0%'} · taxable ${plainMoney(corporate.taxableProfitMinor)}`,
+            },
+            {
+                label: 'Filings',
+                value: qty(payeFilings.length + corporateFilings.length),
+                note: `${qty(payeFilings.length)} PAYE · ${qty(corporateFilings.length)} corporate`,
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const payePanel = panel('PAYE return', {
+            subtitle: `PAYE return · ${paye.periodKey ?? periodKey}`,
+        });
+        payePanel.append(kv([
+            { label: 'Period', value: `${dateLabel(paye.periodStart)} – ${dateLabel(paye.periodEnd)}` },
+            { label: 'Gross', value: plainMoney(paye.grossMinor) },
+            { label: 'Tax withheld', value: plainMoney(paye.taxWithheldMinor) },
+            { label: 'Deductions', value: plainMoney(paye.deductionMinor) },
+            { label: 'Employer cost', value: plainMoney(paye.employerCostMinor) },
+            { label: 'Runs', value: qty(paye.runCount) },
+            { label: 'Filing', value: paye.filed ? `${paye.filingNo} · filed` : 'Not filed' },
+        ]));
+        screen.append(payePanel);
+
+        const corporatePanel = panel('Corporate tax return', {
+            subtitle: `Corporate tax · ${corporate.year ?? year}`,
+        });
+        corporatePanel.append(kv([
+            { label: 'Period', value: `${dateLabel(corporate.periodStart)} – ${dateLabel(corporate.periodEnd)}` },
+            { label: 'Revenue', value: plainMoney(corporate.revenueMinor) },
+            { label: 'Expenses', value: plainMoney(corporate.expensesMinor) },
+            { label: 'Taxable profit', value: plainMoney(corporate.taxableProfitMinor) },
+            { label: 'Rate', value: corporate.rateLabel ?? '0%' },
+            { label: 'Tax', value: plainMoney(corporate.taxMinor) },
+            { label: 'Filing', value: corporate.filed ? `${corporate.filingNo} · filed` : 'Not filed' },
+            { label: 'Note', value: corporate.note ?? '—' },
+        ]));
+        screen.append(corporatePanel);
+
+        const payeFilingsPanel = panel('PAYE filings', {
+            subtitle: `PAYE filings · ${qty(payeFilings.length)} ${payeFilings.length === 1 ? 'filing' : 'filings'}`,
+        });
+        payeFilingsPanel.append(table(
+            [
+                { label: 'Filing', key: 'filingNo' },
+                { label: 'Period', key: 'periodKey' },
+                { label: 'Gross', align: 'num', render: (row) => plainMoney(row.grossMinor) },
+                { label: 'Tax withheld', align: 'num', render: (row) => plainMoney(row.taxWithheldMinor) },
+                { label: 'Filed by', key: 'filedBy' },
+                { label: 'Filed at', render: (row) => dateLabel(row.filedAt) },
+            ],
+            payeFilings,
+            {
+                empty: 'No PAYE filings',
+                footer: {
+                    Filing: `${qty(payeFilings.length)} ${payeFilings.length === 1 ? 'filing' : 'filings'}`,
+                    Gross: plainMoney(payeFilings.reduce((sum, row) => sum + (row.grossMinor ?? 0), 0)),
+                    'Tax withheld': plainMoney(payeFilings.reduce((sum, row) => sum + (row.taxWithheldMinor ?? 0), 0)),
+                },
+            },
+        ));
+        screen.append(payeFilingsPanel);
+
+        const corporateFilingsPanel = panel('Corporate filings', {
+            subtitle: `Corporate filings · ${qty(corporateFilings.length)} ${corporateFilings.length === 1 ? 'filing' : 'filings'}`,
+        });
+        corporateFilingsPanel.append(table(
+            [
+                { label: 'Filing', key: 'filingNo' },
+                { label: 'Year', key: 'year' },
+                { label: 'Revenue', align: 'num', render: (row) => plainMoney(row.revenueMinor) },
+                { label: 'Expenses', align: 'num', render: (row) => plainMoney(row.expensesMinor) },
+                { label: 'Taxable', align: 'num', render: (row) => plainMoney(row.taxableProfitMinor) },
+                { label: 'Rate', align: 'num', render: (row) => `${(Number(row.taxRateBps ?? 0) / 100).toFixed(0)}%` },
+                { label: 'Tax', align: 'num', render: (row) => plainMoney(row.taxMinor) },
+                { label: 'Note', render: (row) => row.note ?? '—' },
+            ],
+            corporateFilings,
+            {
+                empty: 'No corporate filings',
+                footer: {
+                    Filing: `${qty(corporateFilings.length)} ${corporateFilings.length === 1 ? 'filing' : 'filings'}`,
+                    Revenue: plainMoney(corporateFilings.reduce((sum, row) => sum + (row.revenueMinor ?? 0), 0)),
+                    Expenses: plainMoney(corporateFilings.reduce((sum, row) => sum + (row.expensesMinor ?? 0), 0)),
+                    Taxable: plainMoney(corporateFilings.reduce((sum, row) => sum + (row.taxableProfitMinor ?? 0), 0)),
+                    Tax: plainMoney(corporateFilings.reduce((sum, row) => sum + (row.taxMinor ?? 0), 0)),
+                },
+            },
+        ));
+        screen.append(corporateFilingsPanel);
+
+        screen.append(panel('Lock rule', {
+            note: "PAYE comes from the posted payroll runs of the period; corporate tax comes from the year's profit — a filed return is locked",
+        }));
+
+        if (!canFile) {
+            return screen;
+        }
+        const post = async (path, body) => {
+            const init = { method: 'POST' };
+            if (body !== undefined) {
+                init.body = body;
+            }
+            await api(ctx, path, init);
+            ctx.refresh();
+        };
+
+        const payeCard = panel('File PAYE');
+        payeCard.append(collapsibleForm(
+            'File a PAYE return',
+            [
+                { key: 'periodKey', label: 'Period key', required: true, value: periodKey },
+            ],
+            'File PAYE',
+            (controls) => post(`/tax-breadth/paye?period=${encodeURIComponent(controls.periodKey.value.trim())}`),
+            feedback,
+        ));
+        screen.append(payeCard);
+
+        const corporateCard = panel('File corporate tax');
+        corporateCard.append(collapsibleForm(
+            'File a corporate tax return',
+            [
+                { key: 'year', label: 'Year', required: true, value: year },
+                { key: 'taxRateBps', label: 'Rate (bps)', type: 'number', min: 0, max: 10000, step: '1', required: true, value: '2500' },
+                { key: 'note', label: 'Note', placeholder: 'annual return' },
+            ],
+            'File corporate tax',
+            (controls) => post('/tax-breadth/corporate', {
+                year: controls.year.value.trim(),
+                taxRateBps: Math.round(Number(controls.taxRateBps.value)),
+                note: controls.note.value.trim() || null,
+            }),
+            feedback,
+        ));
+        screen.append(corporateCard);
+        return screen;
+    }
+
     const CONSIGNMENT_STATUS_LABELS = {
         open: 'Open',
         'part-settled': 'Part-settled',
@@ -8543,6 +8706,7 @@
         'Statement imports': renderStatementImports,
         'Replenishment': renderReplenishment,
         'Finance': renderFinance,
+        'Tax filings': renderTaxFilings,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,

@@ -1,6 +1,6 @@
-# 14 General ledger — parity with `14 General ledger` (frame 8806)
+# 14 General ledger — parity with `14 General ledger` (frame 8829)
 
-**Frames:** `14 General ledger` (frame 8806; `designs/renders/14.png`)
+**Frames:** `14 General ledger` (frame 8829; `designs/renders/14.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the derived
 general ledger read contract: account list, account movement rows, control
@@ -8,7 +8,7 @@ checks and the empty-movement note. Nothing is posted as a journal.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 id 7210 (page `04 Accountant`) — 0 findings; PNG `designs/renders/14.png`
-(2896 × 2048, scale 2; frame 1448 × 1024) re-exported and inspected 2026-12-18.
+(2896 × 2128, scale 2; frame 1448 × 1064) re-exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/ledger/accounts?asOf=2026-12-01`

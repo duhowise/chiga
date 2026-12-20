@@ -1,13 +1,13 @@
-# 39 Tax return — parity with `39 Tax return · December 2026` (frame 9974)
+# 39 Tax return — parity with `39 Tax return · December 2026` (frame 10009)
 
-**Frames:** `39 Tax return · December 2026` (frame 9974; `designs/renders/39.png`)
+**Frames:** `39 Tax return · December 2026` (frame 10009; `designs/renders/39.png`)
 
 **Project:** Chiga · **Slice:** W4-04 · **Scope:** design-slice plus the tax
 return read contract, configured ordered parts, input tax and filing lock. The
 interactive screen and links are the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 7965 (page `04 Accountant`); PNG `designs/renders/39.png` (2896 × 2056,
+id 7965 (page `04 Accountant`); PNG `designs/renders/39.png` (2896 × 2128,
 scale 2; frame 1448 × 1028) exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.

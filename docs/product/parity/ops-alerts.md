@@ -1,6 +1,6 @@
-# Ops · alerts — parity with `Ops · alerts` (frame 15712) and `Ops · alerts · empty` (frame 15803)
+# Ops · alerts — parity with `Ops · alerts` (frame 15974) and `Ops · alerts · empty` (frame 16065)
 
-**Frames:** `Ops · alerts` (frame 15712; `designs/renders/ops-alerts.png`) · `Ops · alerts · empty` (frame 15803; `designs/renders/ops-alerts-empty.png`)
+**Frames:** `Ops · alerts` (frame 15974; `designs/renders/ops-alerts.png`) · `Ops · alerts · empty` (frame 16065; `designs/renders/ops-alerts-empty.png`)
 
 **Project:** Chiga · **Slice:** W6-02 · **Scope:** design-slice plus the Worker
 contract — the platform ops inbox is served by the tenant DO and the platform
