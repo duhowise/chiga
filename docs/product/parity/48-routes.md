@@ -1,6 +1,6 @@
-# 48 Routes — parity with `48 Routes` (frame 2581) and `95 Record a route` (frame 13732)
+# 48 Routes — parity with `48 Routes` (frame 2582) and `95 Record a route` (frame 14010)
 
-**Frames:** `48 Routes` (frame 2581; `designs/renders/48.png`) · `95 Record a route` (frame 13732; `designs/renders/95.png`)
+**Frames:** `48 Routes` (frame 2582; `designs/renders/48.png`) · `95 Record a route` (frame 14010; `designs/renders/95.png`)
 
 **Project:** Chiga · **Slice:** W1-04 · **Scope:** design-slice plus the
 versioned route, rider/vehicle assignment and ordered-stop contract. W0-04

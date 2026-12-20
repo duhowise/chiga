@@ -1,6 +1,6 @@
-# 07 Batch traceability — parity with `07 Batch traceability` (frame 5718)
+# 07 Batch traceability — parity with `07 Batch traceability` (frame 5719)
 
-**Frames:** `07 Batch traceability` (frame 5718; `designs/renders/07.png`)
+**Frames:** `07 Batch traceability` (frame 5719; `designs/renders/07.png`)
 
 **Project:** Chiga · **Slice:** W2-04 · **Scope:** design-slice plus the batch
 snapshot, allocation lineage, custody partition and trace contract. Dispatch

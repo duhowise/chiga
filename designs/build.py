@@ -952,8 +952,8 @@ NAV = {
                                    "Devices", "Consignments"])],
     "qa": [("Quality", ["Release queue", "Batches"]),
            ("Read only", ["Production"])],
-    "accountant": [("Money", ["Cash book", "Debtors", "Payables", "Utilities",
-                              "Day close", "Period close"]),
+    "accountant": [("Money", ["Cash book", "Returnables", "Debtors", "Payables",
+                              "Utilities", "Day close", "Period close"]),
                    ("Books", ["Reports", "Ledger", "Trial balance", "Audit trail",
                               "Statements", "Rider variance"]),
                    # A return is filed, not read: it belongs to the accountant and
@@ -1045,6 +1045,7 @@ PAGE_OF = {
     "40 Day close · closed": "04 Accountant",
     "36 Day close · blocked": "04 Accountant",
     "10 Cash book": "04 Accountant",
+    "Returnables · customer deposits": "04 Accountant",
     "14 General ledger": "04 Accountant",
     "15 Trial balance": "04 Accountant",
     "67 Audit trail": "04 Accountant",
@@ -7013,6 +7014,105 @@ def screen_cashbook():
     return page
 
 
+def screen_returnables():
+    """Returnable containers and customer deposits: containers with customers,
+    the deposit held against them, and the collect/return ledger. Frame:
+    `Returnables · customer deposits` on `04 Accountant`.
+    """
+    page, main = desktop(
+        "Returnables · customer deposits", "Returnables",
+        "Accountant · returnable containers · customer deposits",
+        "2 containers with customers · 100.00 held", "accountant",
+        "Returnables", 1524)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Containers with customers", 365, 144, "Containers with customers",
+         "2", "1 customer · 1 container kind")
+    stat(row, "Deposit held", 365, 144, "Deposit held", fmt(10_000),
+         "2 bottles · customer liability")
+    stat(row, "Entries", 366, 144, "Entries", "2", "1 collect · 1 return")
+
+    text(main, "Custody · containers with customers", "micro", 500,
+         "muted-foreground", w=1144, upper=True)
+    cust_cols = [("Customer", 360, "left"), ("Product", 220, "left"),
+                 ("Container", 130, "left"), ("With customer", 130, "right"),
+                 ("Deposit held", 140, "right")]
+    cust_rows = [
+        ("Ashaiman Lorry Station Kiosk #4", "19 L dispenser", "bottle", "2",
+         fmt(10_000)),
+    ]
+    table(main, 1144, cust_cols, cust_rows, row_h=44,
+          foot=["1 customer", "", "", "2", fmt(10_000)])
+
+    text(main, "Ledger · deposits collected, refunded, forfeited", "micro",
+         500, "muted-foreground", w=1144, upper=True)
+    mov_cols = [("Entry", 88, "left"), ("Kind", 76, "left"),
+                ("Date", 100, "left"), ("Customer", 178, "left"),
+                ("Container", 96, "left"), ("Qty", 44, "right"),
+                ("Missing", 62, "right"), ("Deposit change", 100, "right"),
+                ("Refund", 78, "right"), ("Forfeit", 76, "right"),
+                ("Movement", 84, "left")]
+    mov_rows = [
+        ("RET-0001", "Collect", "20 Dec 2026",
+         "Ashaiman Lorry Station Kiosk #4", "bottle", "10", "—",
+         fmt(50_000), "—", "—", "DEP-0001"),
+        ("RET-0002", "Return", "20 Dec 2026",
+         "Ashaiman Lorry Station Kiosk #4", "bottle", "6", "2",
+         fmt(-40_000), fmt(30_000), fmt(10_000), "DRF-0002"),
+    ]
+    table(main, 1144, mov_cols, mov_rows, row_h=44,
+          foot=["2 entries", "", "", "", "", "", "2", fmt(10_000),
+                fmt(30_000), fmt(10_000), ""])
+
+    collect = card(main, "Collect deposit", 1144, 0, gap=8)
+    label(collect, "Collect deposit")
+    form_field_grid(collect, [
+        ("Business date", "20 Dec 2026", "date", "left"),
+        ("Customer code", "C-10", "input", "left"),
+        ("Customer name", "Ashaiman Lorry Station Kiosk #4", "input",
+         "left"),
+        ("Product SKU", "DISP-19L", "input", "left"),
+        ("Container kind", "bottle", "input", "left"),
+        ("Quantity", "10", "input", "right"),
+        ("Deposit", "500.00", "input", "right"),
+        ("Account code", "CASH-01", "input", "left"),
+        ("Reference", "DEP-20-01", "input", "left"),
+        ("Evidence", "10 bottles signed out", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    collect_bar = actions(collect, [("Collect deposit", "primary", 168)],
+                          w=1104)
+    link(collect_bar["Collect deposit"], "Returnables · customer deposits",
+         "Returnables")
+
+    give = card(main, "Return containers", 1144, 0, gap=8)
+    label(give, "Return containers")
+    form_field_grid(give, [
+        ("Business date", "20 Dec 2026", "date", "left"),
+        ("Customer code", "C-10", "input", "left"),
+        ("Product SKU", "DISP-19L", "input", "left"),
+        ("Container kind", "bottle", "input", "left"),
+        ("Quantity", "6", "input", "right"),
+        ("Missing quantity", "2", "input", "right"),
+        ("Refund", "300.00", "input", "right"),
+        ("Account code", "CASH-01", "input", "left"),
+        ("Reference", "RET-20-01", "input", "left"),
+        ("Evidence", "6 returned, 2 missing", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    give_bar = actions(give, [("Return containers", "primary", 180)],
+                       w=1104)
+    link(give_bar["Return containers"], "Returnables · customer deposits",
+         "Returnables")
+
+    text(main, "Deposits are cash against a customer-deposit liability; a "
+         "return refunds or forfeits them and never nets against receivables",
+         "micro", 400, "muted-foreground", w=1144)
+    text(main, "A sachet-only line never enters this ledger · a collect on a "
+         "non-returnable line is refused", "micro", 400, "muted-foreground",
+         w=1144)
+    return page
+
+
 # ---------------------------------------------------------------- 11 QA release
 
 def screen_qa():
@@ -7303,8 +7403,8 @@ def screen_product_lines():
     kv_row(today, 520, "Batches", f"{RUN_A['batch']} · {RUN_B['batch']}", vw=200)
     kv_row(today, 520, "Returnable stock", "none", vw=120)
     hairline(today, 520)
-    text(today, "No crate or deposit lane exists yet", "micro", 400,
-         "muted-foreground", w=520)
+    text(today, "Returnable lines carry a container deposit; the sachet line has none",
+         "micro", 400, "muted-foreground", w=520)
 
     bar = actions(main, [("Record a product line", "outline", 196),
                          ("Change a product line", "outline", 196),
@@ -11740,7 +11840,8 @@ def main():
                screen_dispatch, screen_settlement, screen_settlement_a, screen_stock,
                screen_devices, screen_consignments,
                screen_qa, screen_trace, screen_trace_b,
-               screen_cashbook, screen_payables, screen_utilities,
+               screen_cashbook, screen_returnables, screen_payables,
+               screen_utilities,
                screen_utilities_accrued, screen_utilities_bill_arrived,
                screen_utilities_missing, screen_dayclose,
                screen_dayclose_blocked, screen_dayclose_closed, screen_period,

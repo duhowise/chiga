@@ -1,6 +1,6 @@
-# 87 Record a utility schedule — parity with `87 Record a utility schedule` (frame 13230)
+# 87 Record a utility schedule — parity with `87 Record a utility schedule` (frame 13508)
 
-**Frames:** `87 Record a utility schedule` (frame 13230; `designs/renders/87.png`)
+**Frames:** `87 Record a utility schedule` (frame 13508; `designs/renders/87.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 utility schedule write contract. The interactive form is the UI slice.

@@ -4361,3 +4361,33 @@ remaining CLI/API until those routes are auth-gated.
 - **Revisit trigger:** when a row draws a screen whose write grant no role on
   the frame's rail holds, move the frame to a rail whose role does; when
   `ci.sh all` runs, expect the worker to recompile after `build`.
+
+## CHIGA-D-099 · `Returnables` sits on the accountant rail; the stale crate/deposit line lived on `Product lines`, not frame 18
+- **Evidence:** the returnables routes (`GET /returnables`, `POST
+  /returnables/deposits`, `POST /returnables/returns`) check `Cash.CashBook.Read`
+  on the read and `Cash.CashBook.Write` on both writes; the accountant role
+  seed holds both, the owner role holds neither, so an owner-placed screen would
+  have rendered its two tables without the two posting cards. The R-46 job sheet
+  pointed at frame 18 for the line `No crate or deposit lane exists yet`; the
+  exact phrase exists once in the generator, at `designs/build.py` inside
+  `screen_product_lines()` (frame 31 `Product lines`, the `In production` card
+  under `Returnable stock · none`). Frame 18 `Stock position` already tells the
+  truth for a sachet-only shop: lane `Returnables` `n/a`, basis `the sachet
+  line has none`, note `Returnables · none on the sachet line` (grounded in
+  `StockStore.GetPosition`, `ReturnablesTests` asserts both the lane and the
+  sachet refusal `422 Returnables · line not returnable`).
+- **Decision:** `Returnables` is the second accountant `Money` item, after
+  `Cash book` (`ROLES` in `app.js`, `NAV["accountant"]` in `designs/build.py`),
+  and `screen_returnables` is inserted after `screen_cashbook` in the build
+  order so `04 Accountant` reads in rail order. The two posting cards render
+  only with `Cash.CashBook.Write`; a sachet-only shop sees the empty custody
+  and ledger states and the store refuses any collect on a non-returnable line.
+  Frame 31's note now reads `Returnable lines carry a container deposit; the
+  sachet line has none` (the `31-product-lines.md` record and `31.png` render
+  refreshed); frame 18 is unchanged.
+- **Revisit trigger:** when a row adds an accountant rail item, expect the same
+  fan-out as the owner rail: re-measure heights (ten accountant frames grew
+  976 → 984, renders re-exported at 2896 × 1968), re-audit every frame and
+  re-sync frame ids by name across the parity records (129 ids shifted after
+  `10 Cash book`). When a copy job sheet cites a frame, grep the exact phrase
+  first: the frame that carries the words may not be the frame the sheet names.

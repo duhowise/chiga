@@ -1,13 +1,13 @@
-# 65 Shop settings — parity with `65 Shop settings` (frame 3064)
+# 65 Shop settings — parity with `65 Shop settings` (frame 3065)
 
-**Frames:** `65 Shop settings` (frame 3064; `designs/renders/65.png`)
+**Frames:** `65 Shop settings` (frame 3065; `designs/renders/65.png`)
 
 **Project:** Chiga · **Slice:** W1-01 · **Scope:** design-slice plus the
 effective-dated settings contract. W0-04 delivered the generic PWA shell; the
 interactive settings screen lands with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3064 — score 100, 0 findings; PNG `designs/renders/65.png` (2896 × 2832,
+id 3065 — score 100, 0 findings; PNG `designs/renders/65.png` (2896 × 2832,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner`.

@@ -1165,3 +1165,30 @@ pages with no painted overlaps, `DESIGN GATE PASS` (16,557 generator commands,
 frames · 116 records · 1,198 verdict rows · 191 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-46 adds the accountant `Returnables` screen: the new frame `Returnables ·
+customer deposits` (id 6313, 1448 × 1524, `04 Accountant`, render
+`returnables-customer-deposits.png`, 2896 × 3048 at scale 2) draws the three
+stats (`Containers with customers`, `Deposit held`, `Entries`), the custody
+table, the eleven-column ledger table with its footer, the two posting cards
+(`Collect deposit`, `Return containers`) and the ledger / sachet notes. The
+accountant `Money` group gains `Returnables` after `Cash book` and the frame is
+inserted after `screen_cashbook` so `04 Accountant` still reads in rail order:
+the ten rail-driven accountant frames grew 976 → 984 and were re-exported at
+2896 × 1968; all 131 frames were re-audited and the 115 parity records citing
+frame ids were re-synced to the shifted ids. The screen sits on the accountant
+rail because the returnables write routes require `Cash.CashBook.Write`, which
+the accountant holds and the owner does not. Frame 31 `Product lines` had the
+stale line `No crate or deposit lane exists yet` replaced with `Returnable
+lines carry a container deposit; the sachet line has none`; frame 18 `Stock
+position` already states the sachet-only truth (`the sachet line has none`) and
+is unchanged. Parity record `returnables-customer-deposits.md` covers the 131st
+frame.
+
+R-46 gate: **651 identities hold**, 131 frames audited per frame with 0
+findings, 131 screens measured with `heights.json` in sync, 131 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (16,870 generator commands,
+15,663 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 131
+frames · 117 records · 1,215 verdict rows · 192 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).

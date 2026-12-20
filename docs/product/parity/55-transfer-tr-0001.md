@@ -1,6 +1,6 @@
-# 55 Transfer · TR-0001 — parity with `55 Transfer · TR-0001` (frame 11612)
+# 55 Transfer · TR-0001 — parity with `55 Transfer · TR-0001` (frame 11890)
 
-**Frames:** `55 Transfer · TR-0001` (frame 11612; `designs/renders/55.png`)
+**Frames:** `55 Transfer · TR-0001` (frame 11890; `designs/renders/55.png`)
 
 **Project:** Chiga · **Slice:** W4-01 · **Scope:** design-slice plus the posted
 paired-transfer readback contract. Chart codes, device capture and interactive

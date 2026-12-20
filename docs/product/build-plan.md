@@ -618,12 +618,13 @@ Created 2026-12-19 from the full-system go-live review. Rows execute in order; e
 | R-54 · Workerd smokes for R-27–R-36 routes | Only payroll has a workerd smoke; the other nine modules are xUnit-only | `scripts/ci.sh` | New smokes and gates | `sh scripts/ci.sh all` | CI gate | No gate skipped |
 | R-55 · Final gate | Pending rows | — | Full gate set | `sh scripts/ci.sh all` green | — | No claim without evidence |
 
-**Gate status:** rows R-37–R-45 **done** (2026-12-19/20; R-39 backup runs
+**Gate status:** rows R-37–R-46 **done** (2026-12-19/20; R-39 backup runs
 cron-direct per `CHIGA-D-094`; R-41 NetWasm.Sdk 0.17.1 pinned in
 `Chiga.Worker.csproj` per `CHIGA-D-096`; R-44 owner `Payroll` screen and
-`Staff` rail group per `CHIGA-D-097`; R-45 owner `Consignments` screen per
-`CHIGA-D-098`); R-46–R-55 queued.
+`Staff` rail group per `CHIGA-D-097`; R-45 supervisor `Consignments` screen per
+`CHIGA-D-098`; R-46 accountant `Returnables` screen and Product lines copy per
+`CHIGA-D-099`); R-47–R-55 queued.
 Evidence: `dotnet test` 170 green; `smoke-ops` `OPS SMOKE PASS`;
-`run-pwa-tests` 41 passed; `run-acceptance` 35 checks; `design-gate` and
+`run-pwa-tests` 42 passed; `run-acceptance` 35 checks; `design-gate` and
 `parity-audit` PASS; `preflight-deploy.py` reports the 3 real provisioning
 blockers with a 40.9 MiB / 3.99 MiB gzip bundle.

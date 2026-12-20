@@ -50,7 +50,7 @@
             pinned: 'Day close',
             withheld: 'production · QA actions',
             groups: [
-                ['Money', ['Cash book', 'Debtors', 'Payables', 'Utilities', 'Day close', 'Period close']],
+                ['Money', ['Cash book', 'Returnables', 'Debtors', 'Payables', 'Utilities', 'Day close', 'Period close']],
                 ['Books', ['Reports', 'Ledger', 'Trial balance', 'Audit trail', 'Statements', 'Rider variance']],
                 ['Tax', ['Tax return', 'Tax register']],
                 ['Read only', ['Settlement']],

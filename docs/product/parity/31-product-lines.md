@@ -1,6 +1,6 @@
-# 31 Product lines — parity with `31 Product lines` (frame 1833)
+# 31 Product lines — parity with `31 Product lines` (frame 1834)
 
-**Frames:** `31 Product lines` (frame 1833; `designs/renders/31.png`)
+**Frames:** `31 Product lines` (frame 1834; `designs/renders/31.png`)
 
 **Project:** Chiga · **Slice:** W1-02 · **Scope:** design-slice plus the
 product-line grammar and product CRUD contract. W0-04 delivered the generic PWA
@@ -8,7 +8,7 @@ shell; the interactive configuration screen lands with the configuration UI
 slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 1833 — score 100, 0 findings; PNG `designs/renders/31.png` (2896 × 2832,
+id 1834 — score 100, 0 findings; PNG `designs/renders/31.png` (2896 × 2832,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner`.
@@ -27,7 +27,7 @@ smoke `node scripts/smoke-products.mjs`; unit tests
 | Table rows | `Sachet` · `bag` · `30 sachets` · `15 L` · `bags/hour` · `no` · `SACHET-EXEMPT` · `in use`; `Bottled` · `carton` · `12 or 24` · `500 · 750 · 1 500 ml` · `bottles/hour` · `no` · `—` · `not configured`; `19 L dispenser` · `bottle` · `1` · `19 L` · `fills/hour` · `yes` · `—` · `not configured` |
 | Table foot | `3 lines` · `1 in use` · `1 of 3` (Returnable) · `1 of 3` (Tax rate) |
 | Line rules card | Label `Line rules`: `Unit of sale` `bag → carton → bottle`; `Capacity unit` `bags/hour → bottles/hour`; `Returnables` `none → crates and deposits`; `Tax` `1 part → 4 parts` |
-| In production card | Label `In production`: `Runs today · sachet` `2`; `Batches` `B-0412-A · B-0412-B`; `Returnable stock` `none`; `No crate or deposit lane exists yet` |
+| In production card | Label `In production`: `Runs today · sachet` `2`; `Batches` `B-0412-A · B-0412-B`; `Returnable stock` `none`; `Returnable lines carry a container deposit; the sachet line has none` |
 | Actions | `Record a product line`, `Change a product line`, `Record a product`, `Open the price list`, `Open the tax rates` |
 
 ## Verdict
@@ -42,7 +42,7 @@ smoke `node scripts/smoke-products.mjs`; unit tests
 | Configured `Sachet` row | yes | onboarding seeds `sachet` with `bag`, 30 × 500 ml = 15 L, `bags/hour`, non-returnable; the smoke proves the seeded product puts the line `in use` | present |
 | Unconfigured `Bottled` / `19 L dispenser` rows | yes | known codes, labels and derived capacity units are declared by `ProductLineStore.KnownLines`/`CapacityUnits`; the API lists configured lines, and the screen draws the known unconfigured placeholders until each is configured | present (design); placeholder rendering belongs to the configuration UI slice |
 | `Line rules` card | yes | the four rules are the product-line contract: atomic unit grammar, derived capacity unit, returnable flag and per-product tax rate; no second rules table is stored | present (design/domain) |
-| `In production` card | yes | `Runs today · sachet` / `Batches` are production facts read by `06 Production run`, not product-line configuration; returnable stock `none` and the no-crate-lane note describe the W1-02 state | present (design); production counts and returnable lane deferred |
+| `In production` card | yes | `Runs today · sachet` / `Batches` are production facts read by `06 Production run`, not product-line configuration; returnable stock `none` and `Returnable lines carry a container deposit; the sachet line has none` state the sachet line's position and point at the returnable ledger (`Returnables · customer deposits`, R-46) | present (design); production counts are read from `06 Production run` |
 | `Record a product line` / `Change a product line` / `Record a product` actions | yes | `POST /configuration/product-lines`, `PUT /configuration/product-lines/:code` and `POST /configuration/products`; gated by `Configuration.ProductLines.Write` / `Configuration.Products.Write` | present (contract) |
 | `Open the price list` / `Open the tax rates` actions | yes | link targets are drawn in the design; their screens and routes belong to W1-03 | present (design); W1-03 deferred |
 | Permissions, CSRF and refusals | yes | reads need `Configuration.ProductLines.Read`, writes need `…ProductLines.Write` + `X-CSRF-Token`; refusals are `Product line · code required`, `code invalid`, `code exists`, `atomic unit required`, `atomic unit too long`, `units invalid`, `unit volume invalid`, `volume overflow`, `in use`, `not found`, `unreadable` | present |

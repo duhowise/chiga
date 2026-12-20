@@ -1,11 +1,11 @@
-# 106–109 Tenants — parity with `106 Tenants` (frame 14319), `107 Tenant · Ashaiman Pure Water` (frame 14103), `108 Tenant · Ashaiman Pure Water · suspended` (frame 14186) and `109 Edit tenant` (frame 14269)
+# 106–109 Tenants — parity with `106 Tenants` (frame 14597), `107 Tenant · Ashaiman Pure Water` (frame 14381), `108 Tenant · Ashaiman Pure Water · suspended` (frame 14464) and `109 Edit tenant` (frame 14547)
 
 
 **Project:** Chiga · **Slice:** W0-02 registry, W6-05 parity closure · **Scope:**
 design-slice plus the host registry reads; the platform tenant administration
 screen and its write routes remain the platform operations UI slice.
 
-**Frames:** `106 Tenants` (frame 14319; `designs/renders/106.png`) · `107 Tenant · Ashaiman Pure Water` (frame 14103; `designs/renders/107.png`) · `108 Tenant · Ashaiman Pure Water · suspended` (frame 14186; `designs/renders/108.png`) · `109 Edit tenant` (frame 14269; `designs/renders/109.png`)
+**Frames:** `106 Tenants` (frame 14597; `designs/renders/106.png`) · `107 Tenant · Ashaiman Pure Water` (frame 14381; `designs/renders/107.png`) · `108 Tenant · Ashaiman Pure Water · suspended` (frame 14464; `designs/renders/108.png`) · `109 Edit tenant` (frame 14547; `designs/renders/109.png`)
 
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high`

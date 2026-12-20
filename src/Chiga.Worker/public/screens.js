@@ -7266,6 +7266,205 @@
         return screen;
     }
 
+    const RETURNABLE_KIND_LABELS = {
+        collect: 'Collect',
+        return: 'Return',
+    };
+
+    async function renderReturnables(ctx) {
+        const data = await api(ctx, '/returnables');
+        const custody = data.custody ?? [];
+        const movements = data.movements ?? [];
+        const canWrite = hasGrant(ctx, 'Cash.CashBook.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Returnables · returnable containers · customer deposits'));
+        screen.append(toolbar(ctx, { date: false }));
+        const customers = new Set(custody.map((row) => row.customerCode)).size;
+        const kinds = new Set(custody.map((row) => row.containerKind)).size;
+        const held = custody.reduce((sum, row) => sum + (row.quantityWithCustomer ?? 0), 0);
+        const singleKind = kinds === 1 ? (custody[0]?.containerKind ?? null) : null;
+        const collected = movements.filter((row) => row.kind === 'collect').length;
+        const returned = movements.filter((row) => row.kind === 'return').length;
+        const missing = movements.reduce((sum, row) => sum + (row.missingQuantity ?? 0), 0);
+        const change = movements.reduce((sum, row) => sum + (row.depositChangeMinor ?? 0), 0);
+        const refunded = movements.reduce((sum, row) => sum + (row.refundMinor ?? 0), 0);
+        const forfeited = movements.reduce((sum, row) => sum + (row.forfeitMinor ?? 0), 0);
+        screen.append(stats([
+            {
+                label: 'Containers with customers',
+                value: qty(data.containersWithCustomers),
+                note: `${qty(customers)} customer · ${qty(kinds)} container kind`,
+            },
+            {
+                label: 'Deposit held',
+                value: plainMoney(data.depositHeldMinor),
+                note: `${qty(held)} ${singleKind ?? 'containers'} · customer liability`,
+            },
+            {
+                label: 'Entries',
+                value: qty(movements.length),
+                note: `${qty(collected)} collect · ${qty(returned)} return`,
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const custodyPanel = panel('Custody', {
+            subtitle: 'Custody · containers with customers',
+        });
+        custodyPanel.append(table(
+            [
+                { label: 'Customer', render: (row) => row.customerName ?? row.customerCode ?? '—' },
+                { label: 'Product', render: (row) => row.productName ?? row.productSku ?? '—' },
+                { label: 'Container', key: 'containerKind' },
+                { label: 'With customer', align: 'num', render: (row) => qty(row.quantityWithCustomer) },
+                { label: 'Deposit held', align: 'num', render: (row) => plainMoney(row.depositHeldMinor) },
+            ],
+            custody,
+            {
+                empty: 'No containers with customers',
+                footer: {
+                    Customer: `${qty(customers)} customer${customers === 1 ? '' : 's'}`,
+                    'With customer': qty(held),
+                    'Deposit held': plainMoney(data.depositHeldMinor),
+                },
+            },
+        ));
+        screen.append(custodyPanel);
+
+        const ledgerPanel = panel('Ledger', {
+            subtitle: 'Ledger · deposits collected, refunded, forfeited',
+        });
+        ledgerPanel.append(table(
+            [
+                { label: 'Entry', key: 'entryNo' },
+                { label: 'Kind', render: (row) => RETURNABLE_KIND_LABELS[row.kind] ?? (row.kind ?? '—') },
+                { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+                { label: 'Customer', render: (row) => row.customerName ?? row.customerCode ?? '—' },
+                { label: 'Container', key: 'containerKind' },
+                { label: 'Qty', align: 'num', render: (row) => qty(row.quantity) },
+                { label: 'Missing', align: 'num', render: (row) => (row.missingQuantity ? qty(row.missingQuantity) : '—') },
+                { label: 'Deposit change', align: 'num', render: (row) => plainMoney(row.depositChangeMinor) },
+                { label: 'Refund', align: 'num', render: (row) => (row.refundMinor ? plainMoney(row.refundMinor) : '—') },
+                { label: 'Forfeit', align: 'num', render: (row) => (row.forfeitMinor ? plainMoney(row.forfeitMinor) : '—') },
+                { label: 'Movement', render: (row) => row.movementNo ?? row.refundMovementNo ?? '—' },
+            ],
+            movements,
+            {
+                empty: 'No returnable movements',
+                footer: {
+                    Entry: `${qty(movements.length)} ${movements.length === 1 ? 'entry' : 'entries'}`,
+                    Missing: qty(missing),
+                    'Deposit change': plainMoney(change),
+                    Refund: plainMoney(refunded),
+                    Forfeit: plainMoney(forfeited),
+                },
+            },
+        ));
+        screen.append(ledgerPanel);
+
+        screen.append(panel('Ledger rules', {
+            note: 'Deposits are cash against a customer-deposit liability; a return refunds or forfeits them and never nets against receivables',
+        }));
+        screen.append(panel('Sachet line', {
+            note: 'A sachet-only line never enters this ledger · a collect on a non-returnable line is refused',
+        }));
+
+        if (!canWrite) {
+            return screen;
+        }
+        const businessDateField = {
+            key: 'businessDate',
+            label: 'Business date',
+            type: 'date',
+            required: true,
+            value: ctx.businessDate || '',
+        };
+        const accountField = {
+            key: 'accountCode',
+            label: 'Account code',
+            required: true,
+            placeholder: 'CASH-01',
+        };
+
+        const collectCard = panel('Collect deposit');
+        collectCard.append(collapsibleForm(
+            'Collect a container deposit',
+            [
+                businessDateField,
+                { key: 'customerCode', label: 'Customer code', required: true, placeholder: 'C-10' },
+                { key: 'customerName', label: 'Customer name', required: true, placeholder: 'Ashaiman Lorry Station Kiosk #4' },
+                { key: 'productSku', label: 'Product SKU', required: true, placeholder: 'DISP-19L' },
+                { key: 'containerKind', label: 'Container kind', required: true, placeholder: 'bottle' },
+                { key: 'quantity', label: 'Quantity', type: 'number', min: 1, step: '1', required: true },
+                { key: 'deposit', label: 'Deposit · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                accountField,
+                { key: 'reference', label: 'Reference', placeholder: 'DEP-20-01' },
+                { key: 'evidence', label: 'Evidence', required: true, placeholder: '10 bottles signed out' },
+            ],
+            'Collect deposit',
+            async (controls) => {
+                await api(ctx, '/returnables/deposits', {
+                    method: 'POST',
+                    body: {
+                        businessDate: controls.businessDate.value,
+                        customerCode: controls.customerCode.value.trim(),
+                        customerName: controls.customerName.value.trim(),
+                        productSku: controls.productSku.value.trim(),
+                        containerKind: controls.containerKind.value.trim(),
+                        quantity: Math.round(Number(controls.quantity.value)),
+                        depositMinor: moneyInput(controls, 'deposit'),
+                        accountCode: controls.accountCode.value.trim(),
+                        reference: controls.reference.value.trim(),
+                        evidence: controls.evidence.value.trim(),
+                    },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        screen.append(collectCard);
+
+        const returnCard = panel('Return containers');
+        returnCard.append(collapsibleForm(
+            'Return containers · refund or forfeit the deposit',
+            [
+                businessDateField,
+                { key: 'customerCode', label: 'Customer code', required: true, placeholder: 'C-10' },
+                { key: 'productSku', label: 'Product SKU', required: true, placeholder: 'DISP-19L' },
+                { key: 'containerKind', label: 'Container kind', required: true, placeholder: 'bottle' },
+                { key: 'quantity', label: 'Quantity', type: 'number', min: 0, step: '1', required: true },
+                { key: 'missingQuantity', label: 'Missing quantity', type: 'number', min: 0, step: '1' },
+                { key: 'refund', label: 'Refund · GH¢', type: 'number', min: 0, step: '0.01' },
+                accountField,
+                { key: 'reference', label: 'Reference', placeholder: 'RET-20-01' },
+                { key: 'evidence', label: 'Evidence', required: true, placeholder: '6 returned, 2 missing' },
+            ],
+            'Return containers',
+            async (controls) => {
+                await api(ctx, '/returnables/returns', {
+                    method: 'POST',
+                    body: {
+                        businessDate: controls.businessDate.value,
+                        customerCode: controls.customerCode.value.trim(),
+                        productSku: controls.productSku.value.trim(),
+                        containerKind: controls.containerKind.value.trim(),
+                        quantity: Math.round(Number(controls.quantity.value)),
+                        missingQuantity: Math.round(Number(controls.missingQuantity.value || 0)),
+                        refundMinor: controls.refund.value ? moneyInput(controls, 'refund') : 0,
+                        accountCode: controls.accountCode.value.trim(),
+                        reference: controls.reference.value.trim(),
+                        evidence: controls.evidence.value.trim(),
+                    },
+                });
+                ctx.refresh();
+            },
+            feedback,
+        ));
+        screen.append(returnCard);
+        return screen;
+    }
+
     async function renderDevices(ctx) {
         const data = await api(ctx, '/dispatch/devices');
         const screen = el('div', 'screen');
@@ -7579,6 +7778,7 @@
         'Opening balances': renderOpeningBalances,
         'Payroll': renderPayroll,
         'Consignments': renderConsignments,
+        'Returnables': renderReturnables,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,

@@ -1,14 +1,14 @@
-# 51 Period close — parity with `51 Period close · December 2026` (frame 7874)
+# 51 Period close — parity with `51 Period close · December 2026` (frame 8136)
 
-**Frames:** `51 Period close · December 2026` (frame 7874; `designs/renders/51.png`)
+**Frames:** `51 Period close · December 2026` (frame 8136; `designs/renders/51.png`)
 
 **Project:** Chiga · **Slice:** W4-05 · **Scope:** design-slice plus the month
 close contract: day/wallet/trip/tax/unbilled/trial-balance/debtors blockers,
 snapshot, reopen and revision. Interactive controls are the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 7097 (page `04 Accountant`); PNG `designs/renders/51.png` (2896 × 1952,
-scale 2; frame 1448 × 976) exported and inspected 2026-12-18.
+id 7097 (page `04 Accountant`); PNG `designs/renders/51.png` (2896 × 1968,
+scale 2; frame 1448 × 984) exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/close/period?month=`,

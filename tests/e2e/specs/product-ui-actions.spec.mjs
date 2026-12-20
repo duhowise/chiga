@@ -2172,6 +2172,109 @@ test('Consignments send, settle and return bags from the supervisor rail and nev
     expect(pageErrors).toEqual([]);
 });
 
+test('Returnables collect a bottle deposit, return part with a missing bottle, and never touch debtors', async ({ page }) => {
+    const { tenant, owner } = await onboard('returns');
+    const line = await owner.request('POST', `/api/v1/tenants/${tenant}/configuration/product-lines`, {
+        code: 'dispenser19l', atomicUnit: 'bottle', unitsPerSellable: 1, unitVolumeMl: 19000, returnable: true,
+    });
+    expect(line.status, JSON.stringify(line.body)).toBe(201);
+    const product = await owner.request('POST', `/api/v1/tenants/${tenant}/configuration/products`, {
+        lineCode: 'dispenser19l', sku: 'DISP-19L', name: '19 L dispenser', volumeMl: 19000, shelfLifeDays: 180,
+    });
+    expect(product.status, JSON.stringify(product.body)).toBe(201);
+    const accountantLogin = `accountant@${unique('comfort')}.local`;
+    const accountant = await addUser(owner, tenant, 'Comfort Boateng', accountantLogin, 'accountant');
+    const accounts = await accountant.request('GET', `/api/v1/tenants/${tenant}/money/accounts`);
+    expect(accounts.status).toBe(200);
+    const payAccount = (accounts.body.accounts ?? [])[0]?.code;
+    expect(payAccount, 'a money account exists').toBeTruthy();
+    const today = new Date().toISOString().slice(0, 10);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, accountantLogin);
+    await openRail(page, 'Returnables');
+    await expect(page.locator('.header-title')).toHaveText('Returnables');
+    await expect(page.locator('.stat-card', { hasText: 'Containers with customers' })).toContainText('0');
+    await expect(panelByTitle(page, 'Custody')).toContainText('No containers with customers');
+    await expect(panelByTitle(page, 'Ledger')).toContainText('No returnable movements');
+
+    const collectForm = await openDetails(page, 'Collect a container deposit');
+    await collectForm.getByLabel('Business date', { exact: true }).fill(today);
+    await collectForm.getByLabel('Customer code', { exact: true }).fill('C-10');
+    await collectForm.getByLabel('Customer name', { exact: true }).fill('Ashaiman Lorry Station Kiosk #4');
+    await collectForm.getByLabel('Product SKU', { exact: true }).fill('DISP-19L');
+    await collectForm.getByLabel('Container kind', { exact: true }).fill('bottle');
+    await collectForm.getByLabel('Quantity', { exact: true }).fill('10');
+    await collectForm.getByLabel('Deposit · GH¢', { exact: true }).fill('500');
+    await collectForm.getByLabel('Account code', { exact: true }).fill(payAccount);
+    await collectForm.getByLabel('Reference', { exact: true }).fill('DEP-20-01');
+    await collectForm.getByLabel('Evidence', { exact: true }).fill('10 bottles signed out');
+    await submitAndWait(page, collectForm.getByRole('button', { name: 'Collect deposit' }), {
+        post: '/returnables/deposits',
+        get: '/returnables',
+    });
+    const custodyPanel = panelByTitle(page, 'Custody');
+    const custodyRow = custodyPanel.locator('tbody tr', { hasText: 'Ashaiman Lorry Station Kiosk #4' });
+    await expect(custodyRow).toContainText('19 L dispenser');
+    await expect(custodyRow.locator('td').nth(2)).toHaveText('bottle');
+    await expect(custodyRow.locator('td').nth(3)).toHaveText('10');
+    await expect(custodyRow.locator('td').nth(4)).toHaveText('500.00');
+    const ledgerPanel = panelByTitle(page, 'Ledger');
+    const collectRow = ledgerPanel.locator('tbody tr', { hasText: 'RET-0001' });
+    await expect(collectRow.locator('td').nth(1)).toHaveText('Collect');
+    await expect(collectRow).toContainText('500.00');
+    await expect(collectRow.locator('td').nth(10)).toHaveText('DEP-0001');
+    await expect(page.locator('.stat-card', { hasText: 'Deposit held' })).toContainText('500.00');
+    await expect(page.locator('.stat-card', { hasText: 'Containers with customers' })).toContainText('10');
+
+    const returnForm = await openDetails(page, 'Return containers · refund or forfeit the deposit');
+    await returnForm.getByLabel('Business date', { exact: true }).fill(today);
+    await returnForm.getByLabel('Customer code', { exact: true }).fill('C-10');
+    await returnForm.getByLabel('Product SKU', { exact: true }).fill('DISP-19L');
+    await returnForm.getByLabel('Container kind', { exact: true }).fill('bottle');
+    await returnForm.getByLabel('Quantity', { exact: true }).fill('6');
+    await returnForm.getByLabel('Missing quantity', { exact: true }).fill('2');
+    await returnForm.getByLabel('Refund · GH¢', { exact: true }).fill('300');
+    await returnForm.getByLabel('Account code', { exact: true }).fill(payAccount);
+    await returnForm.getByLabel('Reference', { exact: true }).fill('RET-20-01');
+    await returnForm.getByLabel('Evidence', { exact: true }).fill('6 returned, 2 missing');
+    await submitAndWait(page, returnForm.getByRole('button', { name: 'Return containers' }), {
+        post: '/returnables/returns',
+        get: '/returnables',
+    });
+    await expect(custodyRow.locator('td').nth(3)).toHaveText('2');
+    await expect(custodyRow.locator('td').nth(4)).toHaveText('100.00');
+    const returnRow = ledgerPanel.locator('tbody tr', { hasText: 'RET-0002' });
+    await expect(returnRow.locator('td').nth(1)).toHaveText('Return');
+    await expect(returnRow.locator('td').nth(5)).toHaveText('6');
+    await expect(returnRow.locator('td').nth(6)).toHaveText('2');
+    await expect(returnRow.locator('td').nth(7)).toHaveText('−400.00');
+    await expect(returnRow.locator('td').nth(8)).toHaveText('300.00');
+    await expect(returnRow.locator('td').nth(9)).toHaveText('100.00');
+    await expect(returnRow.locator('td').nth(10)).toHaveText('DRF-0002');
+    await expect(page.locator('.stat-card', { hasText: 'Deposit held' })).toContainText('100.00');
+    await expect(page.locator('.stat-card', { hasText: 'Containers with customers' })).toContainText('2');
+
+    const summary = await accountant.request('GET', `/api/v1/tenants/${tenant}/returnables`);
+    expect(summary.status).toBe(200);
+    expect(summary.body.containersWithCustomers).toBe(2);
+    expect(summary.body.depositHeldMinor).toBe(10000);
+    expect(summary.body.custody.length).toBe(1);
+    expect(summary.body.movements.length).toBe(2);
+    const debtors = await owner.request('GET', `/api/v1/tenants/${tenant}/receivables/debtors?date=${today}`);
+    expect(debtors.status).toBe(200);
+    expect(debtors.body.totalOwedMinor).toBe(0);
+    const sachet = await accountant.request('POST', `/api/v1/tenants/${tenant}/returnables/deposits`, {
+        businessDate: today, customerCode: 'C-10', customerName: 'Ashaiman Lorry Station Kiosk #4',
+        productSku: 'SACHET-BAG', containerKind: 'bag', quantity: 10, depositMinor: 5000,
+        accountCode: payAccount, reference: 'DEP-20-02', evidence: 'sachet line has no deposit',
+    });
+    expect(sachet.status).toBe(422);
+    expect(sachet.body.error).toBe('Returnables · line not returnable');
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

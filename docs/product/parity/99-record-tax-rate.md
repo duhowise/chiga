@@ -1,13 +1,13 @@
-# 99 Record a tax rate — parity with `99 Record a tax rate` (frame 13960)
+# 99 Record a tax rate — parity with `99 Record a tax rate` (frame 14238)
 
-**Frames:** `99 Record a tax rate` (frame 13960; `designs/renders/99.png`)
+**Frames:** `99 Record a tax rate` (frame 14238; `designs/renders/99.png`)
 
 **Project:** Chiga · **Slice:** W1-03 · **Scope:** design-slice plus the
 tax-rate record contract. W0-04 delivered the generic PWA shell; the
 interactive form lands with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 13960 — score 100, 0 findings; PNG `designs/renders/99.png` (2432 × 1968,
+id 14238 — score 100, 0 findings; PNG `designs/renders/99.png` (2432 × 1968,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

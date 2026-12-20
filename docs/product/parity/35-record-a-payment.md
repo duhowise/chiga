@@ -1,6 +1,6 @@
-# 35 Record a payment — parity with `35 Record a payment` (frame 9933)
+# 35 Record a payment — parity with `35 Record a payment` (frame 10211)
 
-**Frames:** `35 Record a payment` (frame 9933; `designs/renders/35.png`)
+**Frames:** `35 Record a payment` (frame 10211; `designs/renders/35.png`)
 
 **Project:** Chiga · **Slice:** W3-05, extended W4-02 · **Scope:** design-slice
 plus live customer payment posting with oldest-due-first invoice allocation,
