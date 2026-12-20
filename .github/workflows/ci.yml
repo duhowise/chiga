@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   gates:
-    name: Chiga · format · build · test · design · copy · acceptance · backup · runtime · pwa
+    name: Chiga · format · build · test · design · copy · ui · acceptance · backup · runtime
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,8 +36,8 @@ jobs:
       - name: Install the FigCraft CLI
         run: npm install --global figcraft-cli@0.20.0
 
-      - name: Install PWA test dependencies
-        run: npm ci --prefix tests/e2e
+      - name: Install UI test dependencies
+        run: npm ci --prefix tests/ui
 
       - name: Run every Chiga gate
         run: sh scripts/ci.sh all

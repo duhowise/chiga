@@ -68,8 +68,9 @@ straight from disk, so UI changes appear on reload without a rebuild.
 - `dotnet test` is separate: `tests/Chiga.Tests` targets `net10.0`, references
   `Chiga.Core` and runs the domain in-process with `Microsoft.Data.Sqlite`.
   Worker/wrangler behaviour is covered by the node smokes
-  (`scripts/smoke-*.mjs`) and Playwright suites, which each spawn their own
-  temporary `wrangler dev` on a free port.
+  (`scripts/smoke-*.mjs`), which each spawn their own temporary `wrangler dev`
+  on a free port. The client screens are covered without a browser by
+  `scripts/ui-contract.py` and `tests/ui` (jsdom, `npm ci --prefix tests/ui`).
 
 ## Sign in
 
@@ -135,6 +136,6 @@ python3 scripts/assert-day.py --acceptance \
 ```
 
 The full gate suite (`sh scripts/ci.sh all`) builds the worker, runs the xUnit
-tests, design/copy/parity gates, every smoke and the Playwright suites; it uses
-its own temporary `wrangler dev` instances on free ports, so it can run while
-`./scripts/dev.sh` holds 8787.
+tests, design/copy/parity gates, the `ui` gate (contract audit + jsdom screen
+tests) and every smoke; it uses its own temporary `wrangler dev` instances on
+free ports, so it can run while `./scripts/dev.sh` holds 8787.

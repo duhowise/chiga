@@ -5,6 +5,3 @@ node_modules/
 .wrangler/
 .dev.vars
 build.json
-test-results/
-playwright-report/
-blob-report/

@@ -10,7 +10,7 @@ sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure
 sh scripts/ci.sh test            # one gate (build, test, format, design, copy,
                                  # acceptance, backup, tenant, access, configuration,
-                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, rider, pwa, passport, ops, telemetry, backup-admin, parity, a11y)
+                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, rider, ui, passport, ops, telemetry, backup-admin, parity)
 ```
 
 A red run names the gate that failed and prints it in the summary, so nobody has
@@ -53,13 +53,12 @@ to read a wall of output to find the one line that matters.
 | reporting | `node scripts/smoke-reporting.mjs` | fresh `workerd`: owner view positions 424340/537500/24000 and net 295180, role gates, ledger accounts 9 with `1200` rows/controls/empty note, trial balance 9 accounts `12,606.60` both sides with `v3` seven-rule map/checks, statements `9,858.40` balance and `5,375.00` cash flow, HTML/CSV/PDF report documents with `%PDF-1.4`/disposition/totals parity, signature readback and closed-period status; schema 28/0 · 96 tables |
 | payroll | `node scripts/smoke-payroll.mjs` | fresh `workerd`: staff register, daily/monthly terms, advances, payroll run posting gross/net/deductions/employer cost and `409 Payroll · already posted`; schema 28/0 · 96 tables |
 | rider | `node scripts/smoke-rider.mjs` | fresh `workerd`: rider account link and permissions, linked rider's today trip (`12 stops`, Tema stop 7 limit `200.00` / available `56.00`), cash/MoMo/skip captures, offline 12-bag credit pending `CR-0001` (`144.00`, over limit `88.00`, not served), duplicate replay and stop lock, auth/CSRF/malformed/validation refusals; sync queue with unsupported `clientVersion` pause writing nothing, sync recording two events and replaying `duplicate:2`, a second-device conflict kept as one `stop_outcome_conflict` suggestion, device list (`Dispatch.Riders.Write` / `Dispatch.LoadOut.Read` bridge), supervisor revoke + rider wipe ack (`Wiped`, re-register `422`, revoke again `409`), owner no-wipe revoke and final 3-device totals; schema 28/0 · 96 tables |
-| pwa | `node scripts/run-pwa-tests.mjs specs/pwa-shell.spec.mjs specs/product-ui.spec.mjs specs/product-ui-actions.spec.mjs specs/rider-handset.spec.mjs` | 40 Playwright tests: 28 action flows (production run forms, QA release/hold + QC spec, load-out wizard with credit block, recall notices/close, tax rate parts/close, goods received/count/transfer, cash book account/movement/transfer/reconcile lock, supplier/bill/payout, settlement posting + batch allocation, day-close sign-off prepare/approve, utility schedule + accrual, routes/vehicles/rider lifecycle, credit terms/credit note/write-off, rate cards + reject reason relabel, roles/grants/members, trial-balance period sign-off prepare/approve, product line/product changes, retention purge gate + backup export, platform operator sign-in/platform backup/restore/sign-out, opening balances post/date-mismatch refusal/go-live lock, payroll staff/advance/two-line run + duplicate-period refusal, consignments send/settle/return with no debtors for unsold bags, returnables bottle deposit/partial return with a missing bottle and a sachet-line refusal, statement imports match an existing movement, accept an unmatched line and reject one with a reason, replenishment cover, purchase order raise/send/receive against goods received and a goods-received refusal, finance recurring rent/asset depreciation/loan instalment with three duplicate-period refusals, tax filings PAYE/corporate return file and lock with duplicate-filing refusals, pricing guardrails floor and ceiling plus an override approved by another actor), 5 product UI (Access sign-in/wrong password/sign-out 401, owner/accountant API-backed screens with fixture figures, fresh-shop empty-day screens, setup wizard, axe 0 findings on Access/Setup/signed-in screens including Opening balances and Payroll), 4 shell rails/conditions, install/update, offline cache audit, manifest/headers; rider PIN vault/offline capture/pending credit/wrong-PIN wipe; sync 401/version pause keeping the queue; conflict suggestion, revoke wipe and wipe acknowledgement |
+| ui | `python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs` | contract audit: 291 worker routes vs 129 static + 53 templated client paths (5 dynamic call sites) all matched; 68 rail items and 49 `SCREENS` entries resolve both ways (3 rider phone tabs drawn by the shell); 31 `hasGrant` permissions exist in `AccessCatalog`; 126 posted body keys are `*Request` properties; jsdom (no browser, no server): 14 tests render the real `screens.js` for opening balances, statement imports, replenishment, finance, tax filings, payroll, consignments, returnables and pricing guardrails — stats, tables, empty states, exact POST bodies, per-grant card gating and the refusal banner |
 | passport | `node scripts/smoke-passport.mjs` | fresh `workerd`: released batch passport JSON with the 15 allow-listed fields, KV `miss` then `hit`, no cost/money/cash/credit/bags/`GH¢` token; public HTML page with no script; unknown batch `404 Passport · not found`; QA recall `RC-0001` invalidates KV (`miss`) and the next JSON/HTML read is `Recalled` with `Do not sell · return to the shop`; schema 28/0 · 96 tables |
 | ops | `node scripts/smoke-ops.mjs` | fresh `workerd` with `--test-scheduled` and TLS vars: onboarding registers the tenant in `OPS` KV; seeded due bill (+3 days), far bill (+45 days), recall with one pending stop and revoked handset with wipe; `GET /__scheduled?cron=0+6+*+*+*` writes the R2 cron heartbeat and fans one queue message; tenant sweep raises exactly three open alerts (`Bill due` / `Recall follow-up` / `Revocation expiry`), far bill absent; platform health healthy with `Worker:Healthy|Cron:Current|Health check:Passing|SSL certificate:Valid`; platform alerts five rows (`3 open + 2 clear = 5 alerts`) and no `GH¢`/minor/amount/customer token; replay keeps three rows and `raisedAt`; payables register, batch trace and device list unchanged after the sweeps; payout + recall notice + wipe ack clear all three (`0 open + 3 clear = 3 alerts`, platform `0 open + 5 clear = 5 alerts`); schema 28/0 · 96 tables |
 | telemetry | `node scripts/smoke-telemetry.mjs` | fresh `workerd`: onboarding, supervisor/QA/rider accounts, one planned run `R-0411` on `M-01`; telemetry auth (`401` anonymous, `403` rider, `200` owner/supervisor/QA) and empty check; queue role/CSRF/malformed gates; WebSocket `/telemetry/connect` (`401` anonymous, `403` rider, `101` supervisor) accepts `EV-0042` 495 bags, rejects its duplicate with `Telemetry · duplicate`, accepts `EV-0043` 30.5 kg with `filmGramsPerBag: 61.62`, refuses an unknown channel with `Telemetry · channel invalid`; queue `POST /telemetry/events` accepts two pulse events and a queued duplicate (`202`), the DO sweep records `4 accepted + 2 duplicate = 6 events`; tenant read returns film g/bag 61.62, norm 60.00, deviation 2.70%, `Flagged`, pulses 12,450/8,920, checks holding; platform `GET /api/v1/ops/telemetry` returns 6 rows in channel order and one derivation with no `GH¢`/minor/amount/customer token; schema 28/0 · 96 tables |
 
 | backup-admin | `node scripts/smoke-backup-admin.mjs` | fresh `workerd`: blank retention refuses purge and import (`409 Retention · not configured`), six 72-month classes allow the purge gate (`Retention gate · no rows removed`), export format 2 carries 96 tables and a 64-hex checksum, audit export JSON `AUD-0001` and CSV attachment with checksum/rows headers and `422 Audit export · format invalid`, platform `GET /api/v1/ops/backup` verified row and both identity checks, tampered/wrong-tenant/blank imports refused, fresh-object import preserves both identities and reports schema 28/0 · 96 tables · SQLite 1164 KB |
-| a11y | `node scripts/run-pwa-tests.mjs specs/a11y.spec.mjs` | 7 Playwright tests: axe WCAG 2.1 A/AA + best practice 0 violations across 6 shell roles, expanded Setup, installable/offline/update strips and 9 rider states; keyboard focus, `:focus-visible`, `aria-current`, Escape and focus return; `prefers-reduced-motion` computed styles; CSS token contrast >= 4.5:1 |
 | parity | `python3 scripts/parity-audit.py` | 136 design frames covered; 122 parity records; current frame ids and existing renders in every `**Frames:**` line; 1321 verdict rows all present/divergence; 0 missing/invented rows |
 ## Acceptance gate — the 35 checks
 
@@ -693,18 +692,23 @@ object:
 - every referenced render path exists. It rejects stale ids, uncovered frames,
   absent renders, missing verdict rows and missing/invented rows.
 
-`tests/e2e/specs/a11y.spec.mjs` (run by the `a11y` gate through
-`scripts/run-pwa-tests.mjs specs/a11y.spec.mjs`) injects `axe-core` into the
-running PWA and asserts zero violations for the six shell roles, owner Setup
-expanded, installable/offline/update-required strips and the rider PIN setup,
-handset, sale sheet, skip sheet, sync paused, stop conflict, device revoked and
-PIN unlock states. It also proves keyboard focus and visible `:focus-visible`
-outline through pinned action → Overview → Setup disclosure → Product lines,
-`aria-current` on pinned and rail items, sheet focus/Escape/focus return, the
-`prefers-reduced-motion` computed styles (`animation: none`,
-`transition-duration: 0s`, `scroll-behavior: auto`) and CSS token contrast
-ratios ≥ 4.5:1. The `pwa` gate runs the two original shell/rider specs (7
-tests); `a11y` runs the seven accessibility tests on a fresh `workerd`.
+The `ui` gate replaces the removed browser suite (CHIGA-D-105). It has two
+parts. `python3 scripts/ui-contract.py` is the static client ↔ worker audit:
+every `api(ctx, …)` path in `public/screens.js` must resolve to a route in
+`Worker.cs` (templated paths through a wildcard match against a concrete route
+sample), every rail item in `ROLES` must have a `SCREENS` renderer and vice
+versa (the three rider phone tabs are drawn by the shell), every
+`hasGrant(ctx, '…')` permission must exist in `AccessCatalog`, and every
+request-body key posted by a screen must be a property of some `*Request` DTO
+in `Chiga.Core`. `node scripts/run-ui-tests.mjs` runs `tests/ui/*.test.mjs`
+with the built-in `node:test` runner: `tests/ui/harness.mjs` loads the real
+`screens.js` into jsdom with a stubbed `fetch` and checks the rendered DOM
+(stats, tables, empty states), the exact POST path and body each form sends,
+per-grant card gating and the refusal banner. What is no longer checked by any
+gate: service-worker offline boot, install/update prompts, manifest and
+security headers, real-browser keyboard focus and `:focus-visible`,
+`prefers-reduced-motion` computed styles, CSS pixel contrast and the rider
+handset vault — recorded in CHIGA-D-105.
 
 # Runtime prerequisites
 
@@ -712,9 +716,8 @@ tests); `a11y` runs the seven accessibility tests on a fresh `workerd`.
 - `wrangler` 4.176.0 via `npx --yes`; the smoke harnesses start `workerd` on a
   free port with a temporary `--persist-to` directory and clean it up. No
   container daemon is required.
-- The PWA Playwright suite uses the installed Google Chrome channel through
-  `tests/e2e/playwright.config.mjs`; install `tests/e2e` dependencies first
-  (`npm ci --prefix tests/e2e`).
+- The UI tests need `jsdom` only (no browser download): install
+  `tests/ui` dependencies first (`npm ci --prefix tests/ui`).
 - `sh scripts/ci.sh all` builds before the format gate, so a clean clone has
   restore assets for `dotnet format --no-restore`; running `sh scripts/ci.sh
   format` alone needs a prior `dotnet build Chiga.slnx -c Release` (or restore).

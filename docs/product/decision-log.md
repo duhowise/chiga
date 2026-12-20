@@ -4525,3 +4525,42 @@ remaining CLI/API until those routes are auth-gated.
   card (or the frame) with it; when the owner rail gains another Setup item,
   expect the same fan-out (fifteen owner renders, `00` +28 px, 134+ frame ids
   re-synced, `Setup · N` quoted across six records and two specs).
+
+## CHIGA-D-105 · Playwright removed; the UI gate is a static client↔worker contract audit plus jsdom screen tests
+- **Evidence:** the browser suite was `tests/e2e` (5 spec files, 47 tests,
+  `@playwright/test` 1.66.0 + `axe-core`, run through
+  `scripts/run-pwa-tests.mjs` by the `pwa` and `a11y` gates). Wrangler's own
+  test story (`wrangler dev`, `@cloudflare/vitest-pool-workers`) covers the
+  Worker, not a browser; SharpFlare 0.2.1 ships `SharpFlare.Testing` but its
+  `FakeCfDurableObjectState` SQL is programmable stub rules, not a SQLite
+  engine, so it cannot host Chiga's real stores in-process. The owner decision
+  is to drop the browser dependency. Deleting the suite without a replacement
+  would have left 49 screens with no client-side check at all.
+- **Decision:** remove `tests/e2e`, `scripts/run-pwa-tests.mjs`, the `pwa` and
+  `a11y` gates, and the Playwright report entries in `.gitignore`. Add the `ui`
+  gate (`python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs`):
+  (1) the contract audit parses the real sources — 291 worker routes vs 129
+  static + 53 templated `api(ctx, …)` paths (5 dynamic call sites), 68 rail
+  items ↔ 49 `SCREENS` entries (the three rider phone tabs are drawn by the
+  shell), 31 `hasGrant` permissions against `AccessCatalog`, and 126 posted body
+  keys against the `*Request` DTOs in `Chiga.Core` (including positional
+  records such as `AccessSignInRequest`); (2) `tests/ui` runs 14 `node:test`
+  cases in jsdom against the real `public/screens.js` with a stubbed `fetch`
+  (`tests/ui/harness.mjs`): opening balances, statement imports, replenishment,
+  finance, tax filings, payroll, consignments, returnables and pricing
+  guardrails — stats, tables, empty states, exact POST paths and bodies,
+  per-grant card gating and the refusal banner. `jsdom` 31.3.0 is the only new
+  dependency (`npm ci --prefix tests/ui`), no browser download.
+- **What is no longer checked by any gate** (was Playwright-only): service
+  worker offline cold start and cache audit, install/update prompts, manifest
+  and security headers, real-browser keyboard focus and `:focus-visible`,
+  `prefers-reduced-motion` computed styles, CSS pixel contrast and the axe
+  sweep, the rider handset vault/offline queue, and the shell's rendered
+  rail-count assertions. Parity records from R-43..R-51 and the dated Evidence
+  blocks in `ci-gates.md` cite Playwright tests as the evidence of those
+  deliveries; those citations are historical, and no parity record was rewritten.
+- **Revisit trigger:** if a browser-only behaviour becomes release-critical
+  (offline boot, install prompt, accessibility conformance), bring back a
+  browser runner deliberately and keep it out of the default `ci.sh all`
+  sequence; for new screens, extend `tests/ui` and let the contract audit catch
+  route, grant and body drift.

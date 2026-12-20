@@ -83,7 +83,14 @@ Result on 2026-12-20:
 
 **Toolchain:** `figcraft-cli 0.20.0`, Python 3.11.1, .NET SDK 10.0.405,
 SharpFlare 0.2.1, NetWasm.Sdk 0.17.1, Wrangler 4.176.0. **Design file:** 17,217 nodes, 11 bound colour
-variables, 10 text styles. W0-05 renders inspected: `01.png` (2896 × 2608),
+variables, 10 text styles.
+
+**UI gate (CHIGA-D-105):** the Playwright browser suite (`tests/e2e`, 47
+tests, `scripts/run-pwa-tests.mjs`) and its `pwa`/`a11y` gates were removed;
+the `ui` gate now runs `python3 scripts/ui-contract.py` (client ↔ worker route,
+rail, grant and body-key audit) plus 14 jsdom tests of the real `screens.js`
+(`tests/ui`). The R-43..R-51 rows and parity records cite the Playwright tests
+as delivered evidence; those citations are historical. W0-05 renders inspected: `01.png` (2896 × 2608),
 `03.png` (2896 × 1904), `04.png` (2896 × 2720), `05.png` (2896 × 1192),
 `ops-tenant-health.png` (2896 × 1224). W1-01 renders inspected: `71.png`
 (2432 × 1208), `72.png` (2432 × 1208), `73.png` (2432 × 1424), `74.png`

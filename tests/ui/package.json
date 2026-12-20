@@ -1,0 +1,11 @@
+{
+    "name": "@chiga/ui-tests",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "test": "node --test"
+    },
+    "devDependencies": {
+        "jsdom": "31.3.0"
+    }
+}

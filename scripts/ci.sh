@@ -77,8 +77,8 @@ parity_gate() {
     python3 scripts/parity-audit.py
 }
 
-a11y_gate() {
-    node scripts/run-pwa-tests.mjs specs/a11y.spec.mjs
+ui_gate() {
+    python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs
 }
 
 # --- runtime gates ----------------------------------------------------------
@@ -195,10 +195,6 @@ rider_smoke() {
     node scripts/smoke-rider.mjs
 }
 
-pwa_gate() {
-    node scripts/run-pwa-tests.mjs specs/pwa-shell.spec.mjs specs/product-ui.spec.mjs specs/product-ui-actions.spec.mjs specs/rider-handset.spec.mjs
-}
-
 passport_smoke() {
     node scripts/smoke-passport.mjs
 }
@@ -222,7 +218,7 @@ case "$GATE" in
     design) design_gate ;;
     copy) copy_gate ;;
     parity) parity_gate ;;
-    a11y) a11y_gate ;;
+    ui) ui_gate ;;
     acceptance) acceptance_gate ;;
     backup) backup_gate ;;
     tenant) tenant_smoke ;;
@@ -251,7 +247,6 @@ case "$GATE" in
     reporting) reporting_smoke ;;
     payroll) payroll_smoke ;;
     rider) rider_smoke ;;
-    pwa) pwa_gate ;;
     passport) passport_smoke ;;
     ops) ops_smoke ;;
     telemetry) telemetry_smoke ;;
@@ -291,18 +286,17 @@ case "$GATE" in
         gate "reporting · owner view, ledger, trial balance, statements and report documents" reporting_smoke
         gate "payroll · staff, advance, payroll run, deductions and employer cost" payroll_smoke
         gate "rider · handset today, stop capture, pending credit and replay" rider_smoke
-        gate "pwa · Playwright install, update, offline, rider vault and headers" pwa_gate
+        gate "ui · screens render, forms post, contract audit" ui_gate
         gate "passport · public batch status, KV cache invalidation and no PII/ledger" passport_smoke
         gate "ops · cron heartbeat, queue reminder sweep, idempotence and watchdog" ops_smoke
         gate "telemetry · websocket/queue ingest, duplicate rejected, film g/bag" telemetry_smoke
         gate "backup-admin · export/import fresh object, retention gate, audit export" backup_admin_smoke
-        gate "a11y · axe, contrast, keyboard and reduced-motion" a11y_gate
         report
         [ -z "$FAILED" ] || exit 1
         printf '\nall gates green\n'
         ;;
     *)
-        printf 'unknown gate: %s (build, test, format, design, copy, parity, a11y, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, rider, pwa, passport, ops, telemetry, backup-admin, parity, a11y, all)\n' "$GATE" >&2
+        printf 'unknown gate: %s (build, test, format, design, copy, parity, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, rider, passport, ops, telemetry, backup-admin, all)\n' "$GATE" >&2
         exit 2
         ;;
 esac

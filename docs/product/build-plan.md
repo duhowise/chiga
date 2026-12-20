@@ -628,7 +628,8 @@ supervisor `Replenishment` screen per `CHIGA-D-101`; R-49 accountant `Finance`
 screen per `CHIGA-D-102`; R-50 accountant `Tax filings` screen per
 `CHIGA-D-103`; R-51 owner `Pricing guardrails` screen per `CHIGA-D-104`);
 R-52–R-55 queued.
-Evidence: `dotnet test` 170 green; `smoke-ops` `OPS SMOKE PASS`;
-`run-pwa-tests` 47 passed; `run-acceptance` 35 checks; `design-gate` and
+Evidence: `dotnet test` 170 green; `smoke-ops` `OPS SMOKE PASS`; the `ui` gate
+(`ui-contract` + 14 jsdom screen tests) passed after the Playwright suite was
+removed per `CHIGA-D-105`; `run-acceptance` 35 checks; `design-gate` and
 `parity-audit` PASS; `preflight-deploy.py` reports the 3 real provisioning
 blockers with a 40.9 MiB / 3.99 MiB gzip bundle.

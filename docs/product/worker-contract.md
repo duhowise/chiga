@@ -2774,12 +2774,12 @@ node scripts/smoke-tax.mjs
 node scripts/smoke-close.mjs
 node scripts/smoke-reporting.mjs
 node scripts/smoke-rider.mjs
-node scripts/run-pwa-tests.mjs
 node scripts/smoke-passport.mjs
 node scripts/smoke-ops.mjs
 node scripts/smoke-telemetry.mjs
 node scripts/smoke-backup-admin.mjs
-node scripts/run-pwa-tests.mjs specs/a11y.spec.mjs
+python3 scripts/ui-contract.py
+node scripts/run-ui-tests.mjs
 python3 scripts/parity-audit.py
 python3 scripts/copy-audit.py
 python3 scripts/design-gate.py
