@@ -1,6 +1,6 @@
-# 23 Sale receipt — parity with `23 Sale receipt · SR-1201-A02` (frame 9909)
+# 23 Sale receipt — parity with `23 Sale receipt · SR-1201-A02` (frame 10151)
 
-**Frames:** `23 Sale receipt · SR-1201-A02` (frame 9909; `designs/renders/23.png`)
+**Frames:** `23 Sale receipt · SR-1201-A02` (frame 10151; `designs/renders/23.png`)
 
 **Project:** Chiga · **Slice:** W3-05 · **Scope:** design-slice plus live sale
 receipt posting, batch allocation lines, cost from batch and links. Interactive

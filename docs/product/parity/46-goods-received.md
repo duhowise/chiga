@@ -1,6 +1,6 @@
-# 46 Goods received · GR-0001 — parity with `46 Goods received · GR-0001` (frame 10858)
+# 46 Goods received · GR-0001 — parity with `46 Goods received · GR-0001` (frame 11100)
 
-**Frames:** `46 Goods received · GR-0001` (frame 10858; `designs/renders/46.png`)
+**Frames:** `46 Goods received · GR-0001` (frame 11100; `designs/renders/46.png`)
 
 **Project:** Chiga · **Slice:** W2-06 · **Scope:** design-slice plus the
 goods-received document read, its delivery/lot checks and lot cost. Stock count

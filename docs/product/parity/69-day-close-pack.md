@@ -1,13 +1,13 @@
-# 69 Day-close pack — parity with `69 Day-close pack · 1 December 2026` (frame 12651)
+# 69 Day-close pack — parity with `69 Day-close pack · 1 December 2026` (frame 12893)
 
-**Frames:** `69 Day-close pack · 1 December 2026` (frame 12651; `designs/renders/69.png`)
+**Frames:** `69 Day-close pack · 1 December 2026` (frame 12893; `designs/renders/69.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the
 day-close pack report document rendered from the day-close contract into HTML,
 CSV and PDF (and JSON for the model).
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 11874 (page `06 Documents`) — 0 findings; PNG `designs/renders/69.png`
+id 12116 (page `06 Documents`) — 0 findings; PNG `designs/renders/69.png`
 (2432 × 3304, scale 2; frame 1216 × 1652) re-exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.

@@ -1,6 +1,6 @@
-# 67 Audit trail — parity with `67 Audit trail` (frame 8887)
+# 67 Audit trail — parity with `67 Audit trail` (frame 9129)
 
-**Frames:** `67 Audit trail` (frame 8887; `designs/renders/67.png`)
+**Frames:** `67 Audit trail` (frame 9129; `designs/renders/67.png`)
 
 **Project:** Chiga · **Slice:** W4-05 · **Scope:** design-slice plus the
 read-only audit trail contract: close proof, stored audit rows, derived posted

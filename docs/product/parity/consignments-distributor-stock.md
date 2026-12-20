@@ -1,13 +1,13 @@
-# Consignments · distributor stock — parity with `Consignments · distributor stock` (frame 5619)
+# Consignments · distributor stock — parity with `Consignments · distributor stock` (frame 5859)
 
-**Frames:** `Consignments · distributor stock` (frame 5619; `designs/renders/consignments-distributor-stock.png`)
+**Frames:** `Consignments · distributor stock` (frame 5859; `designs/renders/consignments-distributor-stock.png`)
 
 **Project:** Chiga · **Slice:** R-45 (go-live queue) · **Scope:** supervisor
 Operations screen for distributor consignment stock: what left the depot, what
 sold, what came back, what is still out, and the three posting cards.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 5619 — score 100, 0 findings; PNG
+id 5859 — score 100, 0 findings; PNG
 `designs/renders/consignments-distributor-stock.png` (2896 × 3640, scale 2;
 frame 1448 × 1820) exported and inspected 2026-12-20 (three stats, the
 ten-column consignments table, the aging table, the movements table, the three
@@ -36,7 +36,7 @@ the settled bags only).
 | Title | `Consignments` |
 | Subtitle | `Supervisor · distributor stock · settlement · returns` |
 | Chip | `1 consignment · 10 bags out` |
-| Rail | Supervisor: Operations `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement`, `Stock`, `Devices`, `Consignments` (active) · `Not in this role · day close · cash book · limit edits` |
+| Rail | Supervisor: Operations `Production`, `Batches`, `Goods received`, `Replenishment`, `Load-out`, `Dispatch`, `Settlement`, `Stock`, `Devices`, `Consignments` (active) · `Not in this role · day close · cash book · limit edits` |
 | Stats | `Consignments` `1` (`1 customer · 1 batch`) · `Bags out` `10` (`20 sent · 6 sold · 4 returned`) · `Value outstanding` `120.00` (`10 bags · 12.00 each`) |
 | Consignments table | Columns `Consignment`, `Customer`, `Date`, `Sent`, `Sold`, `Returned`, `Out`, `Value`, `Due`, `Status`; row `CON-0001 · Adenta Distributor · 1 Dec 2026 · 20 · 6 · 4 · 10 · 120.00 · 10 Dec 2026 · Part-settled`; footer `1 consignment` · `20` · `6` · `4` · `10` · `120.00` · `Part-settled` |
 | Aging | Caption `Aging · as of 12 Dec 2026`; columns `Consignment`, `Customer`, `Due`, `Days past due`, `Bags`, `Value`, `Bucket`; row `CON-0001 · Adenta Distributor · 10 Dec 2026 · 2 · 10 · 120.00 · 1–30`; footer `1 open` · `10` · `120.00` · `1–30` |
@@ -75,7 +75,7 @@ the settled bags only).
 | Permissions and CSRF | yes | `Dispatch.LoadOut.Read` on every GET, `Dispatch.LoadOut.Write` on every POST and the `X-CSRF-Token` header on mutations; the three posting cards render only with the write grant | present |
 
 - **Missing:** none at R-45 scope; the live screen draws every section, column,
-  field and action on frame 5619.
+  field and action on frame 5859.
 - **Invented:** none. Two live states are derived from the contract rather than
   drawn on the frame: the empty register (`0` counts, `—` dates) and the
   plural notes (`{n} customers · {n} batches`). The frame's `Unit price`

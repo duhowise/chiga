@@ -1,6 +1,6 @@
-# 82 Add a run cost line — parity with `82 Add a run cost line` (frame 13390)
+# 82 Add a run cost line — parity with `82 Add a run cost line` (frame 13632)
 
-**Frames:** `82 Add a run cost line` (frame 13390; `designs/renders/82.png`)
+**Frames:** `82 Add a run cost line` (frame 13632; `designs/renders/82.png`)
 
 **Project:** Chiga · **Slice:** W2-02 · **Scope:** design-slice plus the
 effective rate-card, typed run cost line and cost-from-issues contract. Rate
@@ -9,7 +9,7 @@ recorded as a contract-only surface below; no screen controls are invented
 here. QA release remains W2-03 and live lot custody remains W2-06/W2-07.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 13390 — score 100, 0 findings; PNG `designs/renders/82.png` (2432 × 1368,
+id 13632 — score 100, 0 findings; PNG `designs/renders/82.png` (2432 × 1368,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

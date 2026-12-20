@@ -948,8 +948,9 @@ NAV = {
               # People the shop pays: the register, advances and posted runs.
               ("Staff", ["Payroll"])],
     "supervisor": [("Operations", ["Production", "Batches", "Goods received",
-                                   "Load-out", "Dispatch", "Settlement", "Stock",
-                                   "Devices", "Consignments"])],
+                                   "Replenishment", "Load-out", "Dispatch",
+                                   "Settlement", "Stock", "Devices",
+                                   "Consignments"])],
     "qa": [("Quality", ["Release queue", "Batches"]),
            ("Read only", ["Production"])],
     "accountant": [("Money", ["Cash book", "Returnables", "Debtors", "Payables",
@@ -1021,6 +1022,7 @@ PAGE_OF = {
     "02 Debtors": "01 Owner",
     "Statement imports · bank and MoMo": "01 Owner",
     "13 Reports": "01 Owner",
+    "Replenishment · materials and purchase orders": "02 Supervisor",
     "31 Product lines": "01 Owner",
     "32 Price list": "01 Owner",
     "33 Tax rates": "01 Owner",
@@ -7467,6 +7469,105 @@ def screen_statement_imports():
     return page
 
 
+def screen_replenishment():
+    """Material cover, the replenishment settings and purchase orders. Frame:
+    `Replenishment · materials and purchase orders` on `02 Supervisor`.
+    """
+    page, main = desktop(
+        "Replenishment · materials and purchase orders", "Replenishment",
+        "Supervisor · material cover · purchase orders · goods received",
+        "1 material · 1 low · 1 open order", "supervisor", "Replenishment",
+        1640)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Materials", 365, 144, "Materials", "1", "film · kg")
+    stat(row, "Low cover", 365, 144, "Low cover", "1", "cover below 7 days")
+    stat(row, "Open orders", 366, 144, "Open orders", "1",
+         "100 kg · PO-0001")
+
+    text(main, "Materials · cover as of 9 Dec 2026", "micro", 500,
+         "muted-foreground", w=1144, upper=True)
+    mat_cols = [("Material", 160, "left"), ("Unit", 70, "left"),
+                ("On hand", 110, "right"), ("Reorder point", 120, "right"),
+                ("Cover days", 100, "right"), ("Avg daily use", 130, "right"),
+                ("Days cover", 110, "right"), ("On order", 100, "right"),
+                ("State", 100, "left")]
+    mat_rows = [
+        ("film", "kg", "10.00", "0.00", "7", "3.00", "3.3", "100.00", "Low"),
+    ]
+    table(main, 1144, mat_cols, mat_rows, row_h=44,
+          foot=["1 material", "", "", "", "", "", "", "100.00", "1 low"])
+
+    text(main, "Purchase orders · 1 order", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    po_cols = [("PO", 90, "left"), ("Supplier", 170, "left"),
+               ("Material", 90, "left"), ("Quantity", 90, "right"),
+               ("Unit cost", 90, "right"), ("Order date", 110, "left"),
+               ("Expected", 110, "left"), ("Status", 90, "left"),
+               ("Goods received", 140, "left")]
+    po_rows = [
+        ("PO-0001", "PolyPack Ghana", "film", "100.00 kg", fmt(7_200),
+         "9 Dec 2026", "15 Dec 2026", "Sent", "—"),
+    ]
+    table(main, 1144, po_cols, po_rows, row_h=44,
+          foot=["1 order", "", "", "", "", "", "", "Sent", "—"])
+
+    text(main, "Alerts never write stock: a low-cover alert clears only when "
+         "the goods received is recorded", "micro", 400, "muted-foreground",
+         w=1144)
+
+    cover = card(main, "Set cover", 1144, 0, gap=8)
+    label(cover, "Set cover")
+    form_field_grid(cover, [
+        ("Material", "film", "input", "left"),
+        ("Reorder point", "0", "input", "right"),
+        ("Cover days", "7", "input", "right"),
+        ("Unit", "kg", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    cover_bar = actions(cover, [("Save cover", "primary", 150)], w=1104)
+    link(cover_bar["Save cover"], "Replenishment · materials and purchase orders",
+         "Replenishment")
+
+    po = card(main, "Raise purchase order", 1144, 0, gap=8)
+    label(po, "Raise purchase order")
+    form_field_grid(po, [
+        ("PO no", "PO-0001", "input", "left"),
+        ("Supplier code", "SUP-FILM", "input", "left"),
+        ("Supplier name", "PolyPack Ghana", "input", "left"),
+        ("Material", "film", "input", "left"),
+        ("Quantity", "100", "input", "right"),
+        ("Unit", "kg", "input", "left"),
+        ("Unit cost", "72.00", "input", "right"),
+        ("Order date", "9 Dec 2026", "date", "left"),
+        ("Expected date", "15 Dec 2026", "date", "left"),
+        ("Note", "Restock film", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    po_bar = actions(po, [("Raise order", "primary", 150)], w=1104)
+    link(po_bar["Raise order"], "Replenishment · materials and purchase orders",
+         "Replenishment")
+
+    send = card(main, "Send order", 1144, 0, gap=8)
+    label(send, "Send order")
+    form_field_grid(send, [
+        ("Purchase order", "PO-0001", "select", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    send_bar = actions(send, [("Send order", "primary", 140)], w=1104)
+    link(send_bar["Send order"], "Replenishment · materials and purchase orders",
+         "Replenishment")
+
+    recv = card(main, "Receive order", 1144, 0, gap=8)
+    label(recv, "Receive order")
+    form_field_grid(recv, [
+        ("Purchase order", "PO-0001", "select", "left"),
+        ("Goods received", "GR-0002", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    recv_bar = actions(recv, [("Receive order", "primary", 160)], w=1104)
+    link(recv_bar["Receive order"], "Replenishment · materials and purchase orders",
+         "Replenishment")
+    return page
+
+
 def screen_product_lines():
     page, main = desktop("31 Product lines", "Product lines · configuration",
                          "Unit and grammar per line",
@@ -11934,7 +12035,8 @@ def main():
                screen_customers, screen_routes, screen_riders, screen_retention,
                screen_shop_settings, screen_roles_admin,
                screen_opening_balances,
-               screen_run_packed, screen_run, screen_goods, screen_loadout,
+               screen_run_packed, screen_run, screen_goods,
+               screen_replenishment, screen_loadout,
                screen_loadout_approved,
                screen_dispatch, screen_settlement, screen_settlement_a, screen_stock,
                screen_devices, screen_consignments,

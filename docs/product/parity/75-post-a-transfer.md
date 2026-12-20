@@ -1,6 +1,6 @@
-# 75 Post a transfer — parity with `75 Post a transfer` (frame 12962)
+# 75 Post a transfer — parity with `75 Post a transfer` (frame 13204)
 
-**Frames:** `75 Post a transfer` (frame 12962; `designs/renders/75.png`)
+**Frames:** `75 Post a transfer` (frame 13204; `designs/renders/75.png`)
 
 **Project:** Chiga · **Slice:** W2-07 (design reference) → **W4-01** (money
 implementation) · **Scope:** design-slice plus the live paired money-transfer

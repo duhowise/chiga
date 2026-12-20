@@ -1,6 +1,6 @@
-# 40 Day close · closed — parity with `40 Day close · closed` (frame 8204)
+# 40 Day close · closed — parity with `40 Day close · closed` (frame 8446)
 
-**Frames:** `40 Day close · closed` (frame 8204; `designs/renders/40.png`)
+**Frames:** `40 Day close · closed` (frame 8446; `designs/renders/40.png`)
 
 **Project:** Chiga · **Slice:** W4-05 · **Scope:** design-slice plus the closed
 day contract: frozen closure, proof, signatures, reopen history and pack

@@ -7226,6 +7226,220 @@
         return screen;
     }
 
+    async function renderReplenishment(ctx) {
+        const [dashData, settingsData, ordersData] = await Promise.all([
+            api(ctx, withQuery('/replenishment', { date: ctx.businessDate })),
+            api(ctx, '/replenishment/settings').catch(() => ({ items: [] })),
+            api(ctx, '/replenishment/orders'),
+        ]);
+        const items = dashData.items ?? [];
+        const settings = settingsData.items ?? [];
+        const orders = ordersData.items ?? [];
+        const canWrite = hasGrant(ctx, 'Stock.GoodsReceived.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Replenishment · materials and purchase orders'));
+        screen.append(toolbar(ctx, { date: false }));
+        const openOrders = orders.filter((order) => order.status === 'draft' || order.status === 'sent');
+        const drafts = orders.filter((order) => order.status === 'draft');
+        const sent = orders.filter((order) => order.status === 'sent');
+        const lowItems = items.filter((item) => item.state === 'low');
+        const lowCount = dashData.lowCount ?? lowItems.length;
+        screen.append(stats([
+            {
+                label: 'Materials',
+                value: qty(dashData.count ?? items.length),
+                note: items.length === 1
+                    ? `${items[0].material} · ${items[0].unit}`
+                    : `${qty(items.length)} materials`,
+            },
+            {
+                label: 'Low cover',
+                value: qty(lowCount),
+                note: lowItems.length > 0
+                    ? `cover below ${qty(lowItems[0].coverDays)} days`
+                    : 'all at cover',
+            },
+            {
+                label: 'Open orders',
+                value: qty(openOrders.length),
+                note: openOrders.length === 1
+                    ? `${qty(openOrders[0].quantity)} ${openOrders[0].unit} · ${openOrders[0].poNo}`
+                    : `${qty(openOrders.length)} orders`,
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const materialsPanel = panel('Materials', {
+            subtitle: `Materials · cover as of ${dateLabel(dashData.asOf)}`,
+        });
+        const onOrderTotal = items.reduce((sum, item) => sum + (item.openOrderQuantity ?? 0), 0);
+        materialsPanel.append(table(
+            [
+                { label: 'Material', key: 'material' },
+                { label: 'Unit', key: 'unit' },
+                { label: 'On hand', align: 'num', render: (row) => num(row.onHandQuantity, 2) },
+                { label: 'Reorder point', align: 'num', render: (row) => num(row.reorderPointQuantity, 2) },
+                { label: 'Cover days', align: 'num', render: (row) => qty(row.coverDays) },
+                { label: 'Avg daily use', align: 'num', render: (row) => num(row.averageDailyUse, 2) },
+                {
+                    label: 'Days cover',
+                    align: 'num',
+                    render: (row) => (row.daysCover === null || row.daysCover === undefined ? '—' : num(row.daysCover, 1)),
+                },
+                { label: 'On order', align: 'num', render: (row) => num(row.openOrderQuantity, 2) },
+                { label: 'State', render: (row) => row.stateLabel ?? (row.state === 'low' ? 'Low' : 'Covered') },
+            ],
+            items,
+            {
+                empty: 'No materials watched',
+                footer: {
+                    Material: `${qty(items.length)} ${items.length === 1 ? 'material' : 'materials'}`,
+                    'On order': num(onOrderTotal, 2),
+                    State: `${qty(lowCount)} low`,
+                },
+            },
+        ));
+        screen.append(materialsPanel);
+
+        const ordersPanel = panel('Purchase orders', {
+            subtitle: `Purchase orders · ${qty(orders.length)} ${orders.length === 1 ? 'order' : 'orders'}`,
+        });
+        ordersPanel.append(table(
+            [
+                { label: 'PO', key: 'poNo' },
+                { label: 'Supplier', render: (row) => row.supplierName ?? row.supplierCode ?? '—' },
+                { label: 'Material', key: 'material' },
+                { label: 'Quantity', align: 'num', render: (row) => `${num(row.quantity, 2)} ${row.unit ?? ''}`.trim() },
+                { label: 'Unit cost', align: 'num', render: (row) => plainMoney(row.unitCostMinor) },
+                { label: 'Order date', render: (row) => dateLabel(row.orderDate) },
+                { label: 'Expected', render: (row) => (row.expectedDate ? dateLabel(row.expectedDate) : '—') },
+                { label: 'Status', render: (row) => row.statusLabel ?? (row.status ?? '—') },
+                { label: 'Goods received', render: (row) => row.goodsReceivedDocNo ?? '—' },
+            ],
+            orders,
+            {
+                empty: 'No purchase orders',
+                footer: {
+                    PO: `${qty(orders.length)} ${orders.length === 1 ? 'order' : 'orders'}`,
+                    Status: orders.length === 1 ? (orders[0].statusLabel ?? '') : '',
+                    'Goods received': orders.length === 1 ? (orders[0].goodsReceivedDocNo ?? '—') : '',
+                },
+            },
+        ));
+        screen.append(ordersPanel);
+
+        screen.append(panel('Alert rule', {
+            note: 'Alerts never write stock: a low-cover alert clears only when the goods received is recorded',
+        }));
+
+        if (!canWrite) {
+            return screen;
+        }
+        const post = async (path, body) => {
+            const init = { method: 'POST' };
+            if (body !== undefined) {
+                init.body = body;
+            }
+            await api(ctx, path, init);
+            ctx.refresh();
+        };
+
+        const coverPanel = panel('Set cover');
+        coverPanel.append(collapsibleForm(
+            'Set a material cover',
+            [
+                { key: 'material', label: 'Material', required: true, placeholder: 'film' },
+                { key: 'reorderPointQuantity', label: 'Reorder point', type: 'number', min: 0, step: '0.01', value: settings[0]?.reorderPointQuantity ?? 0 },
+                { key: 'coverDays', label: 'Cover days', type: 'number', min: 0, step: '1', required: true, value: settings[0]?.coverDays ?? 7 },
+                { key: 'unit', label: 'Unit', value: settings[0]?.unit ?? 'kg' },
+            ],
+            'Save cover',
+            (controls) => post('/replenishment/settings', {
+                material: controls.material.value.trim(),
+                reorderPointQuantity: Number(controls.reorderPointQuantity.value || 0),
+                coverDays: Number(controls.coverDays.value),
+                unit: controls.unit.value.trim() || 'kg',
+            }),
+            feedback,
+        ));
+        screen.append(coverPanel);
+
+        const raisePanel = panel('Raise purchase order');
+        raisePanel.append(collapsibleForm(
+            'Raise a purchase order',
+            [
+                { key: 'poNo', label: 'PO no', placeholder: 'PO-0001' },
+                { key: 'supplierCode', label: 'Supplier code', required: true, placeholder: 'SUP-FILM' },
+                { key: 'supplierName', label: 'Supplier name', placeholder: 'PolyPack Ghana' },
+                { key: 'material', label: 'Material', required: true, placeholder: 'film' },
+                { key: 'quantity', label: 'Quantity', type: 'number', min: 0.01, step: '0.01', required: true },
+                { key: 'unit', label: 'Unit', value: 'kg' },
+                { key: 'unitCost', label: 'Unit cost · GH¢', type: 'number', min: 0, step: '0.01', required: true },
+                { key: 'orderDate', label: 'Order date', type: 'date', required: true, value: ctx.businessDate || '' },
+                { key: 'expectedDate', label: 'Expected date', type: 'date' },
+                { key: 'note', label: 'Note' },
+            ],
+            'Raise order',
+            (controls) => post('/replenishment/orders', {
+                poNo: controls.poNo.value.trim() || null,
+                supplierCode: controls.supplierCode.value.trim(),
+                supplierName: controls.supplierName.value.trim() || null,
+                material: controls.material.value.trim(),
+                quantity: Number(controls.quantity.value),
+                unit: controls.unit.value.trim() || 'kg',
+                unitCostMinor: moneyInput(controls, 'unitCost'),
+                currency: 'GHS',
+                orderDate: controls.orderDate.value,
+                expectedDate: controls.expectedDate.value || null,
+                note: controls.note.value.trim() || null,
+            }),
+            feedback,
+        ));
+        screen.append(raisePanel);
+
+        if (drafts.length > 0) {
+            const sendPanel = panel('Send order');
+            sendPanel.append(collapsibleForm(
+                'Send the order to the supplier',
+                [
+                    {
+                        key: 'poNo',
+                        label: 'Purchase order',
+                        type: 'select',
+                        options: drafts.map((order) => [order.poNo, `${order.poNo} · ${order.supplierName ?? order.supplierCode}`]),
+                    },
+                ],
+                'Send order',
+                (controls) => post(`/replenishment/orders/${encodeURIComponent(controls.poNo.value)}/send`),
+                feedback,
+            ));
+            screen.append(sendPanel);
+        }
+        if (sent.length > 0) {
+            const receivePanel = panel('Receive order');
+            receivePanel.append(collapsibleForm(
+                'Receive against a goods received',
+                [
+                    {
+                        key: 'poNo',
+                        label: 'Purchase order',
+                        type: 'select',
+                        options: sent.map((order) => [order.poNo, `${order.poNo} · ${order.supplierName ?? order.supplierCode}`]),
+                    },
+                    { key: 'goodsReceivedDocNo', label: 'Goods received', required: true, placeholder: 'GR-0002' },
+                ],
+                'Receive order',
+                (controls) => post(`/replenishment/orders/${encodeURIComponent(controls.poNo.value)}/receive`, {
+                    goodsReceivedDocNo: controls.goodsReceivedDocNo.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(receivePanel);
+        }
+        return screen;
+    }
+
     const CONSIGNMENT_STATUS_LABELS = {
         open: 'Open',
         'part-settled': 'Part-settled',
@@ -7981,6 +8195,7 @@
         'Consignments': renderConsignments,
         'Returnables': renderReturnables,
         'Statement imports': renderStatementImports,
+        'Replenishment': renderReplenishment,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,

@@ -1,6 +1,6 @@
-# Returnables · customer deposits — parity with `Returnables · customer deposits` (frame 6603)
+# Returnables · customer deposits — parity with `Returnables · customer deposits` (frame 6845)
 
-**Frames:** `Returnables · customer deposits` (frame 6603; `designs/renders/returnables-customer-deposits.png`)
+**Frames:** `Returnables · customer deposits` (frame 6845; `designs/renders/returnables-customer-deposits.png`)
 
 **Project:** Chiga · **Slice:** R-46 (go-live queue) · **Scope:** accountant
 Money screen for returnable containers and customer deposits: who holds
@@ -8,7 +8,7 @@ containers, how much deposit is held, the collect / return ledger, and the two
 posting cards.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 6603 — score 100, 0 findings; PNG
+id 6845 — score 100, 0 findings; PNG
 `designs/renders/returnables-customer-deposits.png` (2896 × 3048, scale 2;
 frame 1448 × 1524) exported and inspected 2026-12-20 (three stats, the custody
 table, the eleven-column ledger table, the two posting cards and the two
@@ -70,7 +70,7 @@ a collect on the sachet line is refused `Returnables · line not returnable`.
 | Permissions and CSRF | yes | `Cash.CashBook.Read` on the GET, `Cash.CashBook.Write` on both POSTs and the `X-CSRF-Token` header on mutations; the two posting cards render only with the write grant | present |
 
 - **Missing:** none at R-46 scope; the live screen draws every section, column,
-  field and action on frame 6603.
+  field and action on frame 6845.
 - **Invented:** none literal. Two live states are derived from the contract
   rather than drawn on the frame: the empty ledger (`0` counts, `No containers
   with customers` and `No returnable movements`), and the `Deposit held` note,

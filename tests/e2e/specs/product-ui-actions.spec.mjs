@@ -2399,6 +2399,117 @@ test('Statement imports match a bank charge, accept an unmatched fuel line and r
     expect(pageErrors).toEqual([]);
 });
 
+test('Replenishment sets cover, raises, sends and receives a purchase order and never posts stock', async ({ page }) => {
+    const { tenant, owner } = await onboard('replen');
+    const supervisorLogin = `supervisor@${unique('yaw')}.local`;
+    const supervisor = await addUser(owner, tenant, 'Yaw Mensah', supervisorLogin, 'supervisor');
+    const accountant = await addUser(owner, tenant, 'Comfort Boateng', `accountant@${unique('comfort')}.local`, 'accountant');
+    const today = new Date().toISOString().slice(0, 10);
+    const expected = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    const supplier = await accountant.request('POST', `/api/v1/tenants/${tenant}/payables/suppliers`, {
+        code: 'SUP-FILM', name: 'PolyPack Ghana', type: 'Film supplier',
+    });
+    expect(supplier.status, JSON.stringify(supplier.body)).toBe(201);
+    const received = await supervisor.request('POST', `/api/v1/tenants/${tenant}/stock/goods-received`, {
+        docNo: 'GR-0002', businessDate: today, supplierCode: 'SUP-FILM', deliveryNote: 'DN-GR-0002',
+        receivedBy: 'Ama Mensah', location: 'depot', currency: 'GHS',
+        lines: [{
+            materialCode: 'film', description: 'LDPE film', lot: 'FL-GR-0002',
+            quantity: 100, unit: 'kg', unitCostMinor: 7200, currency: 'GHS',
+        }],
+    });
+    expect(received.status, JSON.stringify(received.body)).toBe(201);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, supervisorLogin);
+    await openRail(page, 'Replenishment');
+    await expect(page.locator('.header-title')).toHaveText('Replenishment');
+    await expect(page.locator('.stat-card', { hasText: 'Materials' })).toContainText('0');
+    await expect(panelByTitle(page, 'Materials')).toContainText('No materials watched');
+    await expect(panelByTitle(page, 'Purchase orders')).toContainText('No purchase orders');
+
+    const coverForm = await openDetails(page, 'Set a material cover');
+    await coverForm.getByLabel('Material', { exact: true }).fill('film');
+    await coverForm.getByLabel('Reorder point', { exact: true }).fill('10');
+    await coverForm.getByLabel('Cover days', { exact: true }).fill('7');
+    await coverForm.getByLabel('Unit', { exact: true }).fill('kg');
+    await submitAndWait(page, coverForm.getByRole('button', { name: 'Save cover' }), {
+        post: '/replenishment/settings',
+        get: '/replenishment',
+    });
+    const materialsPanel = panelByTitle(page, 'Materials');
+    const filmRow = materialsPanel.locator('tbody tr', { hasText: 'film' });
+    await expect(filmRow.locator('td').nth(1)).toHaveText('kg');
+    await expect(filmRow.locator('td').nth(2)).toHaveText('100.00');
+    await expect(filmRow.locator('td').nth(4)).toHaveText('7');
+    await expect(filmRow.locator('td').nth(7)).toHaveText('0.00');
+    await expect(filmRow.locator('td').nth(8)).toHaveText('Covered');
+    await expect(page.locator('.stat-card', { hasText: 'Materials' })).toContainText('1');
+
+    const raiseForm = await openDetails(page, 'Raise a purchase order');
+    await raiseForm.getByLabel('PO no', { exact: true }).fill('PO-0001');
+    await raiseForm.getByLabel('Supplier code', { exact: true }).fill('SUP-FILM');
+    await raiseForm.getByLabel('Supplier name', { exact: true }).fill('PolyPack Ghana');
+    await raiseForm.getByLabel('Material', { exact: true }).fill('film');
+    await raiseForm.getByLabel('Quantity', { exact: true }).fill('100');
+    await raiseForm.getByLabel('Unit', { exact: true }).fill('kg');
+    await raiseForm.getByLabel('Unit cost · GH¢', { exact: true }).fill('72');
+    await raiseForm.getByLabel('Order date', { exact: true }).fill(today);
+    await raiseForm.getByLabel('Expected date', { exact: true }).fill(expected);
+    await raiseForm.getByLabel('Note', { exact: true }).fill('Restock film');
+    await submitAndWait(page, raiseForm.getByRole('button', { name: 'Raise order' }), {
+        post: '/replenishment/orders',
+        get: '/replenishment',
+    });
+    const ordersPanel = panelByTitle(page, 'Purchase orders');
+    const orderRow = ordersPanel.locator('tbody tr', { hasText: 'PO-0001' });
+    await expect(orderRow).toContainText('PolyPack Ghana');
+    await expect(orderRow).toContainText('100.00 kg');
+    await expect(orderRow).toContainText('72.00');
+    await expect(orderRow.locator('td').nth(7)).toHaveText('Draft');
+    await expect(page.locator('.stat-card', { hasText: 'Open orders' })).toContainText('1');
+    await expect(filmRow.locator('td').nth(7)).toHaveText('100.00');
+
+    const sendForm = await openDetails(page, 'Send the order to the supplier');
+    await sendForm.getByLabel('Purchase order', { exact: true }).selectOption('PO-0001');
+    await submitAndWait(page, sendForm.getByRole('button', { name: 'Send order' }), {
+        post: '/replenishment/orders/PO-0001/send',
+        get: '/replenishment',
+    });
+    await expect(orderRow.locator('td').nth(7)).toHaveText('Sent');
+    const missing = await supervisor.request('POST', `/api/v1/tenants/${tenant}/replenishment/orders/PO-0001/receive`, {
+        goodsReceivedDocNo: 'GR-NOPE',
+    });
+    expect(missing.status).toBe(422);
+    expect(missing.body.error).toBe('Replenishment · goods received not found');
+
+    const receiveForm = await openDetails(page, 'Receive against a goods received');
+    await receiveForm.getByLabel('Purchase order', { exact: true }).selectOption('PO-0001');
+    await receiveForm.getByLabel('Goods received', { exact: true }).fill('GR-0002');
+    await submitAndWait(page, receiveForm.getByRole('button', { name: 'Receive order' }), {
+        post: '/replenishment/orders/PO-0001/receive',
+        get: '/replenishment',
+    });
+    await expect(orderRow.locator('td').nth(7)).toHaveText('Received');
+    await expect(orderRow.locator('td').nth(8)).toHaveText('GR-0002');
+    await expect(page.locator('.stat-card', { hasText: 'Open orders' })).toContainText('0');
+    await expect(filmRow.locator('td').nth(2)).toHaveText('100.00');
+    await expect(filmRow.locator('td').nth(8)).toHaveText('Covered');
+
+    const orders = await supervisor.request('GET', `/api/v1/tenants/${tenant}/replenishment/orders`);
+    expect(orders.status).toBe(200);
+    expect(orders.body.count).toBe(1);
+    expect(orders.body.items[0].status).toBe('received');
+    expect(orders.body.items[0].goodsReceivedDocNo).toBe('GR-0002');
+    const dashboard = await supervisor.request('GET', `/api/v1/tenants/${tenant}/replenishment?date=${today}`);
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body.items[0].onHandQuantity).toBe(100);
+    expect(dashboard.body.items[0].openOrderQuantity).toBe(0);
+    expect(dashboard.body.items[0].state).toBe('covered');
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

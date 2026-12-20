@@ -1,6 +1,6 @@
 # PWA shell and offline boundary — W0-04 parity
 
-**Frames:** `59 Shell states · install · update · offline` (frame 579; `designs/renders/59.png`) · `111 Shell · rail · Setup collapsed` (frame 694; `designs/renders/111.png`) · `112 Shell · rail · pinned action` (frame 863; `designs/renders/112.png`) · `113 Shell · header · status strip` (frame 1050; `designs/renders/113.png`)
+**Frames:** `59 Shell states · install · update · offline` (frame 580; `designs/renders/59.png`) · `111 Shell · rail · Setup collapsed` (frame 695; `designs/renders/111.png`) · `112 Shell · rail · pinned action` (frame 864; `designs/renders/112.png`) · `113 Shell · header · status strip` (frame 1051; `designs/renders/113.png`)
 
 **Project:** Chiga · **Slice:** W0-04 · **Frames:** `59 Shell states · install · update · offline` (572), `111 Shell · rail · Setup collapsed` (687), `112 Shell · rail · pinned action` (846), `113 Shell · header · status strip` (1027).
 **Rendered evidence:** `designs/renders/59.png` (2432 × 1744), `111.png`,

@@ -1,6 +1,6 @@
-# 114 Utilities · November 2026 · accrued — parity with `114 Utilities · November 2026 · accrued` (frame 7147)
+# 114 Utilities · November 2026 · accrued — parity with `114 Utilities · November 2026 · accrued` (frame 7389)
 
-**Frames:** `114 Utilities · November 2026 · accrued` (frame 7147; `designs/renders/114.png`)
+**Frames:** `114 Utilities · November 2026 · accrued` (frame 7389; `designs/renders/114.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 closed-month utility view with a service-period accrual open and a received

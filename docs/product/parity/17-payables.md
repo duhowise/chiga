@@ -1,6 +1,6 @@
-# 17 Payables — parity with `17 Payables` (frame 6846)
+# 17 Payables — parity with `17 Payables` (frame 7088)
 
-**Frames:** `17 Payables` (frame 6846; `designs/renders/17.png`)
+**Frames:** `17 Payables` (frame 7088; `designs/renders/17.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 payables register, aging, 2100 tie and choice list. Interactive table actions

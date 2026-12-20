@@ -1,6 +1,6 @@
-# 32 Price list — parity with `32 Price list` (frame 2280) and `34 Set a price` (frame 10430)
+# 32 Price list — parity with `32 Price list` (frame 2281) and `34 Set a price` (frame 10672)
 
-**Frames:** `32 Price list` (frame 2280; `designs/renders/32.png`) · `34 Set a price` (frame 10430; `designs/renders/34.png`)
+**Frames:** `32 Price list` (frame 2281; `designs/renders/32.png`) · `34 Set a price` (frame 10672; `designs/renders/34.png`)
 
 **Project:** Chiga · **Slice:** W1-03 · **Scope:** design-slice plus the
 effective-dated tiered price-list contract. W0-04 delivered the generic PWA

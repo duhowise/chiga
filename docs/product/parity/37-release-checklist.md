@@ -1,6 +1,6 @@
-# 37 Release checklist — parity with `37 Release checklist · B-0412-A` (frame 11208)
+# 37 Release checklist — parity with `37 Release checklist · B-0412-A` (frame 11450)
 
-**Frames:** `37 Release checklist · B-0412-A` (frame 11208; `designs/renders/37.png`)
+**Frames:** `37 Release checklist · B-0412-A` (frame 11450; `designs/renders/37.png`)
 
 **Project:** Chiga · **Slice:** W2-03 · **Scope:** design-slice plus the QC
 spec, release checklist, release/hold/reject decision and expiry-stamp
@@ -8,7 +8,7 @@ contract. Culture readings/recall are owned by W2-04 and stock custody/transfer
 by W2-06/W2-07; the interactive checklist screen is deferred to the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 11208 — score 100, 0 findings; PNG `designs/renders/37.png` (2432 × 3624,
+id 11450 — score 100, 0 findings; PNG `designs/renders/37.png` (2432 × 3624,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

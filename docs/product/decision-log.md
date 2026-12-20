@@ -4417,3 +4417,28 @@ remaining CLI/API until those routes are auth-gated.
   rail-driven frame and check `111`/`112`/`113` against the rail clip (content
   area = pinned − 8 − 56); diff `00-map.md` role rows against the map frame's
   text leaves.
+
+## CHIGA-D-101 · `Replenishment` sits on the supervisor rail; receipt never writes stock; UI-only rows pay one NetWasm compile
+- **Evidence:** the replenishment read routes check `Stock.GoodsReceived.Read`
+  (owner, supervisor) and every write route checks
+  `Stock.GoodsReceived.Write`, which only the supervisor role seed holds — an
+  owner-placed screen would have shown its tables without the four cards. The
+  supervisor `Operations` group gained `Replenishment` after `Goods received`:
+  `05 Daily dispatch` and `66 Devices · rider handsets` grew 604 → 644 and were
+  re-exported at 2896 × 1288 (the other supervisor frames are content-driven).
+  `ReplenishmentTests` proves the alert rule the frame notes: `low_stock:film`
+  is raised by the ops sweep and clears only after `GR-0002` is recorded and the
+  order received; `ReceiveOrder` closes the order with the goods-received
+  document and writes no stock row. Each UI-only row edits
+  `src/Chiga.Worker/public/*.js`, and the next `wrangler dev` start (which runs
+  `dotnet build Chiga.Worker.csproj -c Release`) still recompiles the wasm for
+  ~24 minutes; once that build has run, the Playwright runner starts in ~4 s.
+- **Decision:** `Replenishment` is the fourth supervisor `Operations` item
+  (`ROLES` in `app.js`, `NAV["supervisor"]` in `designs/build.py`), the frame is
+  inserted after `screen_goods` in build order (rail rank 3), the four cards
+  render only with `Stock.GoodsReceived.Write`, and the `Send order` /
+  `Receive order` cards render only when a draft / sent order exists. `00-map.md`
+  and `consignments-distributor-stock.md` quote the ten-item supervisor rail.
+- **Revisit trigger:** when a row adds a supervisor rail item, expect `05` and
+  `66` to grow by 40 px and both records to need new sizes; budget one ~24 min
+  worker compile per UI row before the Playwright run.

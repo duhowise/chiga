@@ -1,6 +1,6 @@
-# 44 Stock count · SC-0002 — parity with `44 Stock count · SC-0002` (frame 10680)
+# 44 Stock count · SC-0002 — parity with `44 Stock count · SC-0002` (frame 10922)
 
-**Frames:** `44 Stock count · SC-0002` (frame 10680; `designs/renders/44.png`)
+**Frames:** `44 Stock count · SC-0002` (frame 10922; `designs/renders/44.png`)
 
 **Project:** Chiga · **Slice:** W2-07 · **Scope:** design-slice plus the stock
 count document, count-tie checks and append-only adjustment. The interactive

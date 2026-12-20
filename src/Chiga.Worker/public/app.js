@@ -31,7 +31,7 @@
             pinned: 'Load-out',
             withheld: 'day close · cash book · limit edits',
             groups: [
-                ['Operations', ['Production', 'Batches', 'Goods received', 'Load-out', 'Dispatch', 'Settlement', 'Stock', 'Devices', 'Consignments']],
+                ['Operations', ['Production', 'Batches', 'Goods received', 'Replenishment', 'Load-out', 'Dispatch', 'Settlement', 'Stock', 'Devices', 'Consignments']],
             ],
         },
         qa: {

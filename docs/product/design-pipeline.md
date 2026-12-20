@@ -1217,3 +1217,27 @@ pages with no painted overlaps, `DESIGN GATE PASS` (17,205 generator commands,
 frames · 118 records · 1,236 verdict rows · 193 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-48 adds the supervisor `Replenishment` screen: the new frame `Replenishment ·
+materials and purchase orders` (id 4404, 1448 × 1640, `02 Supervisor`, render
+`replenishment-materials-purchase-orders.png`, 2896 × 3280 at scale 2) draws the
+three stats (`Materials`, `Low cover`, `Open orders`), the nine-column materials
+table with its footer, the nine-column purchase orders table, the alert note
+and the four cards (`Set cover`, `Raise purchase order`, `Send order`, `Receive
+order`). The supervisor `Operations` group gains `Replenishment` after `Goods
+received` and the frame is inserted after `screen_goods` so `02 Supervisor`
+still reads in rail order: `05 Daily dispatch` and `66 Devices · rider
+handsets` grew 604 → 644 and were re-exported at 2896 × 1288. The screen sits on
+the supervisor rail because the write routes require `Stock.GoodsReceived.Write`
+(only the supervisor seed holds it); the alert note is grounded in
+`ReplenishmentTests` (a low-cover alert clears only after `GR-0002` is recorded).
+Parity record `replenishment-materials-purchase-orders.md` covers the 133rd
+frame.
+
+R-48 gate: **651 identities hold**, 133 frames audited per frame with 0
+findings, 133 screens measured with `heights.json` in sync, 133 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (17,472 generator commands,
+16,197 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 133
+frames · 119 records · 1,258 verdict rows · 194 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).
