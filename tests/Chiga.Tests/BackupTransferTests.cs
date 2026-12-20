@@ -380,4 +380,48 @@ public class BackupTransferTests
             422,
             "Audit export · period invalid");
     }
+
+    [Fact]
+    public void Live_Tenant_Summary_Resolves_The_Newest_Posting_Date_Without_A_Fixture()
+    {
+        using var db = new SqliteTenantDatabase();
+        TenantMigrations.ApplyPending(db, () => FixedNow);
+        var cashBook = new CashBookStore(db, () => FixedNow);
+        cashBook.OpenAccount(new MoneyAccountOpenRequest
+        {
+            Code = "CASH-01",
+            Name = "Cash box",
+            Kind = "cash",
+            Currency = "GHS",
+        }, "owner");
+        cashBook.PostMovement(new MoneyMovementPostRequest
+        {
+            AccountCode = "CASH-01",
+            Reason = "Adjustment",
+            Direction = "In",
+            BusinessDate = "2026-12-10",
+            AmountMinor = 50_000,
+            Note = "Opening float",
+        }, "owner");
+
+        var transfer = new TenantTransferStore(db, "tema", () => FixedNow);
+        var checks = transfer.ReadIdentityChecks();
+        Assert.Equal(4, checks.Count);
+        Assert.All(checks, check => Assert.True(check.Holds, check.Label));
+        Assert.Contains(checks, check => check.Label.Contains("tables present"));
+        Assert.Contains(checks, check => check.Label.Contains("debits = "));
+
+        var summary = transfer.Summary();
+        Assert.Equal("blocked", summary.State);
+        Assert.Equal("Blocked", summary.StateLabel);
+        Assert.Equal("Blank · purge withheld", summary.RetentionLabel);
+        Assert.Equal("Withheld", summary.PurgeLabel);
+        Assert.Equal("format 2 · 96 tables", summary.SnapshotLabel);
+        Assert.Equal("AUD-0001 · 0 rows", summary.AuditExportLabel);
+        Assert.All(summary.Checks, check => Assert.True(check.Holds, check.Label));
+
+        var trial = new ReportingStore(db, () => FixedNow).GetTrialBalance(null, null);
+        Assert.Equal("2026-12-10", trial.AsOfDate);
+        Assert.Equal(0, trial.DifferenceMinor);
+    }
 }

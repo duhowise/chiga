@@ -2605,21 +2605,44 @@ public sealed class ReportingStore
         return account;
     }
 
+    /// <summary>
+    /// Latest business date across the live trading tables. The six per-table
+    /// MAX reads run one at a time: the Durable Object SQLite build rejects a
+    /// six-term compound SELECT with "too many terms in compound SELECT", and
+    /// the envelope (newest non-null date wins) is identical to the former
+    /// UNION ALL max.
+    /// </summary>
+    internal static string? LatestActivityDate(ITenantSqlDatabase db)
+    {
+        string? latest = null;
+        foreach (var sql in new[]
+                 {
+                     "SELECT MAX(business_date) AS value FROM production_runs",
+                     "SELECT MAX(business_date) AS value FROM dispatch_load_outs",
+                     "SELECT MAX(business_date) AS value FROM trip_settlements",
+                     "SELECT MAX(business_date) AS value FROM sale_documents WHERE status = 'posted'",
+                     "SELECT MAX(business_date) AS value FROM money_movements",
+                     "SELECT MAX(business_date) AS value FROM day_closes",
+                 })
+        {
+            var rows = db.Exec(sql).Rows;
+            var value = rows.Count == 0 ? null : rows[0].GetNullableString("value");
+            if (!string.IsNullOrWhiteSpace(value)
+                && (latest is null || string.CompareOrdinal(value, latest) > 0))
+            {
+                latest = value;
+            }
+        }
+        return latest;
+    }
+
     private string ResolveLatestOrDate(string? date)
     {
         if (!string.IsNullOrWhiteSpace(date))
         {
             return RequireDate(date!, "Report · date invalid");
         }
-        var live = _db.Exec(
-            "SELECT MAX(value) AS latest FROM (" +
-            "SELECT MAX(business_date) AS value FROM production_runs " +
-            "UNION ALL SELECT MAX(business_date) FROM dispatch_load_outs " +
-            "UNION ALL SELECT MAX(business_date) FROM trip_settlements " +
-            "UNION ALL SELECT MAX(business_date) FROM sale_documents WHERE status = 'posted' " +
-            "UNION ALL SELECT MAX(business_date) FROM money_movements " +
-            "UNION ALL SELECT MAX(business_date) FROM day_closes)").Rows;
-        var value = live.Count == 0 ? null : live[0].GetNullableString("latest");
+        var value = LatestActivityDate(_db);
         if (!string.IsNullOrWhiteSpace(value))
         {
             return value!;

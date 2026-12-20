@@ -21,7 +21,7 @@
                 ['Money', ['Overview', 'Approvals', 'Debtors', 'Cash book', 'Day close', 'Reports']],
                 ['Operations', ['Production', 'Batches', 'Goods received', 'Load-out', 'Dispatch', 'Settlement']],
                 ['Books', ['Statements', 'Stock', 'Rider variance']],
-                ['Setup', ['Product lines', 'Price list', 'Tax rates', 'Customers', 'Routes', 'Riders', 'Retention', 'Shop settings', 'Roles']],
+                ['Setup', ['Product lines', 'Price list', 'Tax rates', 'Customers', 'Routes', 'Riders', 'Retention', 'Shop settings', 'Roles', 'Opening balances']],
             ],
         },
         supervisor: {

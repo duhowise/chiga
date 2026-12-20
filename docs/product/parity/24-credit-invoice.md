@@ -1,6 +1,6 @@
-# 24 Credit invoice — parity with `24 Credit invoice · INV-0891` (frame 8718)
+# 24 Credit invoice — parity with `24 Credit invoice · INV-0891` (frame 9062)
 
-**Frames:** `24 Credit invoice · INV-0891` (frame 8718; `designs/renders/24.png`)
+**Frames:** `24 Credit invoice · INV-0891` (frame 9062; `designs/renders/24.png`)
 
 **Project:** Chiga · **Slice:** W3-05 · **Scope:** design-slice plus live
 credit invoice posting, batch allocation lines, limit-after bound, links to

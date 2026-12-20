@@ -1,13 +1,13 @@
-# 58 Access · sign in — parity with `58 Access · sign in` (frame 227)
+# 58 Access · sign in — parity with `58 Access · sign in` (frame 228)
 
-**Frames:** `58 Access · sign in` (frame 227; `designs/renders/58.png`)
+**Frames:** `58 Access · sign in` (frame 228; `designs/renders/58.png`)
 
 **Project:** Chiga · **Slice:** W0-03 contract plus product UI · **Scope:**
 design-slice, the Worker access contract and the tenant-bound sign-in screen
 rendered by `src/Chiga.Worker/public/screens.js` from `app.js`.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 227 — score 100, 0 findings; PNG `designs/renders/58.png` (2432 × 1120,
+id 228 — score 100, 0 findings; PNG `designs/renders/58.png` (2432 × 1120,
 scale 2) inspected 2026-12-16.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `00 Map`.

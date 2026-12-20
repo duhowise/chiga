@@ -1,6 +1,6 @@
-# 70 Trial balance document — parity with `70 Trial balance · December 2026` (frame 11585)
+# 70 Trial balance document — parity with `70 Trial balance · December 2026` (frame 11929)
 
-**Frames:** `70 Trial balance · December 2026` (frame 11585; `designs/renders/70.png`)
+**Frames:** `70 Trial balance · December 2026` (frame 11929; `designs/renders/70.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the trial
 balance report document rendered into HTML, CSV and PDF (and JSON for the

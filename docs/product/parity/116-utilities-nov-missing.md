@@ -1,6 +1,6 @@
-# 116 Utilities · November 2026 · missing — parity with `116 Utilities · November 2026 · missing` (frame 6373)
+# 116 Utilities · November 2026 · missing — parity with `116 Utilities · November 2026 · missing` (frame 6717)
 
-**Frames:** `116 Utilities · November 2026 · missing` (frame 6373; `designs/renders/116.png`)
+**Frames:** `116 Utilities · November 2026 · missing` (frame 6717; `designs/renders/116.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 closed-month view when the water bill and accrual are both absent: the missing

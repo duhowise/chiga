@@ -618,4 +618,9 @@ Created 2026-12-19 from the full-system go-live review. Rows execute in order; e
 | R-54 · Workerd smokes for R-27–R-36 routes | Only payroll has a workerd smoke; the other nine modules are xUnit-only | `scripts/ci.sh` | New smokes and gates | `sh scripts/ci.sh all` | CI gate | No gate skipped |
 | R-55 · Final gate | Pending rows | — | Full gate set | `sh scripts/ci.sh all` green | — | No claim without evidence |
 
-**Gate status:** rows R-37–R-42 in progress (2026-12-19); R-43–R-55 queued.
+**Gate status:** rows R-37–R-43 **done** (2026-12-19/20; R-39 backup now runs
+cron-direct per `CHIGA-D-094`); R-41 NetWasm 0.17.1 and R-44–R-55 queued.
+Evidence: `dotnet test` 170 green; `smoke-ops` `OPS SMOKE PASS`;
+`run-pwa-tests` 39 passed; `run-acceptance` 35 checks; `design-gate` and
+`parity-audit` PASS; `preflight-deploy.py` reports the 3 real provisioning
+blockers with a 44.3 MiB / 4.55 MiB gzip bundle.

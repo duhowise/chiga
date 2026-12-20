@@ -944,7 +944,7 @@ NAV = {
               # posted price and a rate is not an operator's business.
               ("Setup", ["Product lines", "Price list", "Tax rates",
                          "Customers", "Routes", "Riders", "Retention",
-                         "Shop settings", "Roles"])],
+                         "Shop settings", "Roles", "Opening balances"])],
     "supervisor": [("Operations", ["Production", "Batches", "Goods received",
                                    "Load-out", "Dispatch", "Settlement", "Stock",
                                    "Devices"])],
@@ -1011,6 +1011,7 @@ PAGE_OF = {
     "112 Shell · rail · pinned action": "00 Map",
     "113 Shell · header · status strip": "00 Map",
     "57 Roles · permission bundles": "01 Owner",
+    "Opening balances · go-live": "01 Owner",
     "01 Owner money view": "01 Owner",
     "21 Approvals": "01 Owner",
     "02 Debtors": "01 Owner",
@@ -6245,7 +6246,8 @@ def _nav_item(parent, item, on=False):
 
 
 def _setup_group_row(parent, open_):
-    """The Setup disclosure row: caret, `Setup · 9`, one hairline of height 36.
+    """The Setup disclosure row: caret, `Setup · N` (visible items), one hairline
+    of height 36.
 
     The count is the visible items after grants; a group with none is not drawn.
     """
@@ -6514,6 +6516,120 @@ def screen_shell_header_strip():
 
 
 # ---------------------------------------------------------------- 57 roles
+
+def screen_opening_balances():
+    """Opening balances and the go-live lock: dated, evidence-backed opening
+    documents posted before the shop goes live; no posting on or before the
+    go-live date once locked. Frame: `Opening balances · go-live` on `01 Owner`.
+    """
+    page, main = desktop(
+        "Opening balances · go-live", "Opening balances",
+        "Owner · go-live migration · 1 December 2026",
+        "Go-live · open", "owner", "Opening balances", 1848)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Opening documents", 365, 144, "Opening documents", "4",
+         "customer debt · supplier balance · cash · finished goods")
+    stat(row, "Go-live date", 365, 144, "Go-live date", "1 Dec 2026",
+         "No posting on or before it once locked")
+    stat(row, "Opening value", 366, 144, "Opening value", fmt(907_140),
+         "4 documents · GHS")
+
+    cols = [("Opening no", 108, "left"), ("Kind", 128, "left"),
+            ("Date", 100, "left"), ("Subject", 164, "left"),
+            ("Reference", 112, "left"), ("Qty", 62, "right"),
+            ("Amount", 104, "right"), ("Evidence", 216, "left")]
+    rows = [
+        ("OB-CUST-0001", "Customer debt", "1 Dec 2026",
+         "Maame Serwaa Provisions", "C-001", "—", fmt(14_400),
+         "Notebook page 4"),
+        ("OB-SUP-0001", "Supplier balance", "1 Dec 2026", "PolyPack Ghana",
+         "SUP-001", "—", fmt(230_400), "Invoice FB-8841"),
+        ("OB-CASH-0001", "Cash", "1 Dec 2026", "Cash box",
+         "CASH-01", "—", fmt(388_000), "Count 1 Dec 2026"),
+        ("OB-STK-0001", "Finished goods", "1 Dec 2026", "B-0412-A",
+         "SACHET-BAG", "473", fmt(274_340), "Count 1 Dec 2026"),
+    ]
+    table(main, 1144, cols, rows, row_h=44,
+          foot=["4 documents", "", "", "", "", "", fmt(907_140), "GHS"])
+
+    debt = card(main, "Opening customer debt", 1144, 0, gap=8)
+    label(debt, "Opening customer debt")
+    form_field_grid(debt, [
+        ("Business date", "1 Dec 2026", "date", "left"),
+        ("Customer code", "C-001", "input", "left"),
+        ("Customer name", "Maame Serwaa Provisions", "input", "left"),
+        ("Amount", "144.00", "input", "right"),
+        ("Currency", "GHS", "input", "left"),
+        ("Due date", "8 Dec 2026", "date", "left"),
+        ("Evidence", "Notebook page 4", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    debt_bar = actions(debt, [("Post customer debt", "primary", 200)], w=1104)
+    link(debt_bar["Post customer debt"], "Opening balances · go-live",
+         "Opening balances")
+
+    supplier = card(main, "Opening supplier balance", 1144, 0, gap=8)
+    label(supplier, "Opening supplier balance")
+    form_field_grid(supplier, [
+        ("Business date", "1 Dec 2026", "date", "left"),
+        ("Supplier code", "SUP-001", "input", "left"),
+        ("Supplier name", "PolyPack Ghana", "input", "left"),
+        ("Amount", "2,304.00", "input", "right"),
+        ("Currency", "GHS", "input", "left"),
+        ("Due date", "8 Dec 2026", "date", "left"),
+        ("Evidence", "Invoice FB-8841", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    supplier_bar = actions(
+        supplier, [("Post supplier balance", "primary", 220)], w=1104)
+    link(supplier_bar["Post supplier balance"], "Opening balances · go-live",
+         "Opening balances")
+
+    cash = card(main, "Opening cash", 1144, 0, gap=8)
+    label(cash, "Opening cash · MoMo · bank")
+    form_field_grid(cash, [
+        ("Business date", "1 Dec 2026", "date", "left"),
+        ("Account code", "CASH-01", "input", "left"),
+        ("Account name", "Cash box", "input", "left"),
+        ("Account kind", "Cash", "select", "left"),
+        ("Amount", "3,880.00", "input", "right"),
+        ("Currency", "GHS", "input", "left"),
+        ("Evidence", "Count 1 Dec 2026", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    cash_bar = actions(cash, [("Post opening cash", "primary", 210)], w=1104)
+    link(cash_bar["Post opening cash"], "Opening balances · go-live",
+         "Opening balances")
+
+    goods = card(main, "Opening finished goods", 1144, 0, gap=8)
+    label(goods, "Opening finished goods")
+    form_field_grid(goods, [
+        ("Business date", "1 Dec 2026", "date", "left"),
+        ("Batch code", "B-0412-A", "input", "left"),
+        ("Product SKU", "SACHET-BAG", "input", "left"),
+        ("Product name", "Sachet water · bag", "input", "left"),
+        ("Good bags", "473", "input", "right"),
+        ("Cost per good bag", "5.80", "input", "right"),
+        ("Expiry date", "1 Mar 2027", "date", "left"),
+        ("Currency", "GHS", "input", "left"),
+        ("Evidence", "Count 1 Dec 2026", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    goods_bar = actions(
+        goods, [("Post finished goods", "primary", 220)], w=1104)
+    link(goods_bar["Post finished goods"], "Opening balances · go-live",
+         "Opening balances")
+
+    lock = card(main, "Go-live lock", 1144, 0, gap=8)
+    label(lock, "Go-live lock")
+    text(lock, "No posting on or before the go-live date once locked",
+         "body", 400, "muted-foreground", w=1104)
+    form_field_grid(lock, [
+        ("Evidence", "Go-live checklist signed", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    lock_bar = actions(lock, [("Lock go-live", "primary", 164)], w=1104)
+    link(lock_bar["Lock go-live"], "Opening balances · go-live",
+         "Opening balances")
+    return page
+
 
 def screen_roles_admin():
     page, main = desktop("57 Roles · permission bundles",
@@ -10094,9 +10210,9 @@ def verify():
           sorted({r[5] for r in REPORTS}), ["Not posted", "Ready", "Unbilled"])
     check("one report row per frame reference", len(REPORT_NAV), len(REPORTS))
 
-    # --- P9-30: the shell reductions. The Setup group holds nine items; each
+    # --- P9-30: the shell reductions. The Setup group holds ten items; each
     # pinned action is a row on its own role's rail and opens a frame that exists.
-    check("Setup group holds nine items", len(_setup_items()), 9)
+    check("Setup group holds ten items", len(_setup_items()), 10)
     check("each pinned action is a row on its role's rail",
           sorted(role for role, (action, _) in PINNED_ACTION.items()
                  if action not in {i for _, its in NAV[role] for i in its}), [])
@@ -11371,6 +11487,7 @@ def main():
                screen_product_lines, screen_price_list, screen_tax_rates,
                screen_customers, screen_routes, screen_riders, screen_retention,
                screen_shop_settings, screen_roles_admin,
+               screen_opening_balances,
                screen_run_packed, screen_run, screen_goods, screen_loadout,
                screen_loadout_approved,
                screen_dispatch, screen_settlement, screen_settlement_a, screen_stock,

@@ -1,13 +1,13 @@
-# 57 Roles · permission bundles — parity with `57 Roles · permission bundles` (frame 3075)
+# 57 Roles · permission bundles — parity with `57 Roles · permission bundles` (frame 3104)
 
-**Frames:** `57 Roles · permission bundles` (frame 3075; `designs/renders/57.png`)
+**Frames:** `57 Roles · permission bundles` (frame 3104; `designs/renders/57.png`)
 
 **Project:** Chiga · **Slice:** W0-03 · **Scope:** design-slice plus the Worker
 access contract. W0-04 delivers the generic PWA shell; the tenant-bound Roles
 screen lands with the access UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3075 — score 100, 0 findings; PNG `designs/renders/57.png` (2896 × 2608,
+id 3104 — score 100, 0 findings; PNG `designs/renders/57.png` (2896 × 2688,
 scale 2) inspected 2026-12-16.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner`.

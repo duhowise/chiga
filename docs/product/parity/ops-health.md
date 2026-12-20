@@ -1,6 +1,6 @@
-# Ops · health — parity with `Ops · health` (frame 13928) and `Ops · health · degraded` (frame 14013)
+# Ops · health — parity with `Ops · health` (frame 14272) and `Ops · health · degraded` (frame 14357)
 
-**Frames:** `Ops · health` (frame 13928; `designs/renders/ops-health.png`) · `Ops · health · degraded` (frame 14013; `designs/renders/ops-health-degraded.png`)
+**Frames:** `Ops · health` (frame 14272; `designs/renders/ops-health.png`) · `Ops · health · degraded` (frame 14357; `designs/renders/ops-health-degraded.png`)
 
 **Project:** Chiga · **Slice:** W6-02 · **Scope:** design-slice plus the external
 watchdog Worker contract; the platform React screen lands with the operations UI

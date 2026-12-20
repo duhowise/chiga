@@ -1,6 +1,6 @@
-# Ops · alerts — parity with `Ops · alerts` (frame 13776) and `Ops · alerts · empty` (frame 13867)
+# Ops · alerts — parity with `Ops · alerts` (frame 14120) and `Ops · alerts · empty` (frame 14211)
 
-**Frames:** `Ops · alerts` (frame 13776; `designs/renders/ops-alerts.png`) · `Ops · alerts · empty` (frame 13867; `designs/renders/ops-alerts-empty.png`)
+**Frames:** `Ops · alerts` (frame 14120; `designs/renders/ops-alerts.png`) · `Ops · alerts · empty` (frame 14211; `designs/renders/ops-alerts-empty.png`)
 
 **Project:** Chiga · **Slice:** W6-02 · **Scope:** design-slice plus the Worker
 contract — the platform ops inbox is served by the tenant DO and the platform
@@ -9,8 +9,8 @@ aggregate; the platform React screen lands with the operations UI slice.
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 ids 13776, 13867 — score 100, 0 findings; PNGs
 `designs/renders/ops-alerts.png` (2896 × 1360, scale 2) and
-`designs/renders/ops-alerts-empty.png` (2896 × 968, scale 2) re-exported and
-inspected 2026-12-18 after the W6-04 rail height pin (1448 × 484).
+`designs/renders/ops-alerts-empty.png` (2896 × 976, scale 2) re-exported and
+inspected 2026-12-18 after the W6-04 rail height pin (1448 × 488).
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `07 Platform`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/ops/alerts` and

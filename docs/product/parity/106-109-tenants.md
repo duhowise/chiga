@@ -1,16 +1,16 @@
-# 106–109 Tenants — parity with `106 Tenants` (frame 13623), `107 Tenant · Ashaiman Pure Water` (frame 13407), `108 Tenant · Ashaiman Pure Water · suspended` (frame 13490) and `109 Edit tenant` (frame 13573)
+# 106–109 Tenants — parity with `106 Tenants` (frame 13967), `107 Tenant · Ashaiman Pure Water` (frame 13751), `108 Tenant · Ashaiman Pure Water · suspended` (frame 13834) and `109 Edit tenant` (frame 13917)
 
 
 **Project:** Chiga · **Slice:** W0-02 registry, W6-05 parity closure · **Scope:**
 design-slice plus the host registry reads; the platform tenant administration
 screen and its write routes remain the platform operations UI slice.
 
-**Frames:** `106 Tenants` (frame 13623; `designs/renders/106.png`) · `107 Tenant · Ashaiman Pure Water` (frame 13407; `designs/renders/107.png`) · `108 Tenant · Ashaiman Pure Water · suspended` (frame 13490; `designs/renders/108.png`) · `109 Edit tenant` (frame 13573; `designs/renders/109.png`)
+**Frames:** `106 Tenants` (frame 13967; `designs/renders/106.png`) · `107 Tenant · Ashaiman Pure Water` (frame 13751; `designs/renders/107.png`) · `108 Tenant · Ashaiman Pure Water · suspended` (frame 13834; `designs/renders/108.png`) · `109 Edit tenant` (frame 13917; `designs/renders/109.png`)
 
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high`
 on ids 13623, 13407, 13490, 13573 — score 100, 0 findings; PNGs
-`designs/renders/106.png` (2896 × 968), `107.png` (2432 × 1616),
+`designs/renders/106.png` (2896 × 976), `107.png` (2432 × 1616),
 `108.png` (2432 × 1616) and `109.png` (2432 × 1136) at scale 2; the three
 detail/form frames were exported and inspected 2026-12-18 for this closure.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

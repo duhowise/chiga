@@ -1,6 +1,6 @@
 # PWA shell and offline boundary — W0-04 parity
 
-**Frames:** `59 Shell states · install · update · offline` (frame 572; `designs/renders/59.png`) · `111 Shell · rail · Setup collapsed` (frame 687; `designs/renders/111.png`) · `112 Shell · rail · pinned action` (frame 846; `designs/renders/112.png`) · `113 Shell · header · status strip` (frame 1027; `designs/renders/113.png`)
+**Frames:** `59 Shell states · install · update · offline` (frame 573; `designs/renders/59.png`) · `111 Shell · rail · Setup collapsed` (frame 688; `designs/renders/111.png`) · `112 Shell · rail · pinned action` (frame 851; `designs/renders/112.png`) · `113 Shell · header · status strip` (frame 1032; `designs/renders/113.png`)
 
 **Project:** Chiga · **Slice:** W0-04 · **Frames:** `59 Shell states · install · update · offline` (572), `111 Shell · rail · Setup collapsed` (687), `112 Shell · rail · pinned action` (846), `113 Shell · header · status strip` (1027).
 **Rendered evidence:** `designs/renders/59.png` (2432 × 1744), `111.png`,
@@ -14,7 +14,7 @@ the shell frame ids were refreshed for W6-05.
 | Manifest | `src/Chiga.Worker/public/manifest.webmanifest` | `name` / `short_name` `NsuoSika`, `description` `Factory management and bookkeeping`, `start_url` `/`, `scope` `/`, `display` `standalone`, `background_color` / `theme_color` `#ffffff`, 192 and 512 PNG icons (512 `any maskable`) |
 | Icons | `src/Chiga.Worker/public/icons/` | `icon-192.png` (192×192), `icon-512.png` (512×512), `apple-touch-icon.png` (180×180) — approved assets copied from the NsuoSika set |
 | Shell document | `public/index.html` | title `NsuoSika`, manifest + icon + apple-touch-icon links, `/app.css`, deferred `/screens.js` and `/app.js`; no inline script or style |
-| Shell chrome | `public/app.js`, `public/screens.js`, `public/app.css` | owner/supervisor/QA/accountant/platform rails, Setup disclosure (`Setup · 9`), pinned actions per frame 112, rider phone tabs (`Today` / `Stops` / `Cash`) + offline chip, header status strip per frame 113, shell state cards; `/login` Access frame 58, `/setup` frames 71–74, session bootstrap/sign-out and API-backed rail screens (`product-ui.spec.mjs`) |
+| Shell chrome | `public/app.js`, `public/screens.js`, `public/app.css` | owner/supervisor/QA/accountant/platform rails, Setup disclosure (`Setup · 10`), pinned actions per frame 112, rider phone tabs (`Today` / `Stops` / `Cash`) + offline chip, header status strip per frame 113, shell state cards; `/login` Access frame 58, `/setup` frames 71–74, session bootstrap/sign-out and API-backed rail screens (`product-ui.spec.mjs`) |
 | Service worker | `public/sw.js` | precaches the static shell only; navigation fallback to cached `/index.html`; bypasses `/api`, `/bff`, `/connect`, `/.well-known`, `/health`; `SKIP_WAITING` message; old `chiga-shell-*` cache cleanup on activate; `clients.claim()` |
 | Static serving and origin policy | `src/Chiga.Core/ShellPolicy.cs`, `src/Chiga.Worker/Worker.cs` | ASSETS static binding with `run_worker_first: true`; shell fallback for extensionless client routes; 404 for missing files and owned paths; security headers on every non-101 response |
 
@@ -23,7 +23,7 @@ the shell frame ids were refreshed for W6-05.
 | Section / element | Frame | Shell / policy evidence | Verdict |
 | --- | --- | --- | --- |
 | Shell document and chrome | yes | `index.html` carries the title, manifest/icon links, `/app.css` and deferred `/app.js`; no inline script or style | present |
-| Role rails and Setup disclosure | yes | owner/supervisor/QA/accountant/platform rails and the Setup disclosure (`Setup · 9`) render from `ROLES`; platform rail carries the six current items; pinned actions per frame 112; Playwright test 1 | present |
+| Role rails and Setup disclosure | yes | owner/supervisor/QA/accountant/platform rails and the Setup disclosure (`Setup · 10`) render from `ROLES`; platform rail carries the six current items; pinned actions per frame 112; Playwright test 1 | present |
 | Header status strip | yes | one condition at a time in frame 113 order, `role="status"`, operator-only `Reload`; Playwright test 1 | present |
 | Rider phone shell | yes | three tabs `Today` / `Stops` / `Cash`, `aria-current`, offline chip, PIN/unlock and handset surfaces; Playwright rider specs | present |
 | Shell state cards | yes | `Installable`, `Installed`, `Update available`, `Update required`, `Offline · other roles` cards and actions; Playwright tests 1–3 | present |
@@ -83,7 +83,7 @@ python3 scripts/design-gate.py                      # DESIGN GATE PASS — 243 i
 Playwright (`tests/e2e/specs/pwa-shell.spec.mjs`, Chrome channel, headless):
 
 1. **Shell rail, install prompt and update prompt** — owner rail and Setup
-   disclosure (`Setup · 9`, 15 closed / 24 open items, active inside stays open);
+   disclosure (`Setup · 10`, 15 closed / 25 open items, active inside stays open);
    pinned actions for owner/supervisor/QA/accountant; rider phone tabs and
    offline chip; `beforeinstallprompt` captured and prevented, `Install` calls
    `prompt()` once; changed `sw.js` produces `Update available` without

@@ -136,11 +136,27 @@ public class OpeningBalanceTests
         Assert.Equal(500_000, owner.Positions.Single(row => row.Key == "cash").ValueMinor);
         Assert.Equal(150_000, owner.Positions.Single(row => row.Key == "debt").ValueMinor);
 
-        var locked = opening.Lock("owner");
+        var unprovenLock = Assert.Throws<ConfigurationRefusalException>(() =>
+            opening.Lock("owner"));
+        Assert.Equal(422, unprovenLock.Status);
+        Assert.Equal("Opening · evidence required", unprovenLock.State);
+        var lockEvidence = "go-live checklist signed 30 December";
+        var locked = opening.Lock("owner", new OpeningLockRequest
+        {
+            Evidence = lockEvidence,
+        });
         Assert.True(locked.Locked);
         Assert.Equal("owner", locked.LockedBy);
+        var lockRow = new AuditTrailStore(db, () => now)
+            .List("2027-01-01", "2027-01-01").Rows
+            .Single(row => row.Kind == "opening_lock");
+        Assert.Contains(lockEvidence, lockRow.Reason);
+        Assert.Equal("2027-01-01", lockRow.Document);
         var lockedAgain = Assert.Throws<ConfigurationRefusalException>(() =>
-            opening.Lock("owner"));
+            opening.Lock("owner", new OpeningLockRequest
+            {
+                Evidence = lockEvidence,
+            }));
         Assert.Equal(409, lockedAgain.Status);
         Assert.Equal("Opening · already locked", lockedAgain.State);
         var postAfterLock = Assert.Throws<ConfigurationRefusalException>(() =>

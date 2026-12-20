@@ -119,7 +119,7 @@ test('Access, setup and signed-in screens pass axe with zero findings', async ({
         await axe(page, screen);
     }
     await page.locator('.setup-disclosure').click();
-    for (const screen of ['Product lines', 'Roles']) {
+    for (const screen of ['Product lines', 'Roles', 'Opening balances']) {
         await page.locator('.rail-item', { hasText: new RegExp(`^${screen}$`) }).click();
         await expect(page.locator('.panel-title').first()).toBeVisible();
         await axe(page, screen);
@@ -331,7 +331,8 @@ test('A freshly onboarded shop signs in to empty-day Overview and Settlement wit
     await expect(page.locator('.panel-title', { hasText: 'Screen · unavailable' })).toHaveCount(0);
     const firstStats = await page.locator('.stat-card').allTextContents();
     expect(firstStats.slice(0, 3).join('\n')).toContain('GH¢0.00');
-    await expect(page.locator('.screen')).toContainText('no posted events');
+    await expect(page.locator('.screen')).toContainText('synced events only');
+    await expect(page.locator('.screen')).toContainText('not ready to close');
 
     await page.locator('.rail-item', { hasText: /^Settlement$/ }).click();
     await expect(page.locator('.data-table')).toContainText('No trips');

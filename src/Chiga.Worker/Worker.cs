@@ -68,7 +68,6 @@ public sealed class Worker : WorkerEntrypoint
     private const string OpsBinding = "OPS";
     private const string OpsTenantPrefix = "ops:tenant:";
     private const string OpsReminderKind = "ops.reminder.sweep";
-    private const string OpsBackupKind = "ops.backup.daily";
     private const string TelemetryKind = "production.telemetry";
     private const string PlatformCookieName = "__Host-chiga_platform_session";
     private const string PlatformSessionPrefix = "platform:session:";
@@ -717,14 +716,29 @@ public sealed class Worker : WorkerEntrypoint
             await queue.SendJsonAsync(
                 envelope,
                 TenantJsonContext.Default.TenantEventEnvelope);
-            var backup = new TenantEventEnvelope(
-                tenant,
-                OpsBackupKind,
-                OpsWatchdog.ReminderSchedule,
-                now.ToString("O"));
-            await queue.SendJsonAsync(
-                backup,
-                TenantJsonContext.Default.TenantEventEnvelope);
+            // The daily backup runs in the tenant's own DO from the cron
+            // itself: routing it through the queue consumer leaves the
+            // SharpFlare queue export pending once the DO performs its R2
+            // write, which stalls every later batch on local workerd.
+            try
+            {
+                using var stub = env.GetDurableObject(TenantBinding).GetByName(tenant);
+                var backupHeaders = new CfHeaders();
+                backupHeaders.Set("content-type", "application/json");
+                using var backupRequest = CfRequest.Create(
+                    "https://tenant.internal/internal/ops/backup",
+                    "POST",
+                    backupHeaders,
+                    "{}",
+                    null,
+                    null);
+                using var backupResponse = await stub.FetchAsync(backupRequest);
+            }
+            catch
+            {
+                // One tenant's backup failure must not stop the fan to the
+                // remaining tenants; the backup overview shows the gap.
+            }
         }
     }
 
@@ -756,17 +770,11 @@ public sealed class Worker : WorkerEntrypoint
                     envelope.Kind,
                     TelemetryKind,
                     StringComparison.Ordinal);
-                var isBackup = string.Equals(
-                    envelope.Kind,
-                    OpsBackupKind,
-                    StringComparison.Ordinal);
-                var target = isBackup
-                    ? "https://tenant.internal/internal/ops/backup"
-                    : isReminder
-                        ? "https://tenant.internal/internal/ops/sweep"
-                        : isTelemetry
-                            ? "https://tenant.internal/internal/telemetry/events"
-                            : "https://tenant.internal/internal/events";
+                var target = isReminder
+                    ? "https://tenant.internal/internal/ops/sweep"
+                    : isTelemetry
+                        ? "https://tenant.internal/internal/telemetry/events"
+                        : "https://tenant.internal/internal/events";
                 var payload = isReminder
                     ? JsonSerializer.Serialize(
                         new OpsSweepRequest
@@ -775,11 +783,9 @@ public sealed class Worker : WorkerEntrypoint
                             At = envelope.At,
                         },
                         OpsJsonContext.Default.OpsSweepRequest)
-                    : isBackup
-                        ? "{}"
-                        : isTelemetry
-                            ? envelope.Payload
-                            : body;
+                    : isTelemetry
+                        ? envelope.Payload
+                        : body;
                 var headers = new CfHeaders();
                 headers.Set("content-type", "application/json");
                 using var stub = env.GetDurableObject(TenantBinding).GetByName(envelope.Tenant);

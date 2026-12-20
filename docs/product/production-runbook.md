@@ -49,11 +49,12 @@ current Cloudflare Workers script-size limit before the first upload.
 
 ## Scheduled backup
 
-The daily 06:00 UTC cron fans one `ops.backup.daily` queue message per
-registered tenant alongside the reminder sweep; the tenant's own DO writes the
-full format 2 package to R2 (`tenants/<tenant>/backup.json`) and records the
-backup check. Verify with `GET /api/v1/ops/backup` after the first cron day —
-the row's backup label ends `· format 2`. No ledger row is written by the cron.
+The daily 06:00 UTC cron fans one reminder queue message per registered tenant
+and calls each tenant's own Durable Object `POST /internal/ops/backup`; the DO
+writes the full format 2 package to R2 (`tenants/<tenant>/backup.json`) and
+records the backup check. Verify with `GET /api/v1/ops/backup` after the first
+cron day — the row's backup label ends `· format 2`. No ledger row is written
+by the cron.
 
 ## Secrets
 

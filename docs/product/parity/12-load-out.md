@@ -1,6 +1,6 @@
-# 12 Load-out — parity with `12 Load-out` (frame 3684)
+# 12 Load-out — parity with `12 Load-out` (frame 4028)
 
-**Frames:** `12 Load-out` (frame 3684; `designs/renders/12.png`)
+**Frames:** `12 Load-out` (frame 4028; `designs/renders/12.png`)
 
 **Project:** Chiga · **Slice:** W3-01, completed by W3-04 decision · **Scope:** design-slice plus the
 route-version snapshot, FEFO batch allocation, load-out document and credit

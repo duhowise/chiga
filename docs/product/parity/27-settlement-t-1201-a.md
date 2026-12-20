@@ -1,6 +1,6 @@
-# 27 Settlement · T-1201-A — parity with `27 Settlement · T-1201-A` (frame 4428)
+# 27 Settlement · T-1201-A — parity with `27 Settlement · T-1201-A` (frame 4772)
 
-**Frames:** `27 Settlement · T-1201-A` (frame 4428; `designs/renders/27.png`)
+**Frames:** `27 Settlement · T-1201-A` (frame 4772; `designs/renders/27.png`)
 
 **Project:** Chiga · **Slice:** W3-03 · **Scope:** design-slice plus the live
 zero-variance settlement document. The screen controls are the UI slice.

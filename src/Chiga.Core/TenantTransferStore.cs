@@ -391,15 +391,7 @@ public sealed class TenantTransferStore
             return checks;
         }
 
-        var live = _db.Exec(
-            "SELECT MAX(value) AS latest FROM (" +
-            "SELECT MAX(business_date) AS value FROM production_runs " +
-            "UNION ALL SELECT MAX(business_date) FROM dispatch_load_outs " +
-            "UNION ALL SELECT MAX(business_date) FROM trip_settlements " +
-            "UNION ALL SELECT MAX(business_date) FROM sale_documents WHERE status = 'posted' " +
-            "UNION ALL SELECT MAX(business_date) FROM money_movements " +
-            "UNION ALL SELECT MAX(business_date) FROM day_closes)").Rows;
-        var latest = live.Count == 0 ? null : live[0].GetNullableString("latest");
+        var latest = ReportingStore.LatestActivityDate(_db);
         var date = string.IsNullOrWhiteSpace(latest)
             ? _clock().ToUniversalTime().ToString("yyyy-MM-dd", Inv)
             : latest!;

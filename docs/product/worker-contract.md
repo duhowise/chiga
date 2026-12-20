@@ -178,7 +178,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `POST /api/v1/tenants/:tenant/opening/supplier-balance` | session + CSRF + `Configuration.Settings.Write`; dated evidence-backed supplier opening balance as an `OB-SUP` bill (`reference = OPENING`); returns `OpeningDocumentResponse` |
 | `POST /api/v1/tenants/:tenant/opening/cash` | session + CSRF + `Configuration.Settings.Write`; dated evidence-backed opening cash/MoMo/bank movement (`kind = opening`), optionally opening the account; returns `OpeningDocumentResponse` |
 | `POST /api/v1/tenants/:tenant/opening/finished-goods` | session + CSRF + `Configuration.Settings.Write`; dated evidence-backed finished-goods opening batch (no production run); returns `OpeningDocumentResponse` |
-| `POST /api/v1/tenants/:tenant/opening/lock` | session + CSRF + `Configuration.Settings.Write`; locks go-live after at least one opening document; later postings/reopens before go-live return `409 Opening · period locked`, further opening docs or lock `409 Opening · already locked`; returns `OpeningSummaryResponse` |
+| `POST /api/v1/tenants/:tenant/opening/lock` | session + CSRF + `Configuration.Settings.Write`; body `OpeningLockRequest { evidence }` (required — blank `422 Opening · evidence required`, unreadable `400 Opening · unreadable`); locks go-live after at least one opening document (`422 Opening · empty`) and writes the evidence into the `opening_lock` audit detail; later postings/reopens before go-live return `409 Opening · period locked`, further opening docs or lock `409 Opening · already locked`; returns `OpeningSummaryResponse` |
 | `POST /api/v1/tenants/:tenant/events` | enqueues a `TenantEventEnvelope` to `EVENTS`; returns `202` |
 | `GET /api/v1/tenants/:tenant/events` | lists the tenant's `audit_events` (the queue consumer writes them) |
 | `GET /api/v1/tenants/:tenant/connect` | WebSocket upgrade handled by the tenant DO; text frames echo as `tenant:<tenant>:<text>` |
@@ -494,16 +494,20 @@ never caches it.
 `wrangler.jsonc` schedules `0 6 * * *`. `Worker.ScheduledAsync` writes
 `ops/cron-heartbeat.json` to `BACKUPS` (`CronHeartbeat { cron, scheduledAt,
 ranAt }`) on every trigger, then on the reminder schedule lists the `OPS` KV
-prefix `ops:tenant:` and sends two `TenantEventEnvelope`s per registered
-tenant to `EVENTS`: `kind: "ops.reminder.sweep"` and `kind:
-"ops.backup.daily"`. The cron writes no tenant row; `RegisterTenantAsync`
-writes the registry key after onboarding commits and never fails the
-onboarding response.
+prefix `ops:tenant:` and, per registered tenant, sends one `TenantEventEnvelope`
+to `EVENTS` (`kind: "ops.reminder.sweep"`) and calls the tenant DO's
+`POST /internal/ops/backup` directly for the daily backup. The cron writes no
+tenant row; `RegisterTenantAsync` writes the registry key after onboarding
+commits and never fails the onboarding response.
 
 `Worker.QueueAsync` routes `ops.reminder.sweep` to the tenant DO's
-`POST /internal/ops/sweep` with `OpsSweepRequest { schedule, at }`, and
-`ops.backup.daily` to the tenant DO's `POST /internal/ops/backup`, which runs
-the same full format 2 export as the operator backup route, writes
+`POST /internal/ops/sweep` with `OpsSweepRequest { schedule, at }`, telemetry
+to `POST /internal/telemetry/events` and every other kind to
+`POST /internal/events`. The daily backup is not a queue kind: inside the
+SharpFlare queue export a DO call that performs an R2 write leaves the export
+pending after the acknowledgement, which stalls every later batch, so the cron
+awaits the DO's `POST /internal/ops/backup` itself. That route runs the same
+full format 2 export as the operator backup route, writes
 `tenants/<tenant>/backup.json` to R2 and records the backup check (no ledger
 row is written). The platform `GET /api/v1/ops/backup` row then shows a
 backup label ending `· format 2`. The DO's

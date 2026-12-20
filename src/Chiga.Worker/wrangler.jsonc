@@ -7,7 +7,7 @@
     "CHIGA_FIXTURE_LOAD": "true",
   },
   "build": {
-    "command": "dotnet build Chiga.Worker.csproj",
+    "command": "dotnet build Chiga.Worker.csproj -c Release",
     "watch_dir": [
       "Worker.cs",
       "TenantDurableObject.cs",

@@ -279,6 +279,16 @@ public sealed class TenantDurableObject : DurableObjectBase
         var path = request.Path;
         var method = request.Method;
 
+        // The Worker forwards tenant requests with their tenant prefix intact
+        // (`/api/v1/tenants/<tenant>/...`). Strip it before the marker routing
+        // below: a tenant whose name starts with a module word (`opening…`,
+        // `payroll…`, `pricing…`) must never be routed to that module.
+        var tenantPrefix = "/api/v1/tenants/" + TenantId;
+        if (path.StartsWith(tenantPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            path = path[tenantPrefix.Length..];
+        }
+
         if (store.IsSuspended()
             && path.IndexOf("/internal/", StringComparison.Ordinal) < 0
             && !path.EndsWith("/health", StringComparison.OrdinalIgnoreCase))
@@ -1637,8 +1647,14 @@ public sealed class TenantDurableObject : DurableObjectBase
             }
             if (segment == "/lock")
             {
+                var lockPayload = DeserializeOpening(
+                    body, OpeningJsonContext.Default.OpeningLockRequest);
+                if (lockPayload is null)
+                {
+                    return Refuse(400, "Opening · unreadable");
+                }
                 return CfResponse.Json(
-                    Opening.Lock(session.User.Name),
+                    Opening.Lock(session.User.Name, lockPayload),
                     OpeningJsonContext.Default.OpeningSummaryResponse);
             }
             return Refuse(404, "Opening · not found");

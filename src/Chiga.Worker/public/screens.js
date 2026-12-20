@@ -6438,6 +6438,268 @@
         }
     }
 
+    const OPENING_KIND_LABELS = {
+        customer_debt: 'Customer debt',
+        supplier_balance: 'Supplier balance',
+        cash: 'Cash',
+        finished_goods: 'Finished goods',
+    };
+
+    async function renderOpeningBalances(ctx) {
+        const data = await api(ctx, '/opening');
+        const documents = data.documents ?? [];
+        const count = data.count ?? documents.length;
+        const currency = documents[0]?.currency ?? 'GHS';
+        const locked = data.locked === true;
+        const canWrite = hasGrant(ctx, 'Configuration.Settings.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Opening balances · go-live migration · go-live lock'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            {
+                label: 'Opening documents',
+                value: qty(count),
+                note: 'customer debt · supplier balance · cash · finished goods',
+            },
+            {
+                label: 'Go-live date',
+                value: dateLabel(data.goLiveDate),
+                note: 'No posting on or before it once locked',
+            },
+            {
+                label: 'Opening value',
+                value: plainMoney(data.amountMinor),
+                note: `${qty(count)} documents · ${currency}`,
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const documentsPanel = panel('Opening documents', {
+            chip: stateChip(
+                locked ? 'Go-live · locked' : 'Go-live · open',
+                locked ? 'warning' : 'neutral',
+            ),
+        });
+        documentsPanel.append(table(
+            [
+                { label: 'Opening no', key: 'openingNo' },
+                {
+                    label: 'Kind',
+                    render: (row) => OPENING_KIND_LABELS[row.kind] ?? row.kind ?? '—',
+                },
+                { label: 'Date', render: (row) => dateLabel(row.businessDate) },
+                { label: 'Subject', key: 'subject' },
+                { label: 'Reference', key: 'referenceNo' },
+                {
+                    label: 'Qty',
+                    align: 'num',
+                    render: (row) => (row.quantity ? qty(row.quantity) : '—'),
+                },
+                {
+                    label: 'Amount',
+                    align: 'num',
+                    render: (row) => plainMoney(row.amountMinor),
+                },
+                { label: 'Evidence', key: 'evidence' },
+            ],
+            documents,
+            {
+                empty: 'No opening documents',
+                footer: {
+                    openingNo: `${qty(count)} documents`,
+                    Amount: plainMoney(data.amountMinor),
+                    evidence: currency,
+                },
+            },
+        ));
+        screen.append(documentsPanel);
+
+        if (locked) {
+            screen.append(panel('Go-live lock', {
+                note: `Locked ${dateLabel(data.lockedAt)} · ${data.lockedBy ?? '—'}`,
+            }));
+            return screen;
+        }
+        if (!canWrite) {
+            return screen;
+        }
+
+        const businessDate = data.goLiveDate || ctx.businessDate || '';
+        const post = async (path, body) => {
+            await api(ctx, `/opening/${path}`, { method: 'POST', body });
+            ctx.refresh();
+        };
+        const opening = (title, summary, fields, submitLabel, path, build) => {
+            const node = panel(title);
+            node.append(collapsibleForm(
+                summary,
+                fields,
+                submitLabel,
+                (controls) => post(path, build(controls)),
+                feedback,
+            ));
+            return node;
+        };
+        const businessDateField = {
+            key: 'businessDate',
+            label: 'Business date',
+            type: 'date',
+            required: true,
+            value: businessDate,
+        };
+        const amountField = {
+            key: 'amount',
+            label: 'Amount · GH¢',
+            type: 'number',
+            min: 0.01,
+            step: '0.01',
+            required: true,
+        };
+        const currencyField = {
+            key: 'currency',
+            label: 'Currency',
+            value: currency,
+            required: true,
+        };
+        const evidenceField = { key: 'evidence', label: 'Evidence', required: true };
+
+        screen.append(opening(
+            'Opening customer debt',
+            'Record opening customer debt',
+            [
+                businessDateField,
+                { key: 'customerCode', label: 'Customer code', required: true, placeholder: 'C-001' },
+                {
+                    key: 'customerName',
+                    label: 'Customer name',
+                    required: true,
+                    placeholder: 'Maame Serwaa Provisions',
+                },
+                amountField,
+                currencyField,
+                { key: 'dueDate', label: 'Due date', type: 'date' },
+                { ...evidenceField, placeholder: 'Notebook page 4' },
+            ],
+            'Post customer debt',
+            'customer-debt',
+            (controls) => ({
+                businessDate: controls.businessDate.value,
+                customerCode: controls.customerCode.value.trim(),
+                customerName: controls.customerName.value.trim(),
+                amountMinor: moneyInput(controls, 'amount'),
+                currency: controls.currency.value.trim(),
+                dueDate: controls.dueDate.value,
+                evidence: controls.evidence.value.trim(),
+            }),
+        ));
+
+        screen.append(opening(
+            'Opening supplier balance',
+            'Record an opening supplier balance',
+            [
+                businessDateField,
+                { key: 'supplierCode', label: 'Supplier code', required: true, placeholder: 'SUP-001' },
+                { key: 'supplierName', label: 'Supplier name', required: true, placeholder: 'PolyPack Ghana' },
+                amountField,
+                currencyField,
+                { key: 'dueDate', label: 'Due date', type: 'date' },
+                { ...evidenceField, placeholder: 'Invoice FB-8841' },
+            ],
+            'Post supplier balance',
+            'supplier-balance',
+            (controls) => ({
+                businessDate: controls.businessDate.value,
+                supplierCode: controls.supplierCode.value.trim(),
+                supplierName: controls.supplierName.value.trim(),
+                amountMinor: moneyInput(controls, 'amount'),
+                currency: controls.currency.value.trim(),
+                dueDate: controls.dueDate.value,
+                evidence: controls.evidence.value.trim(),
+            }),
+        ));
+
+        screen.append(opening(
+            'Opening cash · MoMo · bank',
+            'Record opening cash',
+            [
+                businessDateField,
+                { key: 'accountCode', label: 'Account code', required: true, placeholder: 'CASH-01' },
+                { key: 'accountName', label: 'Account name', placeholder: 'Cash box' },
+                {
+                    key: 'accountKind',
+                    label: 'Account kind',
+                    type: 'select',
+                    options: [['cash', 'Cash'], ['momo', 'MoMo'], ['bank', 'Bank']],
+                    value: 'cash',
+                },
+                amountField,
+                currencyField,
+                { ...evidenceField, placeholder: 'Count 1 Dec 2026' },
+            ],
+            'Post opening cash',
+            'cash',
+            (controls) => ({
+                businessDate: controls.businessDate.value,
+                accountCode: controls.accountCode.value.trim(),
+                accountName: controls.accountName.value.trim(),
+                accountKind: controls.accountKind.value,
+                amountMinor: moneyInput(controls, 'amount'),
+                currency: controls.currency.value.trim(),
+                evidence: controls.evidence.value.trim(),
+            }),
+        ));
+
+        screen.append(opening(
+            'Opening finished goods',
+            'Record opening finished goods',
+            [
+                businessDateField,
+                { key: 'batchCode', label: 'Batch code', required: true, placeholder: 'B-0412-A' },
+                { key: 'productSku', label: 'Product SKU', required: true, placeholder: 'SACHET-BAG' },
+                { key: 'productName', label: 'Product name', required: true, placeholder: 'Sachet water · bag' },
+                { key: 'goodBags', label: 'Good bags', type: 'number', min: 1, step: '1', required: true },
+                {
+                    key: 'costPerGoodBag',
+                    label: 'Cost per good bag · GH¢',
+                    type: 'number',
+                    min: 0,
+                    step: '0.01',
+                    required: true,
+                },
+                { key: 'expiryDate', label: 'Expiry date', type: 'date', required: true },
+                currencyField,
+                { ...evidenceField, placeholder: 'Count 1 Dec 2026' },
+            ],
+            'Post finished goods',
+            'finished-goods',
+            (controls) => ({
+                businessDate: controls.businessDate.value,
+                batchCode: controls.batchCode.value.trim(),
+                productSku: controls.productSku.value.trim(),
+                productName: controls.productName.value.trim(),
+                goodBags: Math.round(Number(controls.goodBags.value)),
+                costPerGoodBagMinor: moneyInput(controls, 'costPerGoodBag'),
+                expiryDate: controls.expiryDate.value,
+                currency: controls.currency.value.trim(),
+                evidence: controls.evidence.value.trim(),
+            }),
+        ));
+
+        const lockPanel = panel('Go-live lock', {
+            note: 'No posting on or before the go-live date once locked',
+        });
+        lockPanel.append(collapsibleForm(
+            'Lock the go-live date',
+            [{ ...evidenceField, placeholder: 'Go-live checklist signed' }],
+            'Lock go-live',
+            (controls) => post('lock', { evidence: controls.evidence.value.trim() }),
+            feedback,
+        ));
+        screen.append(lockPanel);
+        return screen;
+    }
+
     async function renderDevices(ctx) {
         const data = await api(ctx, '/dispatch/devices');
         const screen = el('div', 'screen');
@@ -6748,6 +7010,7 @@
         'Retention': renderRetention,
         'Shop settings': renderSettings,
         'Roles': renderRoles,
+        'Opening balances': renderOpeningBalances,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,

@@ -1,6 +1,6 @@
-# Rider · credit pending — parity with `102 Rider · credit pending` (frame 8556)
+# Rider · credit pending — parity with `102 Rider · credit pending` (frame 8900)
 
-**Frames:** `102 Rider · credit pending` (frame 8556; `designs/renders/102-rider-credit-pending.png`)
+**Frames:** `102 Rider · credit pending` (frame 8900; `designs/renders/102-rider-credit-pending.png`)
 
 **Project:** Chiga · **Slice:** W5-01 · **Frame:** `102 Rider · credit pending`
 on page `05 Rider` (400 × 540; scale-2 render

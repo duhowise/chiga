@@ -418,7 +418,7 @@ public sealed class OpeningBalanceStore
         return document;
     }
 
-    public OpeningSummaryResponse Lock(string? actor)
+    public OpeningSummaryResponse Lock(string? actor, OpeningLockRequest? request = null)
     {
         EnsureReady();
         var actorName = RequireActor(actor);
@@ -426,6 +426,7 @@ public sealed class OpeningBalanceStore
         {
             throw new ConfigurationRefusalException(409, "Opening · already locked");
         }
+        var evidence = RequireEvidence(request?.Evidence);
         var goLive = Meta(GoLiveDateKey);
         var documents = ReadDocuments();
         if (string.IsNullOrWhiteSpace(goLive) || documents.Count == 0)
@@ -439,7 +440,7 @@ public sealed class OpeningBalanceStore
             actorName,
             "Opening balances",
             "Locked",
-            $"Go-live {goLive} · {documents.Count} opening documents",
+            $"Go-live {goLive} · {documents.Count} opening documents · {evidence}",
             goLive,
             "opening_lock");
         return Get();

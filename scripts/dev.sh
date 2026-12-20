@@ -22,8 +22,8 @@ cd "$ROOT"
 
 BUNDLE="src/Chiga.Worker/build/worker/Chiga.Worker.wasm"
 if [ ! -f "$BUNDLE" ] || [ -n "$(find src/Chiga.Core src/Chiga.Worker -type f \( -name '*.cs' -o -name '*.csproj' \) -newer "$BUNDLE" -print -quit)" ]; then
-    echo "dev: building the worker bundle (dotnet build) …"
-    dotnet build src/Chiga.Worker/Chiga.Worker.csproj --nologo -v q
+    echo "dev: building the worker bundle (dotnet build -c Release) …"
+    dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release --nologo -v q
 else
     echo "dev: worker bundle is current"
 fi

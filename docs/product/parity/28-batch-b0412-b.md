@@ -1,6 +1,6 @@
-# 28 Batch · B-0412-B — parity with `28 Batch · B-0412-B` (frame 5344)
+# 28 Batch · B-0412-B — parity with `28 Batch · B-0412-B` (frame 5688)
 
-**Frames:** `28 Batch · B-0412-B` (frame 5344; `designs/renders/28.png`)
+**Frames:** `28 Batch · B-0412-B` (frame 5688; `designs/renders/28.png`)
 
 **Project:** Chiga · **Slice:** W2-04 · **Scope:** design-slice plus the batch
 trace, start-recall overlay and second-batch recall contract. Dispatch

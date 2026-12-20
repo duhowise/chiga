@@ -31,6 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = ROOT / "src" / "Chiga.Worker" / "wrangler.jsonc"
 WASM = ROOT / "src" / "Chiga.Worker" / "build" / "worker" / "Chiga.Worker.wasm"
+SOURCE_DIRS = (ROOT / "src" / "Chiga.Core", ROOT / "src" / "Chiga.Worker")
 KV_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -133,6 +134,21 @@ def main() -> int:
         raw = len(data)
         gz = len(gzip.compress(data, compresslevel=9, mtime=0))
         limit = int(args.limit_mb * 1024 * 1024)
+        newest = None
+        for folder in SOURCE_DIRS:
+            for path in folder.rglob("*"):
+                if path.suffix not in (".cs", ".csproj"):
+                    continue
+                if any(part in ("bin", "obj", "build") for part in path.parts):
+                    continue
+                stamp = path.stat().st_mtime
+                if newest is None or stamp > newest[0]:
+                    newest = (stamp, path)
+        if newest is not None and newest[0] > WASM.stat().st_mtime:
+            blockers.append(
+                f"worker.wasm is stale — {newest[1].relative_to(ROOT)} is newer; "
+                "run `dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c "
+                "Release`")
         notes.append(
             f"wasm raw {raw / 1_048_576:.1f} MiB · gzip {gz / 1_048_576:.2f} "
             f"MiB (limit checked: {args.limit_mb:g} MiB)")

@@ -1,6 +1,6 @@
-# 96–98 Product forms — parity with `96 Record a product line` (frame 13119) and `97 Change a product line` (frame 13166) and `98 Record a product` (frame 13217)
+# 96–98 Product forms — parity with `96 Record a product line` (frame 13463) and `97 Change a product line` (frame 13510) and `98 Record a product` (frame 13561)
 
-**Frames:** `96 Record a product line` (frame 13119; `designs/renders/96.png`) · `97 Change a product line` (frame 13166; `designs/renders/97.png`) · `98 Record a product` (frame 13217; `designs/renders/98.png`)
+**Frames:** `96 Record a product line` (frame 13463; `designs/renders/96.png`) · `97 Change a product line` (frame 13510; `designs/renders/97.png`) · `98 Record a product` (frame 13561; `designs/renders/98.png`)
 
 **Project:** Chiga · **Slice:** W1-02 · **Scope:** design-slice plus the
 product-line and product form contracts. W0-04 delivered the generic PWA

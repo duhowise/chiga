@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { expect, request as playwrightRequest, test } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8799';
 const PASSWORD = 'NsuoSika2026!';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const FIXTURE_PATH = path.join(ROOT, 'docs', 'product', 'fixtures', 'ashaiman-tuesday.json');
 let sequence = 0;
 
 function unique(prefix) {
@@ -82,6 +88,28 @@ async function addUser(owner, tenant, name, login, role) {
     );
     expect(assigned.status).toBe(200);
     return signInApi(tenant, login);
+}
+
+// A fresh live day refuses `Day close · no live events`; the sign-off flows
+// run on the canonical Ashaiman Tuesday fixture day (local fixture route).
+async function loadFixtureDay(owner, tenant) {
+    const fixture = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'));
+    const loaded = await owner.context.post(`${BASE_URL}/api/v1/tenants/${tenant}/fixture/load`, {
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        data: fixture,
+    });
+    expect(loaded.ok(), `fixture load ${tenant}`).toBe(true);
+    const body = await loaded.json();
+    const dated = await owner.context.fetch(
+        `${BASE_URL}/api/v1/tenants/${tenant}/meta/business_date`,
+        {
+            method: 'PUT',
+            headers: { 'content-type': 'text/plain', 'x-csrf-token': owner.csrf },
+            data: body.businessDate,
+        },
+    );
+    expect(dated.ok(), `business date ${tenant}`).toBe(true);
+    return body.businessDate;
 }
 
 async function signInUi(page, tenant, login) {
@@ -960,6 +988,7 @@ test('Settlement posts live trips, records allocations and a signed variance', a
 test('Day close sign-off is prepared by the accountant and approved by the owner', async ({ page }) => {
     const { tenant, ownerLogin } = await onboard('signoff');
     const owner = await signInApi(tenant, ownerLogin);
+    const fixtureDate = await loadFixtureDay(owner, tenant);
     const accountant = await addUser(
         owner,
         tenant,
@@ -1000,7 +1029,7 @@ test('Day close sign-off is prepared by the accountant and approved by the owner
     await expect(accountantSignOff.getByRole('button', { name: 'Approve sign-off' })).toHaveCount(0);
     const prepared = await accountant.request(
         'GET',
-        `/api/v1/tenants/${tenant}/close/day-close/${new Date().toISOString().slice(0, 10)}/signatures`,
+        `/api/v1/tenants/${tenant}/close/day-close/${fixtureDate}/signatures`,
     );
     expect(prepared.status).toBe(200);
     expect(prepared.body.status).toBe('prepared');
@@ -1023,7 +1052,7 @@ test('Day close sign-off is prepared by the accountant and approved by the owner
     await expect(ownerApprove.locator('tr', { hasText: 'approved' })).toContainText('Kojo Action');
     const signed = await owner.request(
         'GET',
-        `/api/v1/tenants/${tenant}/close/day-close/${new Date().toISOString().slice(0, 10)}/signatures`,
+        `/api/v1/tenants/${tenant}/close/day-close/${fixtureDate}/signatures`,
     );
     expect(signed.status).toBe(200);
     expect(signed.body.signedOff).toBe(true);
@@ -1639,6 +1668,7 @@ test('Roles screen creates a custom bundle, toggles grants and assigns members',
 
 test('Trial balance sign-off prepares as accountant and approves as owner after period close', async ({ page }) => {
     const { tenant, ownerLogin, owner } = await onboard('signofftb');
+    await loadFixtureDay(owner, tenant);
     const accountant = await addUser(
         owner,
         tenant,
@@ -1674,6 +1704,11 @@ test('Trial balance sign-off prepares as accountant and approves as owner after 
                 countedMinor: account.balanceMinor,
             },
         );
+        if (reconciled.status === 409
+            && String(reconciled.body?.error ?? '').includes('period overlaps')) {
+            // The loaded fixture day already carries this account's count.
+            continue;
+        }
         expect(reconciled.status, JSON.stringify(reconciled.body)).toBe(201);
     }
     const filed = await accountant.request('POST', `/api/v1/tenants/${tenant}/tax/return/file`, { period: month });
@@ -1813,6 +1848,128 @@ test('Retention purge gate and tenant backup export are reachable from setup scr
     expect(exported.body.format).toBe(2);
     expect(exported.body.tables.length).toBeGreaterThan(0);
     expect(exported.body.checksum).toBeTruthy();
+    expect(pageErrors).toEqual([]);
+});
+
+test('Opening balances post, refuse a date mismatch and lock go-live from the Setup rail', async ({ page }) => {
+    const { tenant, ownerLogin, owner } = await onboard('opening');
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, ownerLogin);
+    await openRail(page, 'Opening balances', { setup: true });
+    await expect(page.locator('.stat-card', { hasText: 'Opening documents' })).toContainText('0');
+    await expect(page.locator('.stat-card', { hasText: 'Go-live date' })).toContainText('—');
+    await expect(page.locator('.state-chip', { hasText: 'Go-live · open' })).toBeVisible();
+
+    const debtForm = await openDetails(page, 'Record opening customer debt');
+    await debtForm.getByLabel('Business date', { exact: true }).fill('2026-12-01');
+    await debtForm.getByLabel('Customer code', { exact: true }).fill('C-001');
+    await debtForm.getByLabel('Customer name', { exact: true }).fill('Maame Serwaa Provisions');
+    await debtForm.getByLabel('Amount · GH¢', { exact: true }).fill('144');
+    await debtForm.getByLabel('Due date', { exact: true }).fill('2026-12-08');
+    await debtForm.getByLabel('Evidence', { exact: true }).fill('Notebook page 4');
+    await submitAndWait(page, debtForm.getByRole('button', { name: 'Post customer debt' }), {
+        post: '/opening/customer-debt',
+        get: '/opening',
+    });
+    const documentsPanel = panelByTitle(page, 'Opening documents');
+    const debtRow = documentsPanel.locator('tbody tr', { hasText: 'OB-CUST-0001' });
+    await expect(debtRow).toContainText('Customer debt');
+    await expect(debtRow).toContainText('Maame Serwaa Provisions');
+    await expect(debtRow).toContainText('144.00');
+    await expect(page.locator('.stat-card', { hasText: 'Go-live date' })).toContainText('1 Dec 2026');
+
+    const supplierForm = await openDetails(page, 'Record an opening supplier balance');
+    await supplierForm.getByLabel('Business date', { exact: true }).fill('2026-12-02');
+    await supplierForm.getByLabel('Supplier code', { exact: true }).fill('SUP-001');
+    await supplierForm.getByLabel('Supplier name', { exact: true }).fill('PolyPack Ghana');
+    await supplierForm.getByLabel('Amount · GH¢', { exact: true }).fill('2304');
+    await supplierForm.getByLabel('Due date', { exact: true }).fill('2026-12-08');
+    await supplierForm.getByLabel('Evidence', { exact: true }).fill('Invoice FB-8841');
+    const mismatchResponse = page.waitForResponse((response) => response.request().method() === 'POST'
+        && response.url().includes('/opening/supplier-balance'));
+    await supplierForm.getByRole('button', { name: 'Post supplier balance' }).click();
+    expect((await mismatchResponse).status()).toBe(422);
+    await expect(page.locator('.screen-feedback')).toBeVisible();
+    await expect(page.locator('.screen-feedback')).toContainText('Opening · date mismatch');
+
+    await supplierForm.getByLabel('Business date', { exact: true }).fill('2026-12-01');
+    await submitAndWait(page, supplierForm.getByRole('button', { name: 'Post supplier balance' }), {
+        post: '/opening/supplier-balance',
+        get: '/opening',
+    });
+    await expect(documentsPanel.locator('tbody tr', { hasText: 'Supplier balance' }))
+        .toContainText('PolyPack Ghana');
+    await expect(documentsPanel.locator('tbody tr', { hasText: 'Supplier balance' }))
+        .toContainText('2,304.00');
+
+    const cashForm = await openDetails(page, 'Record opening cash');
+    await cashForm.getByLabel('Account code', { exact: true }).fill('cash');
+    await cashForm.getByLabel('Account kind', { exact: true }).selectOption('cash');
+    await cashForm.getByLabel('Amount · GH¢', { exact: true }).fill('500');
+    await cashForm.getByLabel('Evidence', { exact: true }).fill('Physical cash count');
+    await submitAndWait(page, cashForm.getByRole('button', { name: 'Post opening cash' }), {
+        post: '/opening/cash',
+        get: '/opening',
+    });
+    const cashRow = documentsPanel.locator('tbody tr', { hasText: 'Cash box' });
+    await expect(cashRow).toContainText('Cash');
+    await expect(cashRow).toContainText('500.00');
+
+    const goodsForm = await openDetails(page, 'Record opening finished goods');
+    await goodsForm.getByLabel('Batch code', { exact: true }).fill('B-OPEN-01');
+    await goodsForm.getByLabel('Product SKU', { exact: true }).fill('SACHET-BAG');
+    await goodsForm.getByLabel('Product name', { exact: true }).fill('Sachet water · bag');
+    await goodsForm.getByLabel('Good bags', { exact: true }).fill('120');
+    await goodsForm.getByLabel('Cost per good bag · GH¢', { exact: true }).fill('6');
+    await goodsForm.getByLabel('Expiry date', { exact: true }).fill('2027-06-30');
+    await goodsForm.getByLabel('Evidence', { exact: true }).fill('Opening stock count sheet');
+    await submitAndWait(page, goodsForm.getByRole('button', { name: 'Post finished goods' }), {
+        post: '/opening/finished-goods',
+        get: '/opening',
+    });
+    const goodsRow = documentsPanel.locator('tbody tr', { hasText: 'B-OPEN-01' });
+    await expect(goodsRow).toContainText('Finished goods');
+    await expect(goodsRow).toContainText('120');
+    await expect(goodsRow).toContainText('720.00');
+
+    const summary = await owner.request('GET', `/api/v1/tenants/${tenant}/opening`);
+    expect(summary.status).toBe(200);
+    expect(summary.body.goLiveDate).toBe('2026-12-01');
+    expect(summary.body.locked).toBe(false);
+    expect(summary.body.count).toBe(4);
+    expect(summary.body.amountMinor).toBe(14400 + 230400 + 50000 + 72000);
+    expect(summary.body.documents.map((doc) => doc.openingNo)).toEqual([
+        'OB-CUST-0001', 'OB-SUP-0002', 'OB-CASH-0003', 'OB-STK-0004',
+    ]);
+
+    const lockForm = await openDetails(page, 'Lock the go-live date');
+    await lockForm.getByLabel('Evidence', { exact: true }).fill('Go-live checklist signed');
+    const lockResponse = page.waitForResponse((response) => response.request().method() === 'POST'
+        && response.url().includes('/opening/lock'));
+    const refreshAfterLock = page.waitForResponse((response) => response.request().method() === 'GET'
+        && response.url().includes('/opening') && response.status() === 200);
+    await lockForm.getByRole('button', { name: 'Lock go-live' }).click();
+    expect((await lockResponse).status()).toBe(200);
+    await refreshAfterLock;
+    await expect(page.locator('.state-chip', { hasText: 'Go-live · locked' })).toBeVisible();
+    const lockPanel = panelByTitle(page, 'Go-live lock');
+    await expect(lockPanel).toContainText('Locked');
+    await expect(lockPanel).toContainText('Kojo Action');
+    await expect(page.getByRole('button', { name: 'Post customer debt' })).toHaveCount(0);
+
+    const locked = await owner.request('GET', `/api/v1/tenants/${tenant}/opening`);
+    expect(locked.body.locked).toBe(true);
+    expect(locked.body.lockedBy).toBe('Kojo Action');
+    const afterLock = await owner.request('POST', `/api/v1/tenants/${tenant}/opening/cash`, {
+        businessDate: '2026-12-01',
+        accountCode: 'cash',
+        amountMinor: 100,
+        evidence: 'late count',
+    });
+    expect(afterLock.status).toBe(409);
+    expect(afterLock.body.error).toBe('Opening · already locked');
     expect(pageErrors).toEqual([]);
 });
 

@@ -1097,3 +1097,23 @@ W6-10 also corrects the W6-04/W6-05 current counts: `106 Tenants` and `Ops ·
 alerts · empty` heights are re-pinned 484 → 488, the design file has 14,384
 nodes, 10 styles and 11 variables, and the current gate result is the W6-10
 one above.
+
+R-43 adds the owner `Opening balances` Setup screen: the new frame `Opening
+balances · go-live` (id 3237, 1448 × 1972, `01 Owner`, render
+`opening-balances.png`, 2896 × 3944 at scale 2) draws the go-live migration
+stats row, the eight-column opening-documents table with its footer, the four
+dated posting cards (`Opening customer debt`, `Opening supplier balance`,
+`Opening cash · MoMo · bank`, `Opening finished goods`) and the `Go-live lock`
+card. The owner Setup group gains its tenth item, so every owner frame's rail
+is one row taller: heights were re-measured and re-pinned, the shell frames
+`111` and `112` follow the new count (`Setup · 10`), all 128 frames were
+re-audited, the affected renders were re-exported and every parity record was
+re-synced to the shifted frame ids and sizes. Parity record
+`opening-balances-go-live.md` covers the 128th frame.
+
+R-43 gate: **651 identities hold**, 128 frames audited per frame with 0
+findings, 128 screens measured with `heights.json` in sync, 128 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (15,834 generator commands,
+14,728 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 128
+frames · 114 records · 1,151 verdict rows · 189 renders · 0 missing rows · 0
+invented rows`; copy audit holds (0 findings).

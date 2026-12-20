@@ -1,6 +1,6 @@
-# 66 Devices · rider handsets — parity with `66 Devices · rider handsets` (frame 4830)
+# 66 Devices · rider handsets — parity with `66 Devices · rider handsets` (frame 5174)
 
-**Frames:** `66 Devices · rider handsets` (frame 4830; `designs/renders/66-devices.png`)
+**Frames:** `66 Devices · rider handsets` (frame 5174; `designs/renders/66-devices.png`)
 
 **Project:** Chiga · **Slice:** W5-02 · **Scope:** the rider-handset register,
 revoke and wipe-on-next-connection contract. The interactive supervisor screen

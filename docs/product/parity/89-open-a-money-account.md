@@ -1,6 +1,6 @@
-# 89 Open a money account — parity with `89 Open a money account` (frame 12671)
+# 89 Open a money account — parity with `89 Open a money account` (frame 13015)
 
-**Frames:** `89 Open a money account` (frame 12671; `designs/renders/89.png`)
+**Frames:** `89 Open a money account` (frame 13015; `designs/renders/89.png`)
 
 **Project:** Chiga · **Slice:** W4-01 · **Scope:** design-slice plus the live
 account-opening write contract. Draft fields and interactive controls are the

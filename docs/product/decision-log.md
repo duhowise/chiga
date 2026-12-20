@@ -4233,3 +4233,56 @@ remaining CLI/API until those routes are auth-gated.
   note is derived from the rows (`Cash short · N trip(s)`).
 - **Revisit trigger:** when a real staging deploy confirms the Worker
   script-size limit and the placeholder KV ids are replaced.
+
+## CHIGA-D-093 · Opening balances evidence and the DO SQLite compound-SELECT limit
+- **Evidence:** `OpeningBalanceStore.Lock(actor, OpeningLockRequest?)` and
+  `TenantDurableObject.HandleOpeningAsync` `/lock`, `OpeningBalanceTests`;
+  `ReportingStore.LatestActivityDate` and `TenantTransferStore`
+  `ReadIdentityChecks`; `scripts/smoke-ops.mjs` failed with `SQLITE_ERROR: too
+  many terms in compound SELECT` on the six-table `UNION ALL` max-date query;
+  `BackupTransferTests.Live_Tenant_Summary_Resolves_The_Newest_Posting_Date_Without_A_Fixture`.
+- **Decision:** the go-live lock requires evidence (`422 Opening · evidence
+  required`) and records it in the `opening_lock` audit detail, matching the
+  `Evidence` field the frame draws. The six-table `UNION ALL` max business-date
+  query is replaced by six per-table `SELECT MAX(business_date)` reads folded
+  in `ReportingStore.LatestActivityDate`, because the Durable Object SQLite
+  build rejects the six-term compound SELECT; the envelope (newest non-null
+  business date wins) is unchanged and both `Summary()` and no-date reports
+  read through it. Owner Setup gains the tenth rail item `Opening balances`;
+  shell frames `111`/`112`, the parity records and the shell/a11y specs follow
+  `Setup · 10` and 25 owner rail items.
+- **Revisit trigger:** when the DO SQLite build raises its compound-select
+  limit or another compound query is introduced.
+
+## CHIGA-D-094 · Daily backup runs from the cron, not the queue consumer
+- **Evidence:** `scripts/smoke-ops.mjs` after CHIGA-D-093: the 06:00 cron
+  raised the three reminders, the backup row appeared, but the clear sweep
+  never ran. A workerd queue probe showed the `ops.backup.daily` batch fetched
+  and acknowledged with the SharpFlare queue export never settling (no broker
+  `dispatch` result, no error), so every later batch was never flushed; the
+  same DO call through the platform route (`smoke-backup-admin.mjs`, HTTP
+  fetch) completes and writes R2.
+- **Decision:** `Worker.ScheduledAsync` sends the reminder envelope through the
+  queue as before and awaits the tenant DO's `POST /internal/ops/backup`
+  directly for the daily backup (per-tenant try/catch so one failure does not
+  stop the fan). `Worker.QueueAsync` no longer carries a backup kind
+  (`ops.backup.daily` and its branch are removed). The DO route, the R2 object
+  and the backup-check record are unchanged, and the cron still writes no
+  ledger row.
+- **Revisit trigger:** when the SharpFlare queue export settles cleanly after a
+  Durable Object R2 write, or when many tenants make a cron-serial fan too
+  slow.
+
+## CHIGA-D-095 · Tenant Durable Object strips its tenant prefix before marker routing
+- **Evidence:** the R-43 Playwright test onboards tenant `opening-<id>` and
+  its owner sign-in answered `401 Session · signed out`; a probe showed
+  `zprobe-<id>` signs in `200`. `TenantDurableObject.FetchAsync` routed on the
+  full forwarded path `/api/v1/tenants/<tenant>/...`, so
+  `path.IndexOf("/opening")` matched the tenant segment itself and sent every
+  request of that tenant to `HandleOpeningAsync`. The same collision was
+  latent for every module marker (`/payroll`, `/pricing`, `/loans`, …).
+- **Decision:** the DO strips `/api/v1/tenants/<TenantId>` (ordinal-ignore-case)
+  from `path` before the marker routing; internal `https://tenant.internal/...`
+  paths are untouched. No route or handler depended on the prefixed form.
+- **Revisit trigger:** when a new module marker is added, keep it a path
+  segment matched against the stripped path.

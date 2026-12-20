@@ -72,17 +72,17 @@ feature task started before this gate. W1-01, W1-02, W1-03, W1-04, W2-01, W2-02,
 python3 scripts/design-gate.py
 ```
 
-Result on 2026-12-18:
+Result on 2026-12-19:
 
 | Gate | Result |
 | --- | --- |
-| identities | PASS — 651 identities hold, 15,447 generator commands |
-| audit | PASS — 127 frames audited one at a time, `design.assert --failOn high` passed for all, 0 findings |
-| measure | PASS — 127 screens measured, `heights.json` in sync |
-| overlap | PASS — 127 frames on 8 pages, no page/sibling/escape overlap |
+| identities | PASS — 651 identities hold, 15,834 generator commands |
+| audit | PASS — 128 frames audited one at a time, `design.assert --failOn high` passed for all, 0 findings |
+| measure | PASS — 128 screens measured, `heights.json` in sync |
+| overlap | PASS — 128 frames on 8 pages, no page/sibling/escape overlap |
 
 **Toolchain:** `figcraft-cli 0.20.0`, Python 3.11.1, .NET SDK 10.0.405,
-SharpFlare 0.2.1, Wrangler 4.176.0. **Design file:** 14,384 nodes, 11 bound colour
+SharpFlare 0.2.1, Wrangler 4.176.0. **Design file:** 14,728 nodes, 11 bound colour
 variables, 10 text styles. W0-05 renders inspected: `01.png` (2896 × 2608),
 `03.png` (2896 × 1904), `04.png` (2896 × 2720), `05.png` (2896 × 1192),
 `ops-tenant-health.png` (2896 × 1224). W1-01 renders inspected: `71.png`
@@ -271,9 +271,10 @@ Opened from the full-system go-live review; job sheets in
 | Row | State | Evidence |
 | --- | --- | --- |
 | R-37 · Source control baseline | **done** | `git init` and baseline commit `7adfd5f` (466 files); `.gitignore` excludes `bin/`, `obj/`, `build/`, `node_modules/`, `.wrangler/`. |
-| R-38 · Fixture gate and Dispatch caption | **done** | `Worker.FixtureOnlyAsync` gates `/fixture/load`, `/dispatch/summary`, `/settlement/trips` on `CHIGA_FIXTURE_LOAD=true` (`404 Fixture · not available` otherwise); `wrangler.jsonc` / `wrangler.container.jsonc` set the var for local dev; `screens.js` derives `Cash short · N trip(s)` from the rows; copy audit holds; 169 xUnit tests green. |
-| R-39 · Scheduled daily backup | **code done, smoke pending** | `Worker.ScheduledAsync` fans `ops.backup.daily` per registered tenant; `Worker.QueueAsync` routes it to the tenant DO `POST /internal/ops/backup` → `BackupAsync` (format 2 to R2, backup check recorded); `scripts/smoke-ops.mjs` asserts the overview row `· format 2`. |
-| R-40 · Deploy preflight and runbook | **done** | `scripts/preflight-deploy.py` checks KV ids, fixture flag, bindings and gzip size against `--limit-mb`; `production-runbook.md` has provisioning, preflight, deploy (`--var CHIGA_FIXTURE_LOAD:false`) and scheduled-backup steps. Run against the local config it reports 4 real blockers (2 placeholder KV ids, fixture var, 17.01 MiB gzip vs 10 MiB). |
-| R-41 · NetWasm.Sdk 0.17.1 security bump | **pending** | build attempt after the R-38/R-39 bundle rebuild; outcome goes to the decision log. |
-| R-42 · Docs and gate drift | **done** | `ci-gates.md` (169 tests, payroll gate row), `worker-contract.md` (fixture gate, backup envelope), `production-runbook.md`, `decision-log.md` CHIGA-D-092. |
-| R-43–R-55 · Operator UI + frames for 11 API-only modules, workerd smokes, final gate | **queued** | job sheets in `build-plan.md`. |
+| R-38 · Fixture gate and Dispatch caption | **done** | `Worker.FixtureOnlyAsync` gates `/fixture/load`, `/dispatch/summary`, `/settlement/trips` on `CHIGA_FIXTURE_LOAD=true` (`404 Fixture · not available` otherwise); `wrangler.jsonc` / `wrangler.container.jsonc` set the var for local dev; `screens.js` derives `Cash short · N trip(s)` from the rows; copy audit holds; 170 xUnit tests green; `node scripts/run-acceptance.mjs` → `ACCEPTANCE PASS — 35 checks in a fresh tenant`; `node scripts/run-pwa-tests.mjs` → 39 passed. |
+| R-39 · Scheduled daily backup | **done** | `Worker.ScheduledAsync` fans the reminder sweep through `EVENTS` and awaits each registered tenant DO's `POST /internal/ops/backup` directly (per-tenant try/catch; `ops.backup.daily` is no longer a queue kind — the SharpFlare queue export stayed pending after a DO R2 write, `CHIGA-D-094`); `BackupAsync` writes the format 2 package to R2 and records the backup check; `node scripts/smoke-ops.mjs` → `PASS daily cron writes a format 2 tenant backup to R2` … `OPS SMOKE PASS`. |
+| R-40 · Deploy preflight and runbook | **done** | `scripts/preflight-deploy.py` checks KV ids, fixture flag, bindings, wasm staleness and gzip size against `--limit-mb`; `production-runbook.md` has provisioning, preflight, deploy (`--var CHIGA_FIXTURE_LOAD:false`) and scheduled-backup steps. Run against the local config it reports the 3 real blockers (2 placeholder KV ids, fixture var) and `wasm raw 44.3 MiB · gzip 4.55 MiB (limit checked: 10 MiB)` after the Release build. |
+| R-41 · NetWasm.Sdk 0.17.1 security bump | **pending** | build attempt after the R-43 closure; outcome goes to the decision log. |
+| R-42 · Docs and gate drift | **done** | `ci-gates.md` (170 tests, payroll gate row), `worker-contract.md` (fixture gate, lock evidence, cron-direct backup), `production-runbook.md`, `decision-log.md` CHIGA-D-092/093/094/095. |
+| R-43 · Opening balances and go-live lock UI | **done** | Frame `Opening balances · go-live` (id 3237, 1448 × 1972, `01 Owner`, `designs/renders/opening-balances.png`) + parity record `opening-balances-go-live.md` + tenth owner Setup item (`Setup · 10`, shell frames `111`/`112` re-exported, 25 rail items); `renderOpeningBalances` in `screens.js`, owner Setup rail in `app.js`; `OpeningBalanceStore.Lock(actor, OpeningLockRequest)` requires evidence (`422 Opening · evidence required`, audit detail); `TenantDurableObject` strips its tenant prefix before marker routing (`CHIGA-D-095`); Playwright `Opening balances post, refuse a date mismatch and lock go-live from the Setup rail` + axe on the screen; 3 stale R-23 tests repaired (fixture-day sign-off, live empty-day Overview wording); DESIGN GATE PASS (651 identities / 128 frames / 15,834 commands / 14,728 nodes), PARITY AUDIT PASS (128 frames · 114 records · 1151 verdict rows · 189 renders), copy audit 0 findings, 170 xUnit tests, 39 Playwright tests, acceptance 35 checks. |
+| R-44–R-55 · Operator UI + frames for 10 API-only modules, workerd smokes, final gate | **queued** | job sheets in `build-plan.md`. |

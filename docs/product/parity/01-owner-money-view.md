@@ -1,6 +1,6 @@
-# 01 Owner money view — parity with `01 Owner money view` (frame 1175)
+# 01 Owner money view — parity with `01 Owner money view` (frame 1180)
 
-**Frames:** `01 Owner money view` (frame 1175; `designs/renders/01.png`)
+**Frames:** `01 Owner money view` (frame 1180; `designs/renders/01.png`)
 
 **Project:** Chiga · **Slice:** W4-06 (design introduced in W0-05) · **Scope:**
 design-slice plus the live owner money view backed by derived double-entry
@@ -9,7 +9,7 @@ slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 id 1094 (page `01 Owner`) — 0 findings; PNG `designs/renders/01.png`
-(2896 × 2608, scale 2; frame 1448 × 1304) re-exported and inspected 2026-12-18.
+(2896 × 2688, scale 2; frame 1448 × 1344) re-exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/overview?date=2026-12-01`
