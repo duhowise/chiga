@@ -1,6 +1,6 @@
-# 21 Approvals — parity with `21 Approvals` (frame 1386)
+# 21 Approvals — parity with `21 Approvals` (frame 1387)
 
-**Frames:** `21 Approvals` (frame 1386; `designs/renders/21.png`)
+**Frames:** `21 Approvals` (frame 1387; `designs/renders/21.png`)
 
 **Project:** Chiga · **Slice:** W3-04 · **Scope:** design-slice plus the live
 owner approvals queue and decision actions. Interactive wiring is the UI slice.

@@ -1,6 +1,6 @@
-# 62 Recall · RC-0001 · closed — parity with `62 Recall · RC-0001 · closed` (frame 12252)
+# 62 Recall · RC-0001 · closed — parity with `62 Recall · RC-0001 · closed` (frame 12682)
 
-**Frames:** `62 Recall · RC-0001 · closed` (frame 12252; `designs/renders/62.png`)
+**Frames:** `62 Recall · RC-0001 · closed` (frame 12682; `designs/renders/62.png`)
 
 **Project:** Chiga · **Slice:** W2-05 · **Scope:** design-slice plus recovery
 close, the closed recall contract and the uncredited-recall day-close blocker.
@@ -8,7 +8,7 @@ Credit note/refund postings and loss at cost are frame `77`; stock custody is
 W2-06/W2-07; the interactive screen is the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 10827 (page `06 Documents`, 1216 × 840 logical); PNG
+id 11257 (page `06 Documents`, 1216 × 840 logical); PNG
 `designs/renders/62.png` (2432 × 1680, scale 2) re-exported and inspected
 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

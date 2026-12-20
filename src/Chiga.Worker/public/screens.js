@@ -7440,6 +7440,352 @@
         return screen;
     }
 
+    const FINANCE_FREQUENCY_LABELS = {
+        weekly: 'Weekly',
+        monthly: 'Monthly',
+        quarterly: 'Quarterly',
+        annual: 'Annual',
+    };
+
+    const FINANCE_LOAN_STATUS_LABELS = {
+        active: 'Active',
+        repaying: 'Repaying',
+        settled: 'Settled',
+    };
+
+    async function renderFinance(ctx) {
+        const [recData, assetData, loanData, accountsData] = await Promise.all([
+            api(ctx, '/recurring'),
+            api(ctx, '/fixed-assets'),
+            api(ctx, '/loans'),
+            api(ctx, '/money/accounts').catch(() => ({ accounts: [] })),
+        ]);
+        const templates = recData.items ?? [];
+        const assets = assetData.items ?? [];
+        const loans = loanData.items ?? [];
+        const accounts = accountsData.accounts ?? [];
+        const canWrite = hasGrant(ctx, 'Cash.CashBook.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Finance · recurring templates · fixed assets · loans'));
+        screen.append(toolbar(ctx, { date: false }));
+        const activeTemplates = templates.filter((row) => row.state === 'active');
+        const expectedSum = activeTemplates.reduce((sum, row) => sum + (row.expectedMinor ?? 0), 0);
+        screen.append(stats([
+            {
+                label: 'Recurring',
+                value: qty(recData.total ?? templates.length),
+                note: `${qty(recData.active ?? activeTemplates.length)} active · ${plainMoney(expectedSum)} monthly`,
+            },
+            {
+                label: 'Fixed assets',
+                value: qty(assetData.total ?? assets.length),
+                note: `cost ${plainMoney(assetData.costMinor ?? 0)} · net ${plainMoney(assetData.netBookValueMinor ?? 0)}`,
+            },
+            {
+                label: 'Loans',
+                value: qty(loanData.total ?? loans.length),
+                note: `outstanding ${plainMoney(loanData.outstandingPrincipalMinor ?? 0)}`,
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const recurringPanel = panel('Recurring templates', {
+            subtitle: `Recurring templates · ${qty(templates.length)} ${templates.length === 1 ? 'template' : 'templates'}`,
+        });
+        recurringPanel.append(table(
+            [
+                { label: 'Template', key: 'templateNo' },
+                { label: 'Name', key: 'name' },
+                { label: 'Category', key: 'category' },
+                { label: 'Supplier', key: 'supplierCode' },
+                { label: 'Expected', align: 'num', render: (row) => plainMoney(row.expectedMinor) },
+                { label: 'Frequency', render: (row) => FINANCE_FREQUENCY_LABELS[row.frequency] ?? (row.frequency ?? '—') },
+                { label: 'Next due', render: (row) => dateLabel(row.nextDue) },
+                { label: 'State', render: (row) => (row.state === 'active' ? 'Active' : 'Paused') },
+                { label: 'Last bill', render: (row) => row.lastBillDocNo ?? '—' },
+            ],
+            templates,
+            {
+                empty: 'No recurring templates',
+                footer: {
+                    Template: `${qty(templates.length)} ${templates.length === 1 ? 'template' : 'templates'}`,
+                    Expected: plainMoney(expectedSum),
+                    State: `${qty(activeTemplates.length)} active`,
+                },
+            },
+        ));
+        screen.append(recurringPanel);
+
+        const assetsPanel = panel('Fixed assets', {
+            subtitle: `Fixed assets · ${qty(assets.length)} ${assets.length === 1 ? 'asset' : 'assets'}`,
+        });
+        const accumulatedSum = assets.reduce((sum, row) => sum + (row.accumulatedDepreciationMinor ?? 0), 0);
+        assetsPanel.append(table(
+            [
+                { label: 'Asset', key: 'assetNo' },
+                { label: 'Name', key: 'name' },
+                { label: 'Category', key: 'category' },
+                { label: 'Acquired', render: (row) => dateLabel(row.acquisitionDate) },
+                { label: 'Cost', align: 'num', render: (row) => plainMoney(row.costMinor) },
+                { label: 'Life', align: 'num', render: (row) => qty(row.usefulLifeMonths) },
+                { label: 'Monthly', align: 'num', render: (row) => plainMoney(row.monthlyDepreciationMinor) },
+                { label: 'Accumulated', align: 'num', render: (row) => plainMoney(row.accumulatedDepreciationMinor) },
+                { label: 'Net book', align: 'num', render: (row) => plainMoney(row.netBookValueMinor) },
+                { label: 'Status', render: (row) => (row.status === 'depreciated' ? 'Depreciated' : 'Active') },
+            ],
+            assets,
+            {
+                empty: 'No fixed assets',
+                footer: {
+                    Asset: `${qty(assets.length)} ${assets.length === 1 ? 'asset' : 'assets'}`,
+                    Cost: plainMoney(assetData.costMinor ?? 0),
+                    Accumulated: plainMoney(accumulatedSum),
+                    'Net book': plainMoney(assetData.netBookValueMinor ?? 0),
+                },
+            },
+        ));
+        screen.append(assetsPanel);
+
+        const loansPanel = panel('Loans', {
+            subtitle: `Loans · ${qty(loans.length)} ${loans.length === 1 ? 'loan' : 'loans'}`,
+        });
+        const principalSum = loans.reduce((sum, row) => sum + (row.principalMinor ?? 0), 0);
+        const repaying = loans.filter((row) => row.status === 'repaying').length;
+        loansPanel.append(table(
+            [
+                { label: 'Loan', key: 'loanNo' },
+                { label: 'Lender', key: 'lenderName' },
+                { label: 'Principal', align: 'num', render: (row) => plainMoney(row.principalMinor) },
+                { label: 'Rate', align: 'num', render: (row) => `${(Number(row.annualRateBps ?? 0) / 100).toFixed(2)}%` },
+                { label: 'Term', align: 'num', render: (row) => qty(row.termMonths) },
+                { label: 'Start', render: (row) => dateLabel(row.startDate) },
+                { label: 'Outstanding', align: 'num', render: (row) => plainMoney(row.outstandingPrincipalMinor) },
+                { label: 'Status', render: (row) => FINANCE_LOAN_STATUS_LABELS[row.status] ?? (row.status ?? '—') },
+            ],
+            loans,
+            {
+                empty: 'No loans',
+                footer: {
+                    Loan: `${qty(loans.length)} ${loans.length === 1 ? 'loan' : 'loans'}`,
+                    Principal: plainMoney(principalSum),
+                    Outstanding: plainMoney(loanData.outstandingPrincipalMinor ?? 0),
+                    Status: `${qty(repaying)} repaying`,
+                },
+            },
+        ));
+        screen.append(loansPanel);
+
+        const focus = loans[0];
+        if (focus && (focus.schedule ?? []).length > 0) {
+            const schedule = focus.schedule;
+            const schedulePanel = panel('Schedule', { subtitle: `Schedule · ${focus.loanNo}` });
+            const paid = schedule.filter((row) => row.state === 'paid').length;
+            const principalTotal = schedule.reduce((sum, row) => sum + (row.principalMinor ?? 0), 0);
+            const interestTotal = schedule.reduce((sum, row) => sum + (row.interestMinor ?? 0), 0);
+            const totalTotal = schedule.reduce((sum, row) => sum + (row.totalMinor ?? 0), 0);
+            schedulePanel.append(table(
+                [
+                    { label: 'Installment', key: 'installmentNo' },
+                    { label: 'Due', render: (row) => dateLabel(row.dueDate) },
+                    { label: 'Principal', align: 'num', render: (row) => plainMoney(row.principalMinor) },
+                    { label: 'Interest', align: 'num', render: (row) => plainMoney(row.interestMinor) },
+                    { label: 'Total', align: 'num', render: (row) => plainMoney(row.totalMinor) },
+                    { label: 'State', render: (row) => (row.state === 'paid' ? 'Paid' : 'Due') },
+                ],
+                schedule,
+                {
+                    empty: 'No schedule yet',
+                    footer: {
+                        Installment: `${qty(schedule.length)} ${schedule.length === 1 ? 'installment' : 'installments'}`,
+                        Principal: plainMoney(principalTotal),
+                        Interest: plainMoney(interestTotal),
+                        Total: plainMoney(totalTotal),
+                        State: `${qty(paid)} paid`,
+                    },
+                },
+            ));
+            screen.append(schedulePanel);
+        }
+
+        screen.append(panel('No auto-post rule', {
+            note: 'Templates never auto-post: an occurrence posts a supplier bill only when it is recorded',
+        }));
+
+        if (!canWrite) {
+            return screen;
+        }
+        const post = async (path, body) => {
+            await api(ctx, path, { method: 'POST', body });
+            ctx.refresh();
+        };
+        const accountField = {
+            key: 'accountCode',
+            label: 'Account code',
+            type: 'select',
+            options: accounts.length
+                ? accounts.map((item) => [item.code, `${item.code} · ${item.label ?? item.name ?? item.code}`])
+                : [['', '—']],
+            required: true,
+        };
+
+        const templatePanel = panel('Raise recurring template');
+        templatePanel.append(collapsibleForm(
+            'Raise a recurring template',
+            [
+                { key: 'name', label: 'Name', required: true, placeholder: 'Shop rent' },
+                { key: 'category', label: 'Category', required: true, placeholder: 'rent' },
+                { key: 'supplierCode', label: 'Supplier code', required: true, placeholder: 'SUP-RENT' },
+                { key: 'accountRef', label: 'Account ref' },
+                { key: 'expected', label: 'Expected · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                { key: 'frequency', label: 'Frequency', type: 'select', options: [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['quarterly', 'Quarterly'], ['annual', 'Annual']] },
+                { key: 'nextDue', label: 'Next due', type: 'date', required: true, value: ctx.businessDate || '' },
+                { key: 'evidence', label: 'Evidence', required: true, placeholder: 'tenancy agreement' },
+            ],
+            'Raise template',
+            (controls) => post('/recurring', {
+                name: controls.name.value.trim(),
+                category: controls.category.value.trim(),
+                supplierCode: controls.supplierCode.value.trim(),
+                accountRef: controls.accountRef.value.trim() || null,
+                expectedMinor: moneyInput(controls, 'expected'),
+                frequency: controls.frequency.value,
+                nextDue: controls.nextDue.value,
+                evidence: controls.evidence.value.trim(),
+            }),
+            feedback,
+        ));
+        screen.append(templatePanel);
+
+        if (templates.length > 0) {
+            const occurrencePanel = panel('Post occurrence');
+            occurrencePanel.append(collapsibleForm(
+                'Post a recurring occurrence',
+                [
+                    {
+                        key: 'templateNo',
+                        label: 'Template',
+                        type: 'select',
+                        options: templates.map((row) => [row.templateNo, `${row.templateNo} · ${row.name}`]),
+                    },
+                    { key: 'businessDate', label: 'Business date', type: 'date', required: true, value: ctx.businessDate || '' },
+                    { key: 'actual', label: 'Actual · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                    { key: 'evidence', label: 'Evidence', required: true, placeholder: 'December rent invoice' },
+                ],
+                'Post occurrence',
+                (controls) => post(`/recurring/${encodeURIComponent(controls.templateNo.value)}/post`, {
+                    businessDate: controls.businessDate.value,
+                    actualMinor: moneyInput(controls, 'actual'),
+                    evidence: controls.evidence.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(occurrencePanel);
+        }
+
+        const assetPanel = panel('Register fixed asset');
+        assetPanel.append(collapsibleForm(
+            'Register a fixed asset',
+            [
+                { key: 'acquisitionDate', label: 'Acquisition date', type: 'date', required: true, value: ctx.businessDate || '' },
+                { key: 'name', label: 'Name', required: true, placeholder: 'Sealing machine #3' },
+                { key: 'category', label: 'Category', required: true, placeholder: 'machinery' },
+                { key: 'cost', label: 'Cost · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                { key: 'residual', label: 'Residual · GH¢', type: 'number', min: 0, step: '0.01' },
+                { key: 'usefulLifeMonths', label: 'Useful life months', type: 'number', min: 1, step: '1', required: true },
+                accountField,
+                { key: 'evidence', label: 'Evidence', required: true, placeholder: 'supplier invoice 991' },
+            ],
+            'Register asset',
+            (controls) => post('/fixed-assets', {
+                acquisitionDate: controls.acquisitionDate.value,
+                name: controls.name.value.trim(),
+                category: controls.category.value.trim(),
+                costMinor: moneyInput(controls, 'cost'),
+                residualMinor: moneyInput(controls, 'residual') ?? 0,
+                usefulLifeMonths: Math.round(Number(controls.usefulLifeMonths.value)),
+                accountCode: controls.accountCode.value,
+                evidence: controls.evidence.value.trim(),
+            }),
+            feedback,
+        ));
+        screen.append(assetPanel);
+
+        const depreciationPanel = panel('Post depreciation');
+        depreciationPanel.append(collapsibleForm(
+            'Post the period depreciation',
+            [
+                { key: 'periodKey', label: 'Period key', required: true, value: String(ctx.businessDate ?? '').slice(0, 7) },
+                { key: 'businessDate', label: 'Business date', type: 'date', required: true, value: ctx.businessDate || '' },
+                { key: 'evidence', label: 'Evidence', required: true, placeholder: 'December depreciation' },
+            ],
+            'Post depreciation',
+            (controls) => post('/fixed-assets/depreciation', {
+                periodKey: controls.periodKey.value.trim(),
+                businessDate: controls.businessDate.value,
+                evidence: controls.evidence.value.trim(),
+            }),
+            feedback,
+        ));
+        screen.append(depreciationPanel);
+
+        const loanPanel = panel('Raise loan');
+        loanPanel.append(collapsibleForm(
+            'Raise a loan',
+            [
+                { key: 'lenderName', label: 'Lender', required: true, placeholder: 'Ghana SME Bank' },
+                { key: 'principal', label: 'Principal · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                { key: 'annualRateBps', label: 'Annual rate (bps)', type: 'number', min: 0, step: '1', required: true },
+                { key: 'termMonths', label: 'Term months', type: 'number', min: 1, step: '1', required: true },
+                { key: 'startDate', label: 'Start date', type: 'date', required: true, value: ctx.businessDate || '' },
+                accountField,
+                { key: 'evidence', label: 'Evidence', required: true, placeholder: 'facility letter' },
+            ],
+            'Raise loan',
+            (controls) => post('/loans', {
+                lenderName: controls.lenderName.value.trim(),
+                principalMinor: moneyInput(controls, 'principal'),
+                annualRateBps: Math.round(Number(controls.annualRateBps.value)),
+                termMonths: Math.round(Number(controls.termMonths.value)),
+                startDate: controls.startDate.value,
+                accountCode: controls.accountCode.value,
+                evidence: controls.evidence.value.trim(),
+            }),
+            feedback,
+        ));
+        screen.append(loanPanel);
+
+        if (loans.length > 0) {
+            const nextInstallment = (loans[0].schedule ?? []).find((row) => row.state === 'due')?.installmentNo ?? 1;
+            const installmentPanel = panel('Pay installment');
+            installmentPanel.append(collapsibleForm(
+                'Pay a loan instalment',
+                [
+                    {
+                        key: 'loanNo',
+                        label: 'Loan',
+                        type: 'select',
+                        options: loans.map((row) => [row.loanNo, `${row.loanNo} · ${row.lenderName}`]),
+                    },
+                    { key: 'installmentNo', label: 'Installment', type: 'number', min: 1, step: '1', required: true, value: nextInstallment },
+                    { key: 'businessDate', label: 'Business date', type: 'date', required: true, value: ctx.businessDate || '' },
+                    { ...accountField, value: loans[0].accountCode },
+                    { key: 'evidence', label: 'Evidence', required: true, placeholder: 'direct debit 1' },
+                ],
+                'Pay installment',
+                (controls) => post(`/loans/${encodeURIComponent(controls.loanNo.value)}/payments`, {
+                    installmentNo: Math.round(Number(controls.installmentNo.value)),
+                    businessDate: controls.businessDate.value,
+                    accountCode: controls.accountCode.value,
+                    evidence: controls.evidence.value.trim(),
+                }),
+                feedback,
+            ));
+            screen.append(installmentPanel);
+        }
+        return screen;
+    }
+
     const CONSIGNMENT_STATUS_LABELS = {
         open: 'Open',
         'part-settled': 'Part-settled',
@@ -8196,6 +8542,7 @@
         'Returnables': renderReturnables,
         'Statement imports': renderStatementImports,
         'Replenishment': renderReplenishment,
+        'Finance': renderFinance,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,

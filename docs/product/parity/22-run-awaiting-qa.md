@@ -1,6 +1,6 @@
-# 22 Run · awaiting QA — parity with `22 Run · awaiting QA` (frame 3915)
+# 22 Run · awaiting QA — parity with `22 Run · awaiting QA` (frame 3916)
 
-**Frames:** `22 Run · awaiting QA` (frame 3915; `designs/renders/22.png`)
+**Frames:** `22 Run · awaiting QA` (frame 3916; `designs/renders/22.png`)
 
 **Project:** Chiga · **Slice:** W2-01, extended in W2-02 and W2-03 · **Scope:**
 design-slice plus the production-run stage, typed cost-line, reject-reason,
@@ -8,7 +8,7 @@ cost-per-good-bag and QA release/hold contract. QA submission and release are
 present; culture reading and recall remain W2-04.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3915 — score 100, 0 findings; PNG `designs/renders/22.png` (2896 × 1968,
+id 3916 — score 100, 0 findings; PNG `designs/renders/22.png` (2896 × 1968,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `02 Supervisor`.

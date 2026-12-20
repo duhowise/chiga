@@ -1,14 +1,14 @@
-# 41 Tax register — parity with `41 Tax register · December 2026` (frame 9728)
+# 41 Tax register — parity with `41 Tax register · December 2026` (frame 10156)
 
-**Frames:** `41 Tax register · December 2026` (frame 9728; `designs/renders/41.png`)
+**Frames:** `41 Tax register · December 2026` (frame 10156; `designs/renders/41.png`)
 
 **Project:** Chiga · **Slice:** W4-04 · **Scope:** design-slice plus the tax
 register read contract: the posted document families behind the return and the
 three tie checks. The interactive table and links are the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 8143 (page `04 Accountant`); PNG `designs/renders/41.png` (2896 × 1968,
-scale 2; frame 1448 × 984) exported and inspected 2026-12-18. Frame `41` was
+id 8143 (page `04 Accountant`); PNG `designs/renders/41.png` (2896 × 2048,
+scale 2; frame 1448 × 1024) exported and inspected 2026-12-18. Frame `41` was
 corrected from the earlier `455` cash-receipt count to `19` receipt documents
 and `21` documents in the footer; the bags figure stays `455`.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

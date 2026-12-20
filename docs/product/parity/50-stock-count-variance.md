@@ -1,6 +1,6 @@
-# 50 Stock count · SC-0002 · variance — parity with `50 Stock count · SC-0002 · variance` (frame 11012)
+# 50 Stock count · SC-0002 · variance — parity with `50 Stock count · SC-0002 · variance` (frame 11442)
 
-**Frames:** `50 Stock count · SC-0002 · variance` (frame 11012; `designs/renders/50.png`)
+**Frames:** `50 Stock count · SC-0002 · variance` (frame 11442; `designs/renders/50.png`)
 
 **Project:** Chiga · **Slice:** W2-07 · **Scope:** design-slice plus the
 variance state of a stock count: reason, difference check and append-only

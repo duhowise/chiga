@@ -1,6 +1,6 @@
-# 20 Goods received — parity with `20 Goods received` (frame 4254)
+# 20 Goods received — parity with `20 Goods received` (frame 4255)
 
-**Frames:** `20 Goods received` (frame 4254; `designs/renders/20.png`)
+**Frames:** `20 Goods received` (frame 4255; `designs/renders/20.png`)
 
 **Project:** Chiga · **Slice:** W2-06 · **Scope:** design-slice plus the material
 day ledger, goods-received list and store-leg-only material movements. Stock

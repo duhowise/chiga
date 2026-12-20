@@ -2510,6 +2510,162 @@ test('Replenishment sets cover, raises, sends and receives a purchase order and 
     expect(pageErrors).toEqual([]);
 });
 
+test('Finance raises a recurring rent, registers an asset, posts depreciation and pays the first loan instalment', async ({ page }) => {
+    const { tenant, owner } = await onboard('finance');
+    const accountantLogin = `accountant@${unique('comfort')}.local`;
+    const accountant = await addUser(owner, tenant, 'Comfort Boateng', accountantLogin, 'accountant');
+    const supplier = await accountant.request('POST', `/api/v1/tenants/${tenant}/payables/suppliers`, {
+        code: 'SUP-RENT', name: 'Ashaiman Landlord', type: 'landlord',
+    });
+    expect(supplier.status, JSON.stringify(supplier.body)).toBe(201);
+    const accounts = await accountant.request('GET', `/api/v1/tenants/${tenant}/money/accounts`);
+    expect(accounts.status).toBe(200);
+    const payAccount = (accounts.body.accounts ?? [])[0]?.code;
+    expect(payAccount, 'a money account exists').toBeTruthy();
+    const today = new Date().toISOString().slice(0, 10);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, accountantLogin);
+    await openRail(page, 'Finance');
+    await expect(page.locator('.header-title')).toHaveText('Finance');
+    await expect(page.locator('.stat-card', { hasText: 'Recurring' })).toContainText('0');
+    await expect(panelByTitle(page, 'Recurring templates')).toContainText('No recurring templates');
+    await expect(panelByTitle(page, 'Fixed assets')).toContainText('No fixed assets');
+    await expect(panelByTitle(page, 'Loans')).toContainText('No loans');
+
+    const templateForm = await openDetails(page, 'Raise a recurring template');
+    await templateForm.getByLabel('Name', { exact: true }).fill('Shop rent');
+    await templateForm.getByLabel('Category', { exact: true }).fill('rent');
+    await templateForm.getByLabel('Supplier code', { exact: true }).fill('SUP-RENT');
+    await templateForm.getByLabel('Expected · GH¢', { exact: true }).fill('200');
+    await templateForm.getByLabel('Frequency', { exact: true }).selectOption('monthly');
+    await templateForm.getByLabel('Next due', { exact: true }).fill(today);
+    await templateForm.getByLabel('Evidence', { exact: true }).fill('tenancy agreement');
+    await submitAndWait(page, templateForm.getByRole('button', { name: 'Raise template' }), {
+        post: '/recurring',
+        get: '/recurring',
+    });
+    const recurringPanel = panelByTitle(page, 'Recurring templates');
+    const templateRow = recurringPanel.locator('tbody tr', { hasText: 'REC-0001' });
+    await expect(templateRow).toContainText('Shop rent');
+    await expect(templateRow.locator('td').nth(5)).toHaveText('Monthly');
+    await expect(templateRow.locator('td').nth(7)).toHaveText('Active');
+    await expect(templateRow.locator('td').nth(8)).toHaveText('—');
+
+    const occurrenceForm = await openDetails(page, 'Post a recurring occurrence');
+    await occurrenceForm.getByLabel('Template', { exact: true }).selectOption('REC-0001');
+    await occurrenceForm.getByLabel('Business date', { exact: true }).fill(today);
+    await occurrenceForm.getByLabel('Actual · GH¢', { exact: true }).fill('200');
+    await occurrenceForm.getByLabel('Evidence', { exact: true }).fill('December rent invoice');
+    await submitAndWait(page, occurrenceForm.getByRole('button', { name: 'Post occurrence' }), {
+        post: '/recurring/REC-0001/post',
+        get: '/recurring',
+    });
+    await expect(templateRow.locator('td').nth(8)).toHaveText('RECB-0001');
+    await expect(templateRow.locator('td').nth(6)).not.toHaveText(today);
+
+    const assetForm = await openDetails(page, 'Register a fixed asset');
+    await assetForm.getByLabel('Acquisition date', { exact: true }).fill(today);
+    await assetForm.getByLabel('Name', { exact: true }).fill('Sealing machine #3');
+    await assetForm.getByLabel('Category', { exact: true }).fill('machinery');
+    await assetForm.getByLabel('Cost · GH¢', { exact: true }).fill('1200');
+    await assetForm.getByLabel('Residual · GH¢', { exact: true }).fill('0');
+    await assetForm.getByLabel('Useful life months', { exact: true }).fill('12');
+    await assetForm.getByLabel('Account code', { exact: true }).selectOption(payAccount);
+    await assetForm.getByLabel('Evidence', { exact: true }).fill('supplier invoice 991');
+    await submitAndWait(page, assetForm.getByRole('button', { name: 'Register asset' }), {
+        post: '/fixed-assets',
+        get: '/fixed-assets',
+    });
+    const assetsPanel = panelByTitle(page, 'Fixed assets');
+    const assetRow = assetsPanel.locator('tbody tr', { hasText: 'FA-0001' });
+    await expect(assetRow).toContainText('Sealing machine #3');
+    await expect(assetRow.locator('td').nth(6)).toHaveText('100.00');
+    await expect(assetRow.locator('td').nth(7)).toHaveText('0.00');
+    await expect(assetRow.locator('td').nth(8)).toHaveText('1,200.00');
+    await expect(assetRow.locator('td').nth(9)).toHaveText('Active');
+
+    const depreciationForm = await openDetails(page, 'Post the period depreciation');
+    await depreciationForm.getByLabel('Period key', { exact: true }).fill(today.slice(0, 7));
+    await depreciationForm.getByLabel('Business date', { exact: true }).fill(today);
+    await depreciationForm.getByLabel('Evidence', { exact: true }).fill('December depreciation');
+    await submitAndWait(page, depreciationForm.getByRole('button', { name: 'Post depreciation' }), {
+        post: '/fixed-assets/depreciation',
+        get: '/fixed-assets',
+    });
+    await expect(assetRow.locator('td').nth(7)).toHaveText('100.00');
+    await expect(assetRow.locator('td').nth(8)).toHaveText('1,100.00');
+
+    const loanForm = await openDetails(page, 'Raise a loan');
+    await loanForm.getByLabel('Lender', { exact: true }).fill('Ghana SME Bank');
+    await loanForm.getByLabel('Principal · GH¢', { exact: true }).fill('1000');
+    await loanForm.getByLabel('Annual rate (bps)', { exact: true }).fill('1200');
+    await loanForm.getByLabel('Term months', { exact: true }).fill('2');
+    await loanForm.getByLabel('Start date', { exact: true }).fill(today);
+    await loanForm.getByLabel('Account code', { exact: true }).selectOption(payAccount);
+    await loanForm.getByLabel('Evidence', { exact: true }).fill('facility letter');
+    await submitAndWait(page, loanForm.getByRole('button', { name: 'Raise loan' }), {
+        post: '/loans',
+        get: '/loans',
+    });
+    const loansPanel = panelByTitle(page, 'Loans');
+    const loanRow = loansPanel.locator('tbody tr', { hasText: 'LN-0001' });
+    await expect(loanRow).toContainText('Ghana SME Bank');
+    await expect(loanRow.locator('td').nth(3)).toHaveText('12.00%');
+    await expect(loanRow.locator('td').nth(6)).toHaveText('1,000.00');
+    await expect(loanRow.locator('td').nth(7)).toHaveText('Active');
+    const schedulePanel = panelByTitle(page, 'Schedule');
+    await expect(schedulePanel).toContainText('Schedule · LN-0001');
+    await expect(schedulePanel.locator('tbody tr')).toHaveCount(2);
+
+    const installmentForm = await openDetails(page, 'Pay a loan instalment');
+    await installmentForm.getByLabel('Loan', { exact: true }).selectOption('LN-0001');
+    await installmentForm.getByLabel('Installment', { exact: true }).fill('1');
+    await installmentForm.getByLabel('Business date', { exact: true }).fill(today);
+    await installmentForm.getByLabel('Account code', { exact: true }).selectOption(payAccount);
+    await installmentForm.getByLabel('Evidence', { exact: true }).fill('direct debit 1');
+    await submitAndWait(page, installmentForm.getByRole('button', { name: 'Pay installment' }), {
+        post: '/loans/LN-0001/payments',
+        get: '/loans',
+    });
+    await expect(loanRow.locator('td').nth(6)).toHaveText('500.00');
+    await expect(loanRow.locator('td').nth(7)).toHaveText('Repaying');
+    await expect(schedulePanel.locator('tbody tr').first().locator('td').nth(5)).toHaveText('Paid');
+
+    const recurringAgain = await accountant.request('POST', `/api/v1/tenants/${tenant}/recurring/REC-0001/post`, {
+        businessDate: today, actualMinor: 20000, evidence: 'duplicate',
+    });
+    expect(recurringAgain.status).toBe(409);
+    expect(recurringAgain.body.error).toBe('Recurring · already posted');
+    const depreciationAgain = await accountant.request('POST', `/api/v1/tenants/${tenant}/fixed-assets/depreciation`, {
+        periodKey: today.slice(0, 7), businessDate: today, evidence: 'duplicate',
+    });
+    expect(depreciationAgain.status).toBe(409);
+    expect(depreciationAgain.body.error).toBe('Depreciation · already posted');
+    const paymentAgain = await accountant.request('POST', `/api/v1/tenants/${tenant}/loans/LN-0001/payments`, {
+        installmentNo: 1, businessDate: today, accountCode: payAccount, evidence: 'duplicate',
+    });
+    expect(paymentAgain.status).toBe(409);
+    expect(paymentAgain.body.error).toBe('Loan · installment already paid');
+
+    const loans = await accountant.request('GET', `/api/v1/tenants/${tenant}/loans`);
+    expect(loans.status).toBe(200);
+    expect(loans.body.items[0].loanNo).toBe('LN-0001');
+    expect(loans.body.items[0].status).toBe('repaying');
+    expect(loans.body.items[0].outstandingPrincipalMinor).toBe(50000);
+    expect(loans.body.items[0].schedule[0].state).toBe('paid');
+    expect(loans.body.items[0].schedule[1].state).toBe('due');
+    const assets = await accountant.request('GET', `/api/v1/tenants/${tenant}/fixed-assets`);
+    expect(assets.body.items[0].accumulatedDepreciationMinor).toBe(10000);
+    expect(assets.body.items[0].netBookValueMinor).toBe(110000);
+    const recurring = await accountant.request('GET', `/api/v1/tenants/${tenant}/recurring`);
+    expect(recurring.body.total).toBe(1);
+    expect(recurring.body.items[0].lastBillDocNo).toBe('RECB-0001');
+    expect(recurring.body.items[0].nextDue).not.toBe(today);
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

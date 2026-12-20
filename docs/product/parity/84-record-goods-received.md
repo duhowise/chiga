@@ -1,6 +1,6 @@
-# 84 Record goods received — parity with `84 Record goods received` (frame 13753)
+# 84 Record goods received — parity with `84 Record goods received` (frame 14183)
 
-**Frames:** `84 Record goods received` (frame 13753; `designs/renders/84.png`)
+**Frames:** `84 Record goods received` (frame 14183; `designs/renders/84.png`)
 
 **Project:** Chiga · **Slice:** W2-06 · **Scope:** design-slice plus the goods
 received write contract. The form screen itself is the UI slice; every editable

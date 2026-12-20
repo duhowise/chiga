@@ -1,13 +1,13 @@
-# 93 Correct a QC spec — parity with `93 Correct a QC spec` (frame 14410)
+# 93 Correct a QC spec — parity with `93 Correct a QC spec` (frame 14840)
 
-**Frames:** `93 Correct a QC spec` (frame 14410; `designs/renders/93.png`)
+**Frames:** `93 Correct a QC spec` (frame 14840; `designs/renders/93.png`)
 
 **Project:** Chiga · **Slice:** W2-03 · **Scope:** design-slice plus the
 whole-test-set QC spec correction contract, required correction note and
 signed-decision snapshot. The interactive form is deferred to the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 14410 — score 100, 0 findings; PNG `designs/renders/93.png` (2432 × 2056,
+id 14840 — score 100, 0 findings; PNG `designs/renders/93.png` (2432 × 2056,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

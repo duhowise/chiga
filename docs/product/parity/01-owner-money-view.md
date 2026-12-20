@@ -1,6 +1,6 @@
-# 01 Owner money view — parity with `01 Owner money view` (frame 1205)
+# 01 Owner money view — parity with `01 Owner money view` (frame 1206)
 
-**Frames:** `01 Owner money view` (frame 1205; `designs/renders/01.png`)
+**Frames:** `01 Owner money view` (frame 1206; `designs/renders/01.png`)
 
 **Project:** Chiga · **Slice:** W4-06 (design introduced in W0-05) · **Scope:**
 design-slice plus the live owner money view backed by derived double-entry

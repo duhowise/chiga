@@ -1,6 +1,6 @@
-# 78 Reconcile wallet · MTN 0244000001 · difference — parity with `78 Reconcile wallet · MTN 0244000001 · difference` (frame 11274)
+# 78 Reconcile wallet · MTN 0244000001 · difference — parity with `78 Reconcile wallet · MTN 0244000001 · difference` (frame 11704)
 
-**Frames:** `78 Reconcile wallet · MTN 0244000001 · difference` (frame 11274; `designs/renders/78.png`)
+**Frames:** `78 Reconcile wallet · MTN 0244000001 · difference` (frame 11704; `designs/renders/78.png`)
 
 **Project:** Chiga · **Slice:** W4-01 · **Scope:** design-slice plus the
 locked difference and owner-acceptance contract. Interactive controls are the

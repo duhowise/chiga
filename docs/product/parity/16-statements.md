@@ -1,6 +1,6 @@
-# 16 Statements — parity with `16 Statements` (frame 9262)
+# 16 Statements — parity with `16 Statements` (frame 9291)
 
-**Frames:** `16 Statements` (frame 9262; `designs/renders/16.png`)
+**Frames:** `16 Statements` (frame 9291; `designs/renders/16.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the derived
 statement read contract: profit and loss, balance sheet, cash flow and the
@@ -9,7 +9,7 @@ posted.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 id 7683 (page `04 Accountant`) — 0 findings; PNG `designs/renders/16.png`
-(2896 × 1968, scale 2; frame 1448 × 984) re-exported and inspected 2026-12-18.
+(2896 × 2048, scale 2; frame 1448 × 1024) re-exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/statements?date=2026-12-01`

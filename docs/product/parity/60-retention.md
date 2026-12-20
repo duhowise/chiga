@@ -1,6 +1,6 @@
-# 60 Retention · record classes — parity with `60 Retention · record classes` (frame 3203)
+# 60 Retention · record classes — parity with `60 Retention · record classes` (frame 3204)
 
-**Frames:** `60 Retention · record classes` (frame 3203; `designs/renders/60.png`)
+**Frames:** `60 Retention · record classes` (frame 3204; `designs/renders/60.png`)
 
 **Project:** Chiga · **Slice:** W1-01, extended in W6-04 · **Scope:** design-slice plus the blank
 retention register, effective-dated policy rows and import block. W0-04
@@ -8,7 +8,7 @@ delivered the generic PWA shell; the interactive retention screen lands with
 the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3203 — score 100, 0 findings; PNG `designs/renders/60.png` (2896 × 2912,
+id 3204 — score 100, 0 findings; PNG `designs/renders/60.png` (2896 × 2912,
 scale 2) re-exported and inspected 2026-12-18 after the W6-04 purge-gate
 alignment.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

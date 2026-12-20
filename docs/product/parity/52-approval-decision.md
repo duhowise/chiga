@@ -1,6 +1,6 @@
-# 52 Approval decision — parity with `52 Approval decision · AD-0001` (frame 11878)
+# 52 Approval decision — parity with `52 Approval decision · AD-0001` (frame 12308)
 
-**Frames:** `52 Approval decision · AD-0001` (frame 11878; `designs/renders/52.png`)
+**Frames:** `52 Approval decision · AD-0001` (frame 12308; `designs/renders/52.png`)
 
 **Project:** Chiga · **Slice:** W3-04 · **Scope:** design-slice plus the live
 append-only credit-override decision document. Interactive navigation is the UI

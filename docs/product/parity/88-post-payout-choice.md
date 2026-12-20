@@ -1,6 +1,6 @@
-# 88 Post a payout · choose a bill — parity with `88 Post a payout · choose a bill` (frame 14087)
+# 88 Post a payout · choose a bill — parity with `88 Post a payout · choose a bill` (frame 14517)
 
-**Frames:** `88 Post a payout · choose a bill` (frame 14087; `designs/renders/88.png`)
+**Frames:** `88 Post a payout · choose a bill` (frame 14517; `designs/renders/88.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 open-bill choice list. Interactive row links and Cancel are the UI slice.

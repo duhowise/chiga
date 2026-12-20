@@ -1,6 +1,6 @@
-# 116 Utilities · November 2026 · missing — parity with `116 Utilities · November 2026 · missing` (frame 7855)
+# 116 Utilities · November 2026 · missing — parity with `116 Utilities · November 2026 · missing` (frame 7868)
 
-**Frames:** `116 Utilities · November 2026 · missing` (frame 7855; `designs/renders/116.png`)
+**Frames:** `116 Utilities · November 2026 · missing` (frame 7868; `designs/renders/116.png`)
 
 **Project:** Chiga · **Slice:** W4-03 · **Scope:** design-slice plus the live
 closed-month view when the water bill and accrual are both absent: the missing
@@ -8,7 +8,7 @@ state is derived on read and blocks the close.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
 id 6292 (page `06 Decision detail`); PNG `designs/renders/116.png`
-(2896 × 1968, scale 2; frame 1448 × 984) exported and inspected 2026-12-18.
+(2896 × 2048, scale 2; frame 1448 × 1024) exported and inspected 2026-12-18.
 **Worker evidence:** `GET /utilities?month=2026-11&asOf=2026-12-01` with
 FB-8891 present and no water bill/accrual, backed by
 `PayablesStore.GetUtilityMonth`; smoke `node scripts/smoke-payables.mjs`.

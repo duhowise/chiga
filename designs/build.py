@@ -956,7 +956,7 @@ NAV = {
     "accountant": [("Money", ["Cash book", "Returnables", "Debtors", "Payables",
                               "Utilities", "Day close", "Period close"]),
                    ("Books", ["Reports", "Ledger", "Trial balance", "Audit trail",
-                              "Statements", "Rider variance"]),
+                              "Statements", "Rider variance", "Finance"]),
                    # A return is filed, not read: it belongs to the accountant and
                    # it is the only surface that computes tax over a period.
                    ("Tax", ["Tax return", "Tax register"]),
@@ -1061,6 +1061,7 @@ PAGE_OF = {
     "19 Rider variance": "04 Accountant",
     "39 Tax return · December 2026": "04 Accountant",
     "51 Period close · December 2026": "04 Accountant",
+    "Finance · recurring · assets · loans": "04 Accountant",
     "52 Approval decision · AD-0001": "06 Documents",
     "Variance resolution": "06 Documents",
     "53 Recall · RC-0001": "06 Documents",
@@ -7568,6 +7569,146 @@ def screen_replenishment():
     return page
 
 
+def screen_finance():
+    """Recurring templates, fixed assets with depreciation, and loans with
+    their schedule. Frame: `Finance · recurring · assets · loans` on
+    `04 Accountant`.
+    """
+    page, main = desktop(
+        "Finance · recurring · assets · loans", "Finance",
+        "Accountant · recurring templates · fixed assets · loans",
+        "1 template · 1 asset · 1 loan", "accountant", "Finance", 2560)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Recurring", 365, 144, "Recurring", "1",
+         f"1 active · {fmt(20_000)} monthly")
+    stat(row, "Fixed assets", 365, 144, "Fixed assets", "1",
+         f"cost {fmt(120_000)} · net {fmt(110_000)}")
+    stat(row, "Loans", 366, 144, "Loans", "1", f"outstanding {fmt(50_000)}")
+
+    text(main, "Recurring templates · 1 template", "micro", 500,
+         "muted-foreground", w=1144, upper=True)
+    rec_cols = [("Template", 96, "left"), ("Name", 150, "left"),
+                ("Category", 96, "left"), ("Supplier", 110, "left"),
+                ("Expected", 96, "right"), ("Frequency", 90, "left"),
+                ("Next due", 110, "left"), ("State", 80, "left"),
+                ("Last bill", 100, "left")]
+    rec_rows = [
+        ("REC-0001", "Shop rent", "rent", "SUP-RENT", fmt(20_000), "Monthly",
+         "5 Jan 2027", "Active", "RECB-0001"),
+    ]
+    table(main, 1144, rec_cols, rec_rows, row_h=44,
+          foot=["1 template", "", "", "", fmt(20_000), "", "", "1 active", ""])
+
+    text(main, "Fixed assets · 1 asset", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    fa_cols = [("Asset", 80, "left"), ("Name", 150, "left"),
+               ("Category", 96, "left"), ("Acquired", 110, "left"),
+               ("Cost", 100, "right"), ("Life", 56, "right"),
+               ("Monthly", 100, "right"), ("Accumulated", 106, "right"),
+               ("Net book", 110, "right"), ("Status", 84, "left")]
+    fa_rows = [
+        ("FA-0001", "Sealing machine #3", "machinery", "2 Dec 2026",
+         fmt(120_000), "12", fmt(10_000), fmt(10_000), fmt(110_000), "Active"),
+    ]
+    table(main, 1144, fa_cols, fa_rows, row_h=44,
+          foot=["1 asset", "", "", "", fmt(120_000), "", "", fmt(10_000),
+                fmt(110_000), ""])
+
+    text(main, "Loans · 1 loan", "micro", 500, "muted-foreground", w=1144,
+         upper=True)
+    loan_cols = [("Loan", 80, "left"), ("Lender", 160, "left"),
+                 ("Principal", 100, "right"), ("Rate", 84, "right"),
+                 ("Term", 70, "right"), ("Start", 100, "left"),
+                 ("Outstanding", 110, "right"), ("Status", 96, "left")]
+    loan_rows = [
+        ("LN-0001", "Ghana SME Bank", fmt(100_000), "12.00%", "2",
+         "1 Dec 2026", fmt(50_000), "Repaying"),
+    ]
+    table(main, 1144, loan_cols, loan_rows, row_h=44,
+          foot=["1 loan", "", fmt(100_000), "", "", "", fmt(50_000),
+                "1 repaying"])
+
+    text(main, "Schedule · LN-0001", "micro", 500, "muted-foreground",
+         w=1144, upper=True)
+    sch_cols = [("Installment", 100, "left"), ("Due", 110, "left"),
+                ("Principal", 110, "right"), ("Interest", 100, "right"),
+                ("Total", 110, "right"), ("State", 90, "left")]
+    sch_rows = [
+        ("1", "1 Jan 2027", fmt(50_000), fmt(1_000), fmt(51_000), "Paid"),
+        ("2", "1 Feb 2027", fmt(50_000), fmt(500), fmt(50_500), "Due"),
+    ]
+    table(main, 1144, sch_cols, sch_rows, row_h=44,
+          foot=["2 installments", "", fmt(100_000), fmt(1_500),
+                fmt(101_500), "1 paid"])
+
+    text(main, "Templates never auto-post: an occurrence posts a supplier bill "
+         "only when it is recorded", "micro", 400, "muted-foreground", w=1144)
+
+    def finance_card(name, fields, action_label, action_w):
+        c = card(main, name, 1144, 0, gap=8)
+        label(c, name)
+        form_field_grid(c, fields, 1104, cols=4, gap=16, row_gap=12)
+        bar = actions(c, [(action_label, "primary", action_w)], w=1104)
+        link(bar[action_label], "Finance · recurring · assets · loans",
+             "Finance")
+
+    finance_card("Raise recurring template", [
+        ("Name", "Shop rent", "input", "left"),
+        ("Category", "rent", "input", "left"),
+        ("Supplier code", "SUP-RENT", "input", "left"),
+        ("Account ref", "—", "input", "left"),
+        ("Expected", "200.00", "input", "right"),
+        ("Frequency", "Monthly", "select", "left"),
+        ("Next due", "5 Dec 2026", "date", "left"),
+        ("Evidence", "tenancy agreement", "input", "left"),
+    ], "Raise template", 170)
+
+    finance_card("Post occurrence", [
+        ("Template", "REC-0001", "select", "left"),
+        ("Business date", "5 Dec 2026", "date", "left"),
+        ("Actual", "200.00", "input", "right"),
+        ("Evidence", "December rent invoice", "input", "left"),
+    ], "Post occurrence", 170)
+
+    finance_card("Register fixed asset", [
+        ("Acquisition date", "2 Dec 2026", "date", "left"),
+        ("Name", "Sealing machine #3", "input", "left"),
+        ("Category", "machinery", "input", "left"),
+        ("Cost", "1,200.00", "input", "right"),
+        ("Residual", "0.00", "input", "right"),
+        ("Useful life months", "12", "input", "right"),
+        ("Account code", "CASH-01", "input", "left"),
+        ("Evidence", "supplier invoice 991", "input", "left"),
+    ], "Register asset", 160)
+
+    finance_card("Post depreciation", [
+        ("Period key", "2026-12", "input", "left"),
+        ("Business date", "31 Dec 2026", "date", "left"),
+        ("Evidence", "December depreciation", "input", "left"),
+    ], "Post depreciation", 180)
+
+    finance_card("Raise loan", [
+        ("Lender", "Ghana SME Bank", "input", "left"),
+        ("Principal", "1,000.00", "input", "right"),
+        ("Annual rate (bps)", "1200", "input", "right"),
+        ("Term months", "2", "input", "right"),
+        ("Start date", "1 Dec 2026", "date", "left"),
+        ("Account code", "CASH-01", "input", "left"),
+        ("Evidence", "facility letter", "input", "left"),
+    ], "Raise loan", 130)
+
+    finance_card("Pay installment", [
+        ("Loan", "LN-0001", "select", "left"),
+        ("Installment", "1", "input", "right"),
+        ("Business date", "31 Dec 2026", "date", "left"),
+        ("Account code", "CASH-01", "input", "left"),
+        ("Evidence", "direct debit 1", "input", "left"),
+    ], "Pay installment", 160)
+    return page
+
+
 def screen_product_lines():
     page, main = desktop("31 Product lines", "Product lines · configuration",
                          "Unit and grammar per line",
@@ -12047,7 +12188,7 @@ def main():
                screen_utilities_missing, screen_dayclose,
                screen_dayclose_blocked, screen_dayclose_closed, screen_period,
                screen_ledger, screen_trial, screen_audit,
-               screen_statements, screen_variance,
+               screen_statements, screen_variance, screen_finance,
                screen_taxreturn, screen_taxregister,
                screen_rider, screen_rider_pin, screen_rider_states,
                screen_document_receipt, screen_document_invoice, screen_creditnote,

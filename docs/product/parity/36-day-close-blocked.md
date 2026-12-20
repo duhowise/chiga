@@ -1,6 +1,6 @@
-# 36 Day close · blocked — parity with `36 Day close · blocked` (frame 8264)
+# 36 Day close · blocked — parity with `36 Day close · blocked` (frame 8281)
 
-**Frames:** `36 Day close · blocked` (frame 8264; `designs/renders/36.png`)
+**Frames:** `36 Day close · blocked` (frame 8281; `designs/renders/36.png`)
 
 **Project:** Chiga · **Slice:** W4-05 · **Scope:** design-slice plus the blocked
 day-close contract. An open trip keeps the close refused; the interactive

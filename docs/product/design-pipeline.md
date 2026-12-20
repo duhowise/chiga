@@ -1241,3 +1241,25 @@ pages with no painted overlaps, `DESIGN GATE PASS` (17,472 generator commands,
 frames · 119 records · 1,258 verdict rows · 194 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-49 adds the accountant `Finance` screen: the new frame `Finance · recurring ·
+assets · loans` (id 9581, 1448 × 2592, `04 Accountant`, render
+`finance-recurring-assets-loans.png`, 2896 × 5184 at scale 2) draws the three
+stats (`Recurring`, `Fixed assets`, `Loans`), the recurring, fixed asset, loan
+and schedule tables, the no-auto-post note and the six cards (`Raise recurring
+template`, `Post occurrence`, `Register fixed asset`, `Post depreciation`,
+`Raise loan`, `Pay installment`). The accountant `Books` group gains `Finance`
+after `Rider variance` and the frame is inserted after `screen_variance` so
+`04 Accountant` still reads in rail order: the ten rail-driven accountant
+frames grew 984 → 1024 and were re-exported at 2896 × 2048. The screen sits on
+the accountant rail because the finance write routes require
+`Cash.CashBook.Write`; the fixtures are the end state of `FinanceTests`.
+Parity record `finance-recurring-assets-loans.md` covers the 134th frame.
+
+R-49 gate: **651 identities hold**, 134 frames audited per frame with 0
+findings, 134 screens measured with `heights.json` in sync, 134 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (17,943 generator commands,
+16,627 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 134
+frames · 120 records · 1,281 verdict rows · 195 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).

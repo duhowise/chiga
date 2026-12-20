@@ -4442,3 +4442,26 @@ remaining CLI/API until those routes are auth-gated.
 - **Revisit trigger:** when a row adds a supervisor rail item, expect `05` and
   `66` to grow by 40 px and both records to need new sizes; budget one ~24 min
   worker compile per UI row before the Playwright run.
+
+## CHIGA-D-102 · `Finance` sits on the accountant Books rail; one screen for recurring, assets and loans
+- **Evidence:** every finance write route (recurring template, occurrence, fixed
+  asset, depreciation, loan, instalment) checks `Cash.CashBook.Write`, which
+  the accountant role seed holds and the owner does not; the reads check
+  `Cash.CashBook.Read`. The accountant `Books` group gained `Finance` after
+  `Rider variance`: the ten rail-driven accountant frames grew 984 → 1024 and
+  were re-exported at 2896 × 2048. The frame's fixture is the end state of
+  `FinanceTests` (REC-0001 with `RECB-0001` posted and next due pushed a month,
+  FA-0001 with 100.00 monthly and 1,100.00 net book, LN-0001 `12.00%` with
+  instalment 1 paid and 500.00 outstanding); `RecordBill` needs the
+  `SUP-RENT` supplier row, so the Playwright flow seeds it through the
+  accountant session.
+- **Decision:** one frame `Finance · recurring · assets · loans` covers the
+  three modules with four tables (recurring templates, fixed assets, loans,
+  schedule) and six cards; `Finance` is the seventh accountant `Books` item and
+  `screen_finance` is inserted after `screen_variance` (rail rank 13).
+  `Post occurrence` and `Pay installment` render only when a template / loan
+  exists; the no-auto-post note is grounded in `FinanceTests` (no supplier bill
+  before the occurrence is recorded).
+- **Revisit trigger:** when a finance module gains a write, add its card and a
+  parity row rather than a second frame; expect accountant rail additions to
+  grow the same ten rail-driven frames by 40 px.

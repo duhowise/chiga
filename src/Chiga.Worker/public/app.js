@@ -51,7 +51,7 @@
             withheld: 'production · QA actions',
             groups: [
                 ['Money', ['Cash book', 'Returnables', 'Debtors', 'Payables', 'Utilities', 'Day close', 'Period close']],
-                ['Books', ['Reports', 'Ledger', 'Trial balance', 'Audit trail', 'Statements', 'Rider variance']],
+                ['Books', ['Reports', 'Ledger', 'Trial balance', 'Audit trail', 'Statements', 'Rider variance', 'Finance']],
                 ['Tax', ['Tax return', 'Tax register']],
                 ['Read only', ['Settlement']],
             ],

@@ -1,6 +1,6 @@
-# 31 Product lines — parity with `31 Product lines` (frame 2105)
+# 31 Product lines — parity with `31 Product lines` (frame 2106)
 
-**Frames:** `31 Product lines` (frame 2105; `designs/renders/31.png`)
+**Frames:** `31 Product lines` (frame 2106; `designs/renders/31.png`)
 
 **Project:** Chiga · **Slice:** W1-02 · **Scope:** design-slice plus the
 product-line grammar and product CRUD contract. W0-04 delivered the generic PWA
@@ -8,7 +8,7 @@ shell; the interactive configuration screen lands with the configuration UI
 slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 2105 — score 100, 0 findings; PNG `designs/renders/31.png` (2896 × 2912,
+id 2106 — score 100, 0 findings; PNG `designs/renders/31.png` (2896 × 2912,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner`.

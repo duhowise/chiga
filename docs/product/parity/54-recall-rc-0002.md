@@ -1,6 +1,6 @@
-# 54 Recall · RC-0002 — parity with `54 Recall · RC-0002` (frame 12116)
+# 54 Recall · RC-0002 — parity with `54 Recall · RC-0002` (frame 12546)
 
-**Frames:** `54 Recall · RC-0002` (frame 12116; `designs/renders/54.png`)
+**Frames:** `54 Recall · RC-0002` (frame 12546; `designs/renders/54.png`)
 
 **Project:** Chiga · **Slice:** W2-04 · **Scope:** design-slice plus the second
 batch's recall, its own custody partition and value identity. Recall close and

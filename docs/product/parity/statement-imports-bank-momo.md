@@ -1,6 +1,6 @@
-# Statement imports · bank and MoMo — parity with `Statement imports · bank and MoMo` (frame 1704)
+# Statement imports · bank and MoMo — parity with `Statement imports · bank and MoMo` (frame 1705)
 
-**Frames:** `Statement imports · bank and MoMo` (frame 1704; `designs/renders/statement-imports-bank-momo.png`)
+**Frames:** `Statement imports · bank and MoMo` (frame 1705; `designs/renders/statement-imports-bank-momo.png`)
 
 **Project:** Chiga · **Slice:** R-47 (go-live queue) · **Scope:** owner Money
 screen for bank and MoMo statement imports: the batches, every imported line
@@ -8,7 +8,7 @@ with its match, state, movement and reject reason, the open-line Accept /
 Reject controls, and the import card.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 1704 — score 100, 0 findings; PNG
+id 1705 — score 100, 0 findings; PNG
 `designs/renders/statement-imports-bank-momo.png` (2896 × 2912, scale 2;
 frame 1448 × 1456) exported and inspected 2026-12-20 (three stats, the
 nine-column batches table with its footer, the eleven-column lines table, the
@@ -76,7 +76,7 @@ never posts).
 | Permissions and CSRF | yes | `Configuration.Settings.Read` on every GET, `Configuration.Settings.Write` on every POST and the `X-CSRF-Token` header on mutations; the Import card and the line Accept / Reject controls render only with the write grant | present |
 
 - **Missing:** none at R-47 scope; the live screen draws every section, column,
-  field and action on frame 1704.
+  field and action on frame 1705.
 - **Invented:** none literal. Three live states are derived from the contract
   rather than drawn on the frame: the empty register (`0` counts, `—` dates),
   plural notes (`{n} batches`, `{n} account(s)`), and the `In` / `Out`

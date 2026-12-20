@@ -1,6 +1,6 @@
-# 39 Tax return — parity with `39 Tax return · December 2026` (frame 9548)
+# 39 Tax return — parity with `39 Tax return · December 2026` (frame 9974)
 
-**Frames:** `39 Tax return · December 2026` (frame 9548; `designs/renders/39.png`)
+**Frames:** `39 Tax return · December 2026` (frame 9974; `designs/renders/39.png`)
 
 **Project:** Chiga · **Slice:** W4-04 · **Scope:** design-slice plus the tax
 return read contract, configured ordered parts, input tax and filing lock. The

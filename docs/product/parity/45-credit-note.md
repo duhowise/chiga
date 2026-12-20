@@ -1,6 +1,6 @@
-# 45 Credit note — parity with `45 Credit note · CN-0001` (frame 10305)
+# 45 Credit note — parity with `45 Credit note · CN-0001` (frame 10735)
 
-**Frames:** `45 Credit note · CN-0001` (frame 10305; `designs/renders/45.png`)
+**Frames:** `45 Credit note · CN-0001` (frame 10735; `designs/renders/45.png`)
 
 **Project:** Chiga · **Slice:** W3-05, extended W4-02 · **Scope:** design-slice
 plus live append-only credit note posting against a posted invoice, with

@@ -1,6 +1,6 @@
-# 33 Tax rates — parity with `33 Tax rates` (frame 2491)
+# 33 Tax rates — parity with `33 Tax rates` (frame 2492)
 
-**Frames:** `33 Tax rates` (frame 2491; `designs/renders/33.png`)
+**Frames:** `33 Tax rates` (frame 2492; `designs/renders/33.png`)
 
 **Project:** Chiga · **Slice:** W1-03 · **Scope:** design-slice plus the
 effective-dated tax-rate and ordered-parts contract. W0-04 delivered the
@@ -8,7 +8,7 @@ generic PWA shell; the interactive configuration screen lands with the
 configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 2491 — score 100, 0 findings; PNG `designs/renders/33.png` (2896 × 2912,
+id 2492 — score 100, 0 findings; PNG `designs/renders/33.png` (2896 × 2912,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `01 Owner`.
