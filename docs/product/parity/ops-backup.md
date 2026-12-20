@@ -1,6 +1,6 @@
-# Ops · backup — parity with `Ops · backup` (frame 15189)
+# Ops · backup — parity with `Ops · backup` (frame 15479)
 
-**Frames:** `Ops · backup` (frame 15189; `designs/renders/ops-backup.png`)
+**Frames:** `Ops · backup` (frame 15479; `designs/renders/ops-backup.png`)
 
 **Project:** Chiga · **Slice:** W6-04, extended in W6-10 · **Scope:** platform
 backup, restore, audit export and retention admin; the W6-10 extension adds
@@ -8,7 +8,7 @@ the per-tenant `Backup` / `Restore` actions, the `Import backup` panel and the
 platform session gate on tenant backup/restore.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 15189 — score 100, 0 findings after the W6-10 redraw; PNG
+id 15479 — score 100, 0 findings after the W6-10 redraw; PNG
 `designs/renders/ops-backup.png` (2896 × 2040, scale 2) exported and inspected
 2026-12-19 (stats row, nine-column table with row actions, `Restore check` and
 `Import backup` controls).
@@ -67,7 +67,7 @@ signs in at `/platform`, backs up and restores a tenant, reads the
 | Audit export | — | `GET /api/v1/tenants/:tenant/audit/export` returns `AuditExportResponse { exportNo: AUD-0001, tenant, generatedAt, from, to, rowCount, checksum, rows }`; `?format=csv` returns `text/csv` attachment `AUD-0001.csv` with `x-audit-checksum` / `x-audit-rows`; `?format=xml` is `422 Audit export · format invalid`, bad dates `422 Audit export · period invalid` | present |
 
 - **Missing:** none at W6-04/W6-10 scope; the Backup screen renders every
-  frame section, column, control and state drawn on frame 15189.
+  frame section, column, control and state drawn on frame 15479.
 - **Invented:** none. `Action` and `Import backup` controls post the gated
   `backup` / `restore` / `import` contract routes; the platform session and
   CSRF header are Worker-level auth, not product fields.

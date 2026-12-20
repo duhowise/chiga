@@ -1,13 +1,13 @@
-# 91 Record a customer — parity with `91 Record a customer` (frame 13739)
+# 91 Record a customer — parity with `91 Record a customer` (frame 14029)
 
-**Frames:** `91 Record a customer` (frame 13739; `designs/renders/91.png`)
+**Frames:** `91 Record a customer` (frame 14029; `designs/renders/91.png`)
 
 **Project:** Chiga · **Slice:** W1-04 · **Scope:** design-slice plus the
 customer-create contract. W0-04 delivered the generic PWA shell; the
 interactive form lands with the configuration UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 13739 — score 100, 0 findings; PNG `designs/renders/91.png` (2432 × 1424,
+id 14029 — score 100, 0 findings; PNG `designs/renders/91.png` (2432 × 1424,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

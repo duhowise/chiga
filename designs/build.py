@@ -935,7 +935,7 @@ SETTLEMENT_ACTIONS_A = ["View batch allocations", "Settlement posted 17:20",
 # promise the product does not keep, so none of these are decoration.
 NAV = {
     "owner": [("Money", ["Overview", "Approvals", "Debtors", "Cash book",
-                          "Day close", "Reports"]),
+                          "Statement imports", "Day close", "Reports"]),
               ("Operations", ["Production", "Batches", "Goods received", "Load-out",
                               "Dispatch", "Settlement"]),
               ("Books", ["Statements", "Stock", "Rider variance"]),
@@ -1019,6 +1019,7 @@ PAGE_OF = {
     "01 Owner money view": "01 Owner",
     "21 Approvals": "01 Owner",
     "02 Debtors": "01 Owner",
+    "Statement imports · bank and MoMo": "01 Owner",
     "13 Reports": "01 Owner",
     "31 Product lines": "01 Owner",
     "32 Price list": "01 Owner",
@@ -7369,6 +7370,103 @@ def screen_reports():
 # the model already has a shape for them (ADR-003), and a screen that pretends
 # they do not exist is how a "later product line" becomes a rewrite.
 
+def screen_statement_imports():
+    """Bank and MoMo statement imports: every batch, every line as imported,
+    what matched, what was accepted or rejected, and the import card. Frame:
+    `Statement imports · bank and MoMo` on `01 Owner`.
+    """
+    page, main = desktop(
+        "Statement imports · bank and MoMo", "Statement imports",
+        "Owner · bank and MoMo statement import · accept or reject lines",
+        "2 batches · 4 lines · 2 accepted", "owner", "Statement imports",
+        1560)
+
+    row = frame(main, "Positions", 1144, 144, layout="horizontal", gap=24,
+                fill=None)
+    stat(row, "Batches", 365, 144, "Batches", "2", "1 account · 1 source")
+    stat(row, "Lines", 365, 144, "Lines", "4", "0 duplicates · 4 added")
+    stat(row, "Accepted", 366, 144, "Accepted", "2", "1 linked · 1 posted")
+
+    batch_cols = [("Batch", 96, "left"), ("Account", 110, "left"),
+                  ("Source", 170, "left"), ("Statement ref", 120, "left"),
+                  ("Imported", 130, "left"), ("Added", 66, "right"),
+                  ("Duplicates", 96, "right"), ("Accepted", 90, "right"),
+                  ("Rejected", 90, "right")]
+    batch_rows = [
+        ("STMT-0001", "CASH-01", "GCB statement", "ST-12", "12 Dec 2026",
+         "3", "0", "2", "0"),
+        ("STMT-0003", "CASH-01", "GCB statement", "ST-12b", "12 Dec 2026",
+         "1", "0", "0", "1"),
+    ]
+    table(main, 1144, batch_cols, batch_rows, row_h=44,
+          foot=["2 batches", "", "", "", "", "4", "0", "2", "1"])
+
+    text(main, "Lines · 4 lines · 2 accepted · 1 unmatched · 1 rejected",
+         "micro", 500, "muted-foreground", w=1144, upper=True)
+    line_cols = [("Batch", 96, "left"), ("Line", 44, "left"),
+                 ("Date", 96, "left"), ("Narration", 162, "left"),
+                 ("Payee", 70, "left"), ("Amount", 70, "right"),
+                 ("Direction", 92, "left"), ("State", 78, "left"),
+                 ("Movement", 84, "left"), ("Reason", 80, "left"),
+                 ("Action", 84, "left")]
+    line_rows = [
+        ("STMT-0001", "1", "10 Dec 2026", "Bank charges", "GCB",
+         fmt(5_000), "Out", "Accepted", "MV-0001", "—", "—"),
+        ("STMT-0001", "2", "11 Dec 2026", "Diesel for generator", "GOIL",
+         fmt(2_000), "Out", "Accepted", "SI-0002", "—", "—"),
+        ("STMT-0001", "3", "11 Dec 2026", "Fuel top-up", "GOIL",
+         fmt(3_000), "Out", "Unmatched", "—", "—", "Accept · Reject"),
+        ("STMT-0003", "1", "12 Dec 2026", "Unknown transfer", "Unknown",
+         fmt(1_000), "Out", "Rejected", "—", "Not ours", "—"),
+    ]
+    table(main, 1144, line_cols, line_rows, row_h=44)
+
+    text(main, "Original narration and payee are kept · duplicates are dropped "
+         "by fingerprint · nothing posts until a line is accepted", "micro",
+         400, "muted-foreground", w=1144)
+
+    imp = card(main, "Import statement", 1144, 0, gap=8)
+    label(imp, "Import statement")
+    form_field_grid(imp, [
+        ("Account code", "CASH-01", "input", "left"),
+        ("Source name", "GCB statement", "input", "left"),
+        ("Statement ref", "ST-12", "input", "left"),
+    ], 1104, cols=4, gap=16, row_gap=12)
+    lines_head = frame(imp, "lines head", 1104, 32, layout="horizontal",
+                       gap=12, fill=None, main="spaceBetween", cross="center")
+    label(lines_head, "Lines")
+    add = frame(lines_head, "btn Add line", 84, 32, layout="horizontal",
+                gap=8, pad=[6, 10, 6, 10], fill="card", radius=4,
+                stroke="border", cross="center", main="center")
+    text(add, "Add line", "micro", 500, "foreground")
+    edit_cols = [("Value date", 110, "left"), ("Narration", 340, "left"),
+                 ("Payee", 150, "left"), ("Amount", 120, "right"),
+                 ("Direction", 100, "left"), ("Reference", 160, "left")]
+    header = frame(imp, "line edit header", 1104, 32, layout="horizontal",
+                   gap=8, pad=[6, 12, 6, 12], fill="muted", radius=4,
+                   cross="center")
+    for name, w, align in edit_cols:
+        text(header, name, "micro", 600, "muted-foreground", w=w, upper=True,
+             align=None if align == "left" else "right")
+    for idx, values in enumerate([
+            ("10 Dec 2026", "Bank charges", "GCB", fmt(5_000), "Out",
+             "ST-12-1"),
+            ("11 Dec 2026", "Diesel for generator", "GOIL", fmt(2_000), "Out",
+             "ST-12-2"),
+            ("11 Dec 2026", "Fuel top-up", "GOIL", fmt(3_000), "Out",
+             "ST-12-3")]):
+        line = frame(imp, f"line edit {idx + 1}", 1104, 44,
+                     layout="horizontal", gap=8, pad=[8, 12, 8, 12],
+                     fill=None, cross="center")
+        for (name, w, align), value in zip(edit_cols, values):
+            text(line, value, "body", 400, "foreground", w=w,
+                 align=None if align == "left" else "right")
+    bar = actions(imp, [("Import statement", "primary", 180)], w=1104)
+    link(bar["Import statement"], "Statement imports · bank and MoMo",
+         "Statement imports")
+    return page
+
+
 def screen_product_lines():
     page, main = desktop("31 Product lines", "Product lines · configuration",
                          "Unit and grammar per line",
@@ -11830,7 +11928,8 @@ def main():
                screen_pwa_states,
                screen_rail_setup_collapsed, screen_rail_pinned,
                screen_shell_header_strip,
-               screen_money, screen_approvals, screen_debtors, screen_reports,
+               screen_money, screen_approvals, screen_debtors,
+               screen_statement_imports, screen_reports,
                screen_product_lines, screen_price_list, screen_tax_rates,
                screen_customers, screen_routes, screen_riders, screen_retention,
                screen_shop_settings, screen_roles_admin,

@@ -2275,6 +2275,130 @@ test('Returnables collect a bottle deposit, return part with a missing bottle, a
     expect(pageErrors).toEqual([]);
 });
 
+test('Statement imports match a bank charge, accept an unmatched fuel line and reject an unknown transfer', async ({ page }) => {
+    const { tenant, ownerLogin, owner } = await onboard('stmtimports');
+    const accountant = await addUser(owner, tenant, 'Comfort Boateng', `accountant@${unique('comfort')}.local`, 'accountant');
+    const accounts = await owner.request('GET', `/api/v1/tenants/${tenant}/money/accounts`);
+    expect(accounts.status).toBe(200);
+    const payAccount = (accounts.body.accounts ?? [])[0]?.code;
+    expect(payAccount, 'a money account exists').toBeTruthy();
+    const today = new Date().toISOString().slice(0, 10);
+    const charge = await accountant.request('POST', `/api/v1/tenants/${tenant}/money/movements`, {
+        accountCode: payAccount,
+        reason: 'Bank charges',
+        direction: 'out',
+        businessDate: today,
+        amountMinor: 5000,
+    });
+    expect(charge.status, JSON.stringify(charge.body)).toBe(201);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await signInUi(page, tenant, ownerLogin);
+    await openRail(page, 'Statement imports');
+    await expect(page.locator('.header-title')).toHaveText('Statement imports');
+    await expect(page.locator('.stat-card', { hasText: 'Batches' })).toContainText('0');
+    await expect(panelByTitle(page, 'Batches')).toContainText('No statement batches');
+    await expect(panelByTitle(page, 'Lines')).toContainText('No statement lines');
+
+    const openImport = async (source, statementRef) => {
+        const form = await openDetails(page, 'Import a statement');
+        await form.getByLabel('Account code', { exact: true }).selectOption(payAccount);
+        await form.getByLabel('Source name', { exact: true }).fill(source);
+        await form.getByLabel('Statement ref', { exact: true }).fill(statementRef);
+        return form;
+    };
+    const fillLine = async (row, values) => {
+        await row.getByLabel('Value date', { exact: true }).fill(today);
+        await row.getByLabel('Narration', { exact: true }).fill(values.narration);
+        await row.getByLabel('Payee', { exact: true }).fill(values.payee);
+        await row.getByLabel('Amount · GH¢', { exact: true }).fill(values.amount);
+        await row.getByLabel('Direction', { exact: true }).selectOption('out');
+        await row.getByLabel('Reference', { exact: true }).fill(values.reference);
+    };
+
+    const importForm = await openImport('GCB statement', 'ST-12');
+    await importForm.getByRole('button', { name: 'Add line' }).click();
+    await importForm.getByRole('button', { name: 'Add line' }).click();
+    const editRows = importForm.locator('.inline-row');
+    await expect(editRows).toHaveCount(3);
+    await fillLine(editRows.nth(0), { narration: 'Bank charges', payee: 'GCB', amount: '50', reference: 'ST-12-1' });
+    await fillLine(editRows.nth(1), { narration: 'Diesel for generator', payee: 'GOIL', amount: '20', reference: 'ST-12-2' });
+    await fillLine(editRows.nth(2), { narration: 'Fuel top-up', payee: 'GOIL', amount: '30', reference: 'ST-12-3' });
+    await submitAndWait(page, importForm.getByRole('button', { name: 'Import statement' }), {
+        post: '/statement-imports',
+        get: '/statement-imports',
+    });
+    const batches = panelByTitle(page, 'Batches');
+    const firstBatch = batches.locator('tbody tr', { hasText: 'STMT-0001' });
+    await expect(firstBatch).toContainText('GCB statement');
+    await expect(firstBatch).toContainText('ST-12');
+    const linesPanel = panelByTitle(page, 'Lines');
+    const bankRow = linesPanel.locator('tbody tr', { hasText: 'Bank charges' });
+    await expect(bankRow.locator('td').nth(7)).toHaveText('Matched');
+    await expect(bankRow.locator('td').nth(8)).toHaveText('MV-0001');
+    const dieselRow = linesPanel.locator('tbody tr', { hasText: 'Diesel for generator' });
+    await expect(dieselRow.locator('td').nth(7)).toHaveText('Unmatched');
+    const fuelRow = linesPanel.locator('tbody tr', { hasText: 'Fuel top-up' });
+    await expect(fuelRow.locator('td').nth(7)).toHaveText('Unmatched');
+    await expect(fuelRow.getByRole('button', { name: 'Reject' })).toBeVisible();
+    await expect(page.locator('.stat-card', { hasText: 'Lines' })).toContainText('3');
+
+    await submitAndWait(page, bankRow.getByRole('button', { name: 'Accept' }), {
+        post: '/statement-imports/STMT-0001/lines/1/accept',
+        get: '/statement-imports',
+    });
+    await expect(bankRow.locator('td').nth(7)).toHaveText('Accepted');
+    await expect(bankRow.locator('td').nth(8)).toHaveText('MV-0001');
+    await submitAndWait(page, dieselRow.getByRole('button', { name: 'Accept' }), {
+        post: '/statement-imports/STMT-0001/lines/2/accept',
+        get: '/statement-imports',
+    });
+    await expect(dieselRow.locator('td').nth(7)).toHaveText('Accepted');
+    await expect(dieselRow.locator('td').nth(8)).toHaveText('SI-0002');
+    await expect(fuelRow.locator('td').nth(7)).toHaveText('Unmatched');
+    await expect(page.locator('.stat-card', { hasText: 'Accepted' })).toContainText('2');
+    await expect(page.locator('.stat-card', { hasText: 'Accepted' })).toContainText('1 linked · 1 posted');
+
+    const secondForm = await openImport('GCB statement', 'ST-12b');
+    await fillLine(secondForm.locator('.inline-row').first(), {
+        narration: 'Unknown transfer', payee: 'Unknown', amount: '10', reference: '',
+    });
+    await submitAndWait(page, secondForm.getByRole('button', { name: 'Import statement' }), {
+        post: '/statement-imports',
+        get: '/statement-imports',
+    });
+    const rejectedRow = linesPanel.locator('tbody tr', { hasText: 'Unknown transfer' });
+    await expect(batches.locator('tbody tr', { hasText: 'STMT-0003' })).toContainText('ST-12b');
+    await expect(rejectedRow.locator('td').nth(0)).toHaveText('STMT-0003');
+    await rejectedRow.getByLabel('Reject reason · line 1').fill('Not ours');
+    await submitAndWait(page, rejectedRow.getByRole('button', { name: 'Reject' }), {
+        post: '/statement-imports/STMT-0003/lines/1/reject',
+        get: '/statement-imports',
+    });
+    await expect(rejectedRow.locator('td').nth(7)).toHaveText('Rejected');
+    await expect(rejectedRow.locator('td').nth(9)).toHaveText('Not ours');
+    await expect(rejectedRow.locator('td').nth(8)).toHaveText('—');
+    await expect(page.locator('.stat-card', { hasText: 'Batches' })).toContainText('2');
+    await expect(page.locator('.stat-card', { hasText: 'Lines' })).toContainText('4');
+
+    const list = await owner.request('GET', `/api/v1/tenants/${tenant}/statement-imports`);
+    expect(list.status).toBe(200);
+    expect(list.body.count).toBe(2);
+    expect(list.body.lineCount).toBe(4);
+    expect(list.body.items[0].batchNo).toBe('STMT-0001');
+    expect(list.body.items[0].acceptedCount).toBe(2);
+    expect(list.body.items[1].batchNo).toBe('STMT-0003');
+    expect(list.body.items[1].rejectedCount).toBe(1);
+    expect(list.body.items[1].lines[0].rejectReason).toBe('Not ours');
+    const movements = await owner.request('GET', `/api/v1/tenants/${tenant}/money/movements`);
+    expect(movements.status).toBe(200);
+    expect(movements.body.count).toBe(2);
+    expect(movements.body.movements.map((row) => row.movementNo)).toContain('MV-0001');
+    expect(movements.body.movements.map((row) => row.movementNo)).toContain('SI-0002');
+    expect(pageErrors).toEqual([]);
+});
+
 test('Platform operators sign in, back up and restore a tenant, and sign out', async ({ page }) => {
     const { tenant } = await onboard('platformops');
     const pageErrors = [];

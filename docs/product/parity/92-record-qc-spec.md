@@ -1,6 +1,6 @@
-# 92 Record a QC spec — parity with `92 Record a QC spec` (frame 13794)
+# 92 Record a QC spec — parity with `92 Record a QC spec` (frame 14084)
 
-**Frames:** `92 Record a QC spec` (frame 13794; `designs/renders/92.png`)
+**Frames:** `92 Record a QC spec` (frame 14084; `designs/renders/92.png`)
 
 **Project:** Chiga · **Slice:** W2-03 · **Scope:** design-slice plus the
 per-product QC spec create/list/get contract and its gate/culture test rules.
@@ -8,7 +8,7 @@ The interactive form is deferred to the UI slice. A spec is current
 configuration; a signed release snapshots its own copy.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 13794 — score 100, 0 findings; PNG `designs/renders/92.png` (2432 × 1608,
+id 14084 — score 100, 0 findings; PNG `designs/renders/92.png` (2432 × 1608,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `06 Documents`.

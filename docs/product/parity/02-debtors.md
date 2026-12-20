@@ -1,14 +1,14 @@
-# 02 Debtors — parity with `02 Debtors` (frame 1528)
+# 02 Debtors — parity with `02 Debtors` (frame 1539)
 
-**Frames:** `02 Debtors` (frame 1528; `designs/renders/02.png`)
+**Frames:** `02 Debtors` (frame 1539; `designs/renders/02.png`)
 
 **Project:** Chiga · **Slice:** W4-02 · **Scope:** design-slice plus the live
 receivables register, aging by due date, credit-not-netted display and filter
 contract. Interactive search/chips/links are the UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 1413 (page `01 Owner`); PNG `designs/renders/02.png` (2896 × 2832, scale 2;
-frame 1448 × 1416) exported and inspected 2026-12-18.
+id 1413 (page `01 Owner`); PNG `designs/renders/02.png` (2896 × 2912, scale 2;
+frame 1448 × 1456) exported and inspected 2026-12-18.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; W4-02 checks 583 identities hold.
 **Worker evidence:** `GET /api/v1/tenants/:tenant/receivables/debtors` backed by

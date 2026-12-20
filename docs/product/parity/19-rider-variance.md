@@ -1,13 +1,13 @@
-# 19 Rider variance — parity with `19 Rider variance` (frame 8887)
+# 19 Rider variance — parity with `19 Rider variance` (frame 9177)
 
 **Project:** Chiga · **Slice:** W3-03/W3-04 contract; W6-05 parity closure · **Scope:**
 design-slice plus the settlement and approval read contract that supplies the
 variance register; the interactive accountant screen remains the UI slice.
 
-**Frames:** `19 Rider variance` (frame 8887; `designs/renders/19.png`)
+**Frames:** `19 Rider variance` (frame 9177; `designs/renders/19.png`)
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 8887 — score 100, 0 findings; PNG `designs/renders/19.png` (2896 × 1968,
+id 9177 — score 100, 0 findings; PNG `designs/renders/19.png` (2896 × 1968,
 scale 2) exported and inspected 2026-12-18 for the W6-05 parity closure.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `04 Accountant`.

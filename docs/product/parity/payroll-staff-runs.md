@@ -1,13 +1,13 @@
-# Payroll · staff and runs — parity with `Payroll · staff and runs` (frame 15359)
+# Payroll · staff and runs — parity with `Payroll · staff and runs` (frame 15649)
 
-**Frames:** `Payroll · staff and runs` (frame 15359; `designs/renders/payroll-staff-runs.png`)
+**Frames:** `Payroll · staff and runs` (frame 15649; `designs/renders/payroll-staff-runs.png`)
 
 **Project:** Chiga · **Slice:** R-44 (go-live queue) · **Scope:** owner Staff
 screen for the staff register, advances outstanding, posted payroll runs and
 the three posting cards (employee, advance, run).
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 15359 — score 100, 0 findings; PNG `designs/renders/payroll-staff-runs.png`
+id 15649 — score 100, 0 findings; PNG `designs/renders/payroll-staff-runs.png`
 (2896 × 3632, scale 2; frame 1448 × 1816) exported and inspected 2026-12-20
 (three stats, staff table, advances table, runs table, three posting cards
 with the run line editor).
@@ -35,7 +35,7 @@ and is included in the axe sweep (`product-ui.spec.mjs`).
 | Title | `Payroll` |
 | Subtitle | `Owner · staff register · advances · posted runs` |
 | Chip | `2 staff · 1 run posted` |
-| Rail | Owner: Money `Overview`, `Approvals`, `Debtors`, `Cash book`, `Day close`, `Reports` · Operations `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books `Statements`, `Stock`, `Rider variance` · Setup `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` · Staff `Payroll` (active) · `Not in this role · ledger reports · accountant` |
+| Rail | Owner: Money `Overview`, `Approvals`, `Debtors`, `Cash book`, `Statement imports`, `Day close`, `Reports` · Operations `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books `Statements`, `Stock`, `Rider variance` · Setup `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` · Staff `Payroll` (active) · `Not in this role · ledger reports · accountant` |
 | Stats | `Staff on payroll` `2` (`1 daily · 1 monthly`) · `Advances outstanding` `50.00` (`1 advance · ADV-0001`) · `Net paid` `820.00` (`1 run · 2026-12`) |
 | Staff table | Columns `Code`, `Name`, `Pay basis`, `Rate`, `Advance balance`, `Active`; rows `E-DAILY · Ama Packer · Daily · 40.00 · 50.00 · Active`, `E-MONTH · Yaw Supervisor · Monthly · 800.00 · 0.00 · Active`; footer `2 staff` · `50.00` · `2 active` |
 | Advances table | Columns `Advance no`, `Employee`, `Date`, `Amount`, `Outstanding`, `Pay account`, `Evidence`; row `ADV-0001 · Ama Packer · 15 Dec 2026 · 100.00 · 50.00 · CASH-01 · signed advance slip`; footer `1 advance` · `100.00` · `50.00` |
@@ -74,7 +74,7 @@ and is included in the axe sweep (`product-ui.spec.mjs`).
 | Ledger backing | — | `POST /payroll/advances` writes the advance cash movement; `POST /payroll/runs` posts the run with a net-pay cash movement, the deduction and employer legs and the advance repayment (`PayrollTests`, `smoke-payroll` trial balance and statements tie) | present |
 
 - **Missing:** none at R-44 scope; the live screen draws every section, column,
-  field and action on frame 15359.
+  field and action on frame 15649.
 - **Invented:** none. Two live states are derived from the contract rather than
   drawn on the frame: the `0` counts and `—` dates of an empty register, and
   the `Payroll · lines required`, `deduction reads CODE AMOUNT` and `employer

@@ -1,6 +1,6 @@
-# 16 Statements — parity with `16 Statements` (frame 8730)
+# 16 Statements — parity with `16 Statements` (frame 9020)
 
-**Frames:** `16 Statements` (frame 8730; `designs/renders/16.png`)
+**Frames:** `16 Statements` (frame 9020; `designs/renders/16.png`)
 
 **Project:** Chiga · **Slice:** W4-06 · **Scope:** design-slice plus the derived
 statement read contract: profit and loss, balance sheet, cash flow and the

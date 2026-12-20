@@ -1,6 +1,6 @@
-# 63 Delivery list — parity with `63 Delivery list · B-0412-A` (frame 11970)
+# 63 Delivery list — parity with `63 Delivery list · B-0412-A` (frame 12260)
 
-**Frames:** `63 Delivery list · B-0412-A` (frame 11970; `designs/renders/63.png`)
+**Frames:** `63 Delivery list · B-0412-A` (frame 12260; `designs/renders/63.png`)
 
 **Project:** Chiga · **Slice:** W3-02 · **Scope:** design-slice plus the live
 batch delivery list read contract. Printing and opening the batch are UI

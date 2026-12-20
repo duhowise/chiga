@@ -1192,3 +1192,28 @@ pages with no painted overlaps, `DESIGN GATE PASS` (16,870 generator commands,
 frames · 117 records · 1,215 verdict rows · 192 renders · 0 missing rows · 0
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings).
+
+R-47 adds the owner `Statement imports` screen: the new frame `Statement
+imports · bank and MoMo` (id 1703, 1448 × 1456, `01 Owner`, render
+`statement-imports-bank-momo.png`, 2896 × 2912 at scale 2) draws the three
+stats (`Batches`, `Lines`, `Accepted`), the nine-column batches table with its
+footer, the eleven-column lines table (`State`, `Movement`, `Reason`, `Action`),
+the ledger note and the `Import statement` card with its six-column line
+editor. The owner `Money` group gains `Statement imports` after `Cash book` and
+the frame is inserted after `02 Debtors` so `01 Owner` still reads in rail
+order: seventeen rail-driven owner frames grew 1416 → 1456, `00 Roles and
+navigation` 1196 → 1224 and `111`/`112`/`113` 1136 → 1180 (at 1148 the `Rail`
+frame 232 × 1140 held children reaching 192 × 1115 and failed the audit); all
+18 renders were re-exported and all 132 frames re-audited, and the 116 parity
+records citing frame ids were re-synced. `00-map.md` now quotes the map frame's
+rail words for the owner (`Staff` `Payroll`, `Opening balances`), supervisor
+(`Consignments`) and accountant (`Returnables`) columns. Parity record
+`statement-imports-bank-momo.md` covers the 132nd frame.
+
+R-47 gate: **651 identities hold**, 132 frames audited per frame with 0
+findings, 132 screens measured with `heights.json` in sync, 132 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (17,205 generator commands,
+15,955 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 132
+frames · 118 records · 1,236 verdict rows · 193 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings).

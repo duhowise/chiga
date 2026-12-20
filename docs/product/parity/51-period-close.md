@@ -1,6 +1,6 @@
-# 51 Period close — parity with `51 Period close · December 2026` (frame 8136)
+# 51 Period close — parity with `51 Period close · December 2026` (frame 8426)
 
-**Frames:** `51 Period close · December 2026` (frame 8136; `designs/renders/51.png`)
+**Frames:** `51 Period close · December 2026` (frame 8426; `designs/renders/51.png`)
 
 **Project:** Chiga · **Slice:** W4-05 · **Scope:** design-slice plus the month
 close contract: day/wallet/trip/tax/unbilled/trial-balance/debtors blockers,

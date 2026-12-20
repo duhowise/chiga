@@ -4391,3 +4391,29 @@ remaining CLI/API until those routes are auth-gated.
   re-sync frame ids by name across the parity records (129 ids shifted after
   `10 Cash book`). When a copy job sheet cites a frame, grep the exact phrase
   first: the frame that carries the words may not be the frame the sheet names.
+
+## CHIGA-D-100 · `Statement imports` on the owner Money rail; `00-map.md` rail drift corrected; the shell rail clip needed 1180
+- **Evidence:** every statement-import write route checks
+  `Configuration.Settings.Write`, which only the owner role seed holds (the
+  accountant does not), so the frame belongs on the owner rail. The owner rail
+  gained a row between `Cash book` and `Day close`: seventeen rail-driven owner
+  frames grew 1416 → 1456, `00 Roles and navigation` 1196 → 1224, and the three
+  shell rail frames measured 1148 then failed the audit (`layout.clipped` on
+  `Rail` 232 × 1140 holding children that reach 192 × 1115 — past the 1084
+  content area left after the rail's 28 px top and bottom padding); pinned 1180
+  the audit passes. `00-map.md` still quoted the pre-R-44 owner rail (no
+  `Staff`, no `Opening balances`), the pre-R-45 supervisor rail (no
+  `Consignments`) and the pre-R-46 accountant rail (no `Returnables`); its role
+  rows now quote the map frame as drawn. The Playwright flow seeds the matched
+  movement with an accountant session because `POST /money/movements` also
+  requires `Cash.CashBook.Write`, which the owner does not hold.
+- **Decision:** `Statement imports` is the fifth owner `Money` item, after
+  `Cash book`; `screen_statement_imports` is inserted after `screen_debtors` in
+  the build order (rail rank 4) so `01 Owner` reads in rail order; the shell
+  rail pins `111`/`112`/`113` move to 1180. The screen gates its `Import
+  statement` card and the per-line `Accept` / reject-reason / `Reject` controls
+  on `Configuration.Settings.Write`.
+- **Revisit trigger:** when a rail adds or reorders items, re-measure every
+  rail-driven frame and check `111`/`112`/`113` against the rail clip (content
+  area = pinned − 8 − 56); diff `00-map.md` role rows against the map frame's
+  text leaves.

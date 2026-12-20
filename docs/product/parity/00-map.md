@@ -18,17 +18,17 @@ designs/nsuosika.figcraft`; page `00 Map`.
 | Title | `Five default bundles · one permission rail` |
 | Subtitle | `Default bundles · permissions · withheld` |
 | Chip | `Five default bundles` |
-| Owner | `Auntie Akos · 01 Owner` — Money: `Overview`, `Approvals`, `Debtors`, `Cash book`, `Day close`, `Reports` · Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books: `Statements`, `Stock`, `Rider variance` · Setup: `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles` · `Not in this role · ledger reports · accountant` |
-| Supervisor | `Yaw Mensah · 02 Supervisor` — Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement`, `Stock`, `Devices` · `Not in this role · day close · cash book · limit edits` |
+| Owner | `Auntie Akos · 01 Owner` — Money: `Overview`, `Approvals`, `Debtors`, `Cash book`, `Statement imports`, `Day close`, `Reports` · Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books: `Statements`, `Stock`, `Rider variance` · Setup: `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` · Staff: `Payroll` · `Not in this role · ledger reports · accountant` |
+| Supervisor | `Yaw Mensah · 02 Supervisor` — Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement`, `Stock`, `Devices`, `Consignments` · `Not in this role · day close · cash book · limit edits` |
 | QA | `Auntie Akos · 03 QA` — Quality: `Release queue`, `Batches` · Read only: `Production` · `Not in this role · load-out · dispatch · money` |
-| Accountant | `Comfort Boateng · 04 Accountant` — Money: `Cash book`, `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books: `Reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance` · Tax: `Tax return`, `Tax register` · Read only: `Settlement` · `Not in this role · production · QA actions` |
+| Accountant | `Comfort Boateng · 04 Accountant` — Money: `Cash book`, `Returnables`, `Debtors`, `Payables`, `Utilities`, `Day close`, `Period close` · Books: `Reports`, `Ledger`, `Trial balance`, `Audit trail`, `Statements`, `Rider variance` · Tax: `Tax return`, `Tax register` · Read only: `Settlement` · `Not in this role · production · QA actions` |
 | Rider | `Musah Ibrahim · 05 Rider` — Phone tabs: `Today`, `Stops`, `Cash` · `Not in this role · other trips · prices · limits` |
 
 ## Verdict
 
 | Section / element | Frame | Generated design | Verdict |
 | --- | --- | --- | --- |
-| Page `00 Map` / frame 00 | yes | frame id 2, page `00 Map`, 1216 × 1196 | present |
+| Page `00 Map` / frame 00 | yes | frame id 2, page `00 Map`, 1216 × 1224 | present |
 | Five role columns | yes | `Owner` · `Supervisor` · `QA` · `Accountant` · `Rider` | present |
 | Per-role rail groups and withheld note | yes | drawn per column with the exact words above | present |
 | Title / subtitle / chip | yes | exact words above | present |

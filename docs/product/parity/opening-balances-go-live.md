@@ -1,13 +1,13 @@
-# Opening balances · go-live — parity with `Opening balances · go-live` (frame 3306)
+# Opening balances · go-live — parity with `Opening balances · go-live` (frame 3594)
 
-**Frames:** `Opening balances · go-live` (frame 3306; `designs/renders/opening-balances.png`)
+**Frames:** `Opening balances · go-live` (frame 3594; `designs/renders/opening-balances.png`)
 
 **Project:** Chiga · **Slice:** R-43 (go-live queue) · **Scope:** owner Setup
 screen for dated, evidence-backed opening balances (customer debt, supplier
 balance, cash, finished goods) and the go-live lock.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 3306 — score 100, 0 findings; PNG `designs/renders/opening-balances.png`
+id 3594 — score 100, 0 findings; PNG `designs/renders/opening-balances.png`
 (2896 × 3944, scale 2; frame 1448 × 1972) exported and inspected 2026-12-19
 (stats row, eight-column documents table with footer, four posting cards and
 the `Go-live lock` card).
@@ -35,7 +35,7 @@ refusal.
 | Title | `Opening balances` |
 | Subtitle | `Owner · go-live migration · 1 December 2026` |
 | Chip | `Go-live · open` |
-| Rail | Owner: Money `Overview`, `Approvals`, `Debtors`, `Cash book`, `Day close`, `Reports` · Operations `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books `Statements`, `Stock`, `Rider variance` · Setup `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` (active) · Staff `Payroll` · `Not in this role · ledger reports · accountant` |
+| Rail | Owner: Money `Overview`, `Approvals`, `Debtors`, `Cash book`, `Statement imports`, `Day close`, `Reports` · Operations `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books `Statements`, `Stock`, `Rider variance` · Setup `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` (active) · Staff `Payroll` · `Not in this role · ledger reports · accountant` |
 | Stats | `Opening documents` `4` (`customer debt · supplier balance · cash · finished goods`) · `Go-live date` `1 Dec 2026` (`No posting on or before it once locked`) · `Opening value` `9,071.40` (`4 documents · GHS`) |
 | Documents table | Columns `Opening no`, `Kind`, `Date`, `Subject`, `Reference`, `Qty`, `Amount`, `Evidence`; rows `OB-CUST-0001 · Customer debt · 1 Dec 2026 · Maame Serwaa Provisions · C-001 · — · 144.00 · Notebook page 4`, `OB-SUP-0001 · Supplier balance · 1 Dec 2026 · PolyPack Ghana · SUP-001 · — · 2,304.00 · Invoice FB-8841`, `OB-CASH-0001 · Cash · 1 Dec 2026 · Cash box · CASH-01 · — · 3,880.00 · Count 1 Dec 2026`, `OB-STK-0001 · Finished goods · 1 Dec 2026 · B-0412-A · SACHET-BAG · 473 · 2,743.40 · Count 1 Dec 2026`; footer `4 documents` · `9,071.40` · `GHS` |
 | Opening customer debt card | `Opening customer debt`; fields `Business date`, `Customer code`, `Customer name`, `Amount`, `Currency`, `Due date`, `Evidence`; action `Post customer debt` |
@@ -74,7 +74,7 @@ refusal.
 | Ledger backing | — | each document writes the underlying record it names: `sale_documents` `doc_type='opening_invoice'` + line (`OB-CUST-`), `payables_supplier_bills` + line (`OB-SUP-`), `money_movements` `kind='opening'` (`OB-CASH-`), `production_batches` `OPENING-OB-STK-…` (`OB-STK-`); every post appends an audit row (`opening`), the lock appends `opening_lock`; the first posted date pins the go-live date and later posts on another date refuse `Opening · date mismatch`; `OpeningBalanceTests` prove the tied identities (customer debt 150,000; supplier 40,000; cash 500,000; stock 120 × 600 = 72,000; trial-balance difference 0) and the lock | present |
 
 - **Missing:** none at R-43 scope; the live screen draws every section, column,
-  field and action on frame 3306.
+  field and action on frame 3594.
 - **Invented:** none. Two live states are derived from the contract rather than
   drawn on the open frame: the panel chip `Go-live · locked` and the
   `Locked {date} · {actor}` note when `OpeningSummaryResponse.locked` is true.

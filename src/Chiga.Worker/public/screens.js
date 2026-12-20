@@ -7025,6 +7025,207 @@
         return screen;
     }
 
+    const STATEMENT_STATE_LABELS = {
+        matched: 'Matched',
+        unmatched: 'Unmatched',
+        accepted: 'Accepted',
+        rejected: 'Rejected',
+    };
+
+    const STATEMENT_DIRECTION_LABELS = {
+        in: 'In',
+        out: 'Out',
+    };
+
+    function statementLineActions(ctx, batchNo, line, feedback) {
+        if (line.state === 'accepted' || line.state === 'rejected') {
+            return el('span', 'muted-text', '—');
+        }
+        const wrap = el('div', 'action-stack');
+        const accept = button('Accept', 'btn btn-primary', () => {});
+        accept.addEventListener('click', actionRunner(accept, feedback, async () => {
+            await api(ctx, `/statement-imports/${encodeURIComponent(batchNo)}/lines/${line.lineNo}/accept`, {
+                method: 'POST',
+            });
+            ctx.refresh();
+        }));
+        const reason = el('input', 'inline-input');
+        reason.type = 'text';
+        reason.placeholder = 'Reject reason';
+        reason.setAttribute('aria-label', `Reject reason · line ${line.lineNo}`);
+        const reject = button('Reject', 'btn', () => {});
+        reject.addEventListener('click', actionRunner(reject, feedback, async () => {
+            await api(ctx, `/statement-imports/${encodeURIComponent(batchNo)}/lines/${line.lineNo}/reject`, {
+                method: 'POST',
+                body: { reason: reason.value.trim() || null },
+            });
+            ctx.refresh();
+        }));
+        add(wrap, accept, reason, reject);
+        return wrap;
+    }
+
+    async function renderStatementImports(ctx) {
+        const [listData, accountsData] = await Promise.all([
+            api(ctx, '/statement-imports'),
+            api(ctx, '/money/accounts').catch(() => ({ accounts: [] })),
+        ]);
+        const batches = listData.items ?? [];
+        const accounts = accountsData.accounts ?? [];
+        const lines = batches.flatMap((batch) => (batch.lines ?? []).map((line) => ({ ...line, batchNo: batch.batchNo })));
+        const canWrite = hasGrant(ctx, 'Configuration.Settings.Write');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Statement imports · bank and MoMo statement import · accept or reject lines'));
+        screen.append(toolbar(ctx, { date: false }));
+        const acceptedLines = lines.filter((line) => line.state === 'accepted');
+        const linked = acceptedLines.filter((line) => line.postedMovementNo && line.postedMovementNo === line.matchedMovementNo).length;
+        const posted = acceptedLines.length - linked;
+        const sourceCount = new Set(batches.map((batch) => batch.sourceName)).size;
+        const accountCount = new Set(batches.map((batch) => batch.accountCode)).size;
+        const duplicates = batches.reduce((sum, batch) => sum + (batch.duplicateCount ?? 0), 0);
+        const added = batches.reduce((sum, batch) => sum + (batch.addedCount ?? 0), 0);
+        const acceptedTotal = batches.reduce((sum, batch) => sum + (batch.acceptedCount ?? 0), 0);
+        const rejectedTotal = batches.reduce((sum, batch) => sum + (batch.rejectedCount ?? 0), 0);
+        const unmatchedTotal = lines.filter((line) => line.state === 'unmatched').length;
+        const rejectedLines = lines.filter((line) => line.state === 'rejected').length;
+        screen.append(stats([
+            {
+                label: 'Batches',
+                value: qty(listData.count ?? batches.length),
+                note: `${qty(accountCount)} account · ${qty(sourceCount)} source`,
+            },
+            {
+                label: 'Lines',
+                value: qty(listData.lineCount ?? lines.length),
+                note: `${qty(duplicates)} duplicates · ${qty(added)} added`,
+            },
+            {
+                label: 'Accepted',
+                value: qty(acceptedLines.length),
+                note: `${qty(linked)} linked · ${qty(posted)} posted`,
+            },
+        ]));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const batchPanel = panel('Batches');
+        batchPanel.append(table(
+            [
+                { label: 'Batch', key: 'batchNo' },
+                { label: 'Account', key: 'accountCode' },
+                { label: 'Source', key: 'sourceName' },
+                { label: 'Statement ref', render: (row) => row.statementRef ?? '—' },
+                { label: 'Imported', render: (row) => dateLabel(row.importedAt) },
+                { label: 'Added', align: 'num', render: (row) => qty(row.addedCount) },
+                { label: 'Duplicates', align: 'num', render: (row) => qty(row.duplicateCount) },
+                { label: 'Accepted', align: 'num', render: (row) => qty(row.acceptedCount) },
+                { label: 'Rejected', align: 'num', render: (row) => qty(row.rejectedCount) },
+            ],
+            batches,
+            {
+                empty: 'No statement batches',
+                footer: {
+                    Batch: `${qty(batches.length)} ${batches.length === 1 ? 'batch' : 'batches'}`,
+                    Added: qty(added),
+                    Duplicates: qty(duplicates),
+                    Accepted: qty(acceptedTotal),
+                    Rejected: qty(rejectedTotal),
+                },
+            },
+        ));
+        screen.append(batchPanel);
+
+        const linesPanel = panel('Lines', {
+            subtitle: `Lines · ${qty(lines.length)} ${lines.length === 1 ? 'line' : 'lines'} · ${qty(acceptedLines.length)} accepted · ${qty(unmatchedTotal)} unmatched · ${qty(rejectedLines)} rejected`,
+        });
+        const lineColumns = [
+            { label: 'Batch', key: 'batchNo' },
+            { label: 'Line', align: 'num', render: (row) => qty(row.lineNo) },
+            { label: 'Date', render: (row) => dateLabel(row.valueDate) },
+            { label: 'Narration', key: 'narration' },
+            { label: 'Payee', render: (row) => row.payee ?? '—' },
+            { label: 'Amount', align: 'num', render: (row) => plainMoney(row.amountMinor) },
+            { label: 'Direction', render: (row) => STATEMENT_DIRECTION_LABELS[row.direction] ?? (row.direction ?? '—') },
+            { label: 'State', render: (row) => row.stateLabel ?? STATEMENT_STATE_LABELS[row.state] ?? (row.state ?? '—') },
+            { label: 'Movement', render: (row) => row.postedMovementNo ?? row.matchedMovementNo ?? '—' },
+            { label: 'Reason', render: (row) => row.rejectReason ?? '—' },
+        ];
+        if (canWrite) {
+            lineColumns.push({
+                label: 'Action',
+                render: (row) => statementLineActions(ctx, row.batchNo, row, feedback),
+            });
+        }
+        linesPanel.append(table(lineColumns, lines, { empty: 'No statement lines' }));
+        screen.append(linesPanel);
+
+        screen.append(panel('Ledger note', {
+            note: 'Original narration and payee are kept · duplicates are dropped by fingerprint · nothing posts until a line is accepted',
+        }));
+
+        if (!canWrite) {
+            return screen;
+        }
+        const importPanel = panel('Import statement');
+        const importForm = detailsForm(
+            'Import a statement',
+            'Import statement',
+            feedback,
+            async (controls) => {
+                const rows = importLines.rows();
+                if (rows.length === 0) {
+                    throw new Error('Statement import · lines required');
+                }
+                const payload = rows.map((row, index) => ({
+                    lineNo: index + 1,
+                    valueDate: row.valueDate.value,
+                    narration: row.narration.value.trim(),
+                    payee: row.payee.value.trim() || null,
+                    amountMinor: moneyInput(row, 'amount'),
+                    direction: row.direction.value,
+                    reference: row.reference.value.trim() || null,
+                }));
+                await api(ctx, '/statement-imports', {
+                    method: 'POST',
+                    body: {
+                        accountCode: controls.accountCode.value,
+                        sourceName: controls.sourceName.value.trim(),
+                        statementRef: controls.statementRef.value.trim() || null,
+                        lines: payload,
+                    },
+                });
+                ctx.refresh();
+            },
+        );
+        importForm.field({
+            key: 'accountCode',
+            label: 'Account code',
+            type: 'select',
+            options: accounts.length
+                ? accounts.map((item) => [item.code, `${item.code} · ${item.label ?? item.name ?? item.code}`])
+                : [['', '—']],
+            required: true,
+        });
+        importForm.field({ key: 'sourceName', label: 'Source name', required: true, placeholder: 'GCB statement' });
+        importForm.field({ key: 'statementRef', label: 'Statement ref', placeholder: 'ST-12' });
+        const importLines = rowEditor(
+            [
+                { key: 'valueDate', label: 'Value date', type: 'date', required: true },
+                { key: 'narration', label: 'Narration', required: true },
+                { key: 'payee', label: 'Payee' },
+                { key: 'amount', label: 'Amount · GH¢', type: 'number', min: 0.01, step: '0.01', required: true },
+                { key: 'direction', label: 'Direction', type: 'select', options: [['out', 'Out'], ['in', 'In']] },
+                { key: 'reference', label: 'Reference' },
+            ],
+            'Add line',
+            [{ valueDate: ctx.businessDate || '', narration: '', payee: '', amount: '', direction: 'out', reference: '' }],
+        );
+        importForm.add(importLines.node);
+        importPanel.append(importForm.details);
+        screen.append(importPanel);
+        return screen;
+    }
+
     const CONSIGNMENT_STATUS_LABELS = {
         open: 'Open',
         'part-settled': 'Part-settled',
@@ -7779,6 +7980,7 @@
         'Payroll': renderPayroll,
         'Consignments': renderConsignments,
         'Returnables': renderReturnables,
+        'Statement imports': renderStatementImports,
         'Devices': renderDevices,
         'Tenants': renderPlatformBackup,
         'Tenant health': renderPlatformHealth,

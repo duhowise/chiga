@@ -1,12 +1,12 @@
-# 111 Shell · rail · Setup collapsed — parity with `111 Shell · rail · Setup collapsed` (frame 693)
+# 111 Shell · rail · Setup collapsed — parity with `111 Shell · rail · Setup collapsed` (frame 694)
 
-**Frames:** `111 Shell · rail · Setup collapsed` (frame 693; `designs/renders/111.png`)
+**Frames:** `111 Shell · rail · Setup collapsed` (frame 694; `designs/renders/111.png`)
 
 **Project:** Chiga · **Slice:** W0-01, built in W0-04 · **Scope:** the owner
 rail disclosure is built into the PWA shell.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 693 — score 100, 0 findings; PNG `designs/renders/111.png` (2896 × 2272,
+id 694 — score 100, 0 findings; PNG `designs/renders/111.png` (2896 × 2360,
 scale 2) re-exported and inspected 2026-12-17.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `00 Map`.
@@ -20,7 +20,7 @@ Title `Rail · Setup collapsed` · subtitle `Owner rail · Overview active · Se
 
 | Section | Frame's own words |
 | --- | --- |
-| Owner rail | `NsuoSika` · `nsuo · sika` · `OWNER` / `Auntie Akos` · pinned `Approvals` · Money: `Overview` active, `Approvals`, `Debtors`, `Cash book`, `Day close`, `Reports` · Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books: `Statements`, `Stock`, `Rider variance` · `SETUP · 10` disclosure row · Staff: `Payroll` · `Not in this role · ledger reports · accountant` · `Sign out` |
+| Owner rail | `NsuoSika` · `nsuo · sika` · `OWNER` / `Auntie Akos` · pinned `Approvals` · Money: `Overview` active, `Approvals`, `Debtors`, `Cash book`, `Statement imports`, `Day close`, `Reports` · Operations: `Production`, `Batches`, `Goods received`, `Load-out`, `Dispatch`, `Settlement` · Books: `Statements`, `Stock`, `Rider variance` · `SETUP · 10` disclosure row · Staff: `Payroll` · `Not in this role · ledger reports · accountant` · `Sign out` |
 | States — Collapsed | `Collapsed` / `Default · 10 items hidden`; disclosure row `▸ SETUP · 10` |
 | States — Expanded | `Expanded` / `Toggled open · 10 items`; disclosure row `▾ SETUP · 10`; items `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` |
 | States — Active inside Setup | `Active inside Setup` / `Stays open · active row visible`; same ten items, `Product lines` active |
@@ -32,8 +32,8 @@ Title `Rail · Setup collapsed` · subtitle `Owner rail · Overview active · Se
 | --- | --- | --- | --- |
 | Title / subtitle / chip | yes | spec frame words remain in the design; runtime chrome uses the frame's rail words | present (design) |
 | Owner rail | yes | `NsuoSika`, `nsuo · sika`, badge `Owner` / `Auntie Akos`, pinned `Approvals`, Money/Operations/Books/Staff items, Setup disclosure, `Not in this role · ledger reports · accountant`, `Sign out` — exact NAV/PEOPLE/WITHHELD words; Playwright test 1 | present |
-| `Collapsed` — default | yes | `.setup-disclosure` renders `▸ Setup · 10`, `aria-expanded="false"`; ten tab-items hidden; 16 rail items shown; test 1 | present |
-| `Expanded` — toggled open | yes | clicking the disclosure sets `aria-expanded="true"`, caret `▾`, renders all ten Setup items (26 rail items); test 1 | present |
+| `Collapsed` — default | yes | `.setup-disclosure` renders `▸ Setup · 10`, `aria-expanded="false"`; ten tab-items hidden; 17 rail items shown; test 1 | present |
+| `Expanded` — toggled open | yes | clicking the disclosure sets `aria-expanded="true"`, caret `▾`, renders all ten Setup items (27 rail items); test 1 | present |
 | `Active inside Setup` — stays open | yes | selecting `Product lines` marks it `aria-current="page"` and keeps the group open when the disclosure is clicked; returning to `Overview` collapses it; test 1 | present |
 | Ten Setup items | yes | `Product lines`, `Price list`, `Tax rates`, `Customers`, `Routes`, `Riders`, `Retention`, `Shop settings`, `Roles`, `Opening balances` in that order; test 1 | present |
 | Rules — row geometry | yes | `.setup-disclosure` is 192 × 36 px inside the 232 px rail (20 px side padding); primary rail item height 36 px; CSS | present |

@@ -1,6 +1,6 @@
-# 62 Recall · RC-0001 · closed — parity with `62 Recall · RC-0001 · closed` (frame 11720)
+# 62 Recall · RC-0001 · closed — parity with `62 Recall · RC-0001 · closed` (frame 12010)
 
-**Frames:** `62 Recall · RC-0001 · closed` (frame 11720; `designs/renders/62.png`)
+**Frames:** `62 Recall · RC-0001 · closed` (frame 12010; `designs/renders/62.png`)
 
 **Project:** Chiga · **Slice:** W2-05 · **Scope:** design-slice plus recovery
 close, the closed recall contract and the uncredited-recall day-close blocker.

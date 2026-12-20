@@ -1,6 +1,6 @@
-# 61 Recall · notices — parity with `61 Recall · notices` (frame 11658)
+# 61 Recall · notices — parity with `61 Recall · notices` (frame 11948)
 
-**Frames:** `61 Recall · notices` (frame 11658; `designs/renders/61.png`)
+**Frames:** `61 Recall · notices` (frame 11948; `designs/renders/61.png`)
 
 **Project:** Chiga · **Slice:** W2-04 · **Scope:** design-slice plus the recall
 notice register, customer-wide conversational cover, recovery outcomes and

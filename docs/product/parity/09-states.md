@@ -1,13 +1,13 @@
-# 09 States — parity with `09 States` (frame 123)
+# 09 States — parity with `09 States` (frame 124)
 
-**Frames:** `09 States` (frame 123; `designs/renders/09.png`)
+**Frames:** `09 States` (frame 124; `designs/renders/09.png`)
 
 **Project:** Chiga · **Slice:** W0-01, extended in W0-02, W0-03 and W6-02 · **Scope:**
 design-slice — no app code exists yet; state screens are built with their
 features in W1–W5 and the shell states in W0-04.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 123 — score 100, 0 findings; PNG `designs/renders/09.png` (2432 × 1720,
+id 124 — score 100, 0 findings; PNG `designs/renders/09.png` (2432 × 1720,
 scale 2) re-exported and inspected 2026-12-18 after the W6-02 states.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `00 Map`.
