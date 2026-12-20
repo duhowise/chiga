@@ -1,6 +1,6 @@
-# Ops · tenant health — parity with `Ops · tenant health` (frame 16458)
+# Ops · tenant health — parity with `Ops · tenant health` (frame 16386)
 
-**Frames:** `Ops · tenant health` (frame 16458; `designs/renders/ops-tenant-health.png`)
+**Frames:** `Ops · tenant health` (frame 16386; `designs/renders/ops-tenant-health.png`)
 
 **Project:** Chiga · **Slice:** W0-02, extended in W0-03, W0-05, W1-01, W1-03,
 W1-04, W2-01, W2-02, W2-03, W2-04, W2-05, W2-06, W2-07, W3-01, W3-03, W3-04, W3-05, W4-01, W4-02, W4-03, W4-04, W4-05, W4-06, W5-01, W5-02, W6-02, W6-03 and W6-04 · **Scope:** design-slice plus the Worker health contract. W0-04 delivers
@@ -8,7 +8,7 @@ the generic PWA shell; the platform operations screen lands with the operations
 UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 16458 — score 100, 0 findings; PNG `designs/renders/ops-tenant-health.png`
+id 16386 — score 100, 0 findings; PNG `designs/renders/ops-tenant-health.png`
 (2896 × 1224, scale 2) re-exported and inspected 2026-12-18 after the W6-03
 migration 0028 alignment.
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out

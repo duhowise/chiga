@@ -1340,3 +1340,27 @@ frames · 123 records · 1,341 verdict rows · 198 renders · 0 missing rows · 
 invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
 0 findings); ui contract 291 worker routes · 132 static + 53 templated client
 paths · 69 rail items · 50 `SCREENS` entries · 16 jsdom tests.
+
+R-53 turns the platform `Tenants` item into the tenant admin screen and corrects
+its four frames to the real contract: the registry list (`106 Tenants`, now
+1448 × 516, `2896 × 1032`), the tenant detail in both states (`107`, 808,
+`2432 × 1616`; `108`, 612, `2432 × 1224`) and the edit form (`109`, 500,
+`2432 × 1000`). `Contact email`, `Jurisdiction`, `Custom domain`, `Created`,
+the append-only `Events` table and the `Change note` field were dropped — the
+worker has no field or route for them; the cards carry `Plan`, `Last change`
+and the suspension record (`Suspended reason`, `Suspended at`, `Suspended by`),
+107 gains the `Suspend tenant` card with `Reason`, and 109 edits `Trading
+name` and `Plan`. The live screen `renderPlatformTenants` replaces
+`renderPlatformBackup` on `Tenants` (`Backup` keeps the backup overview). All
+137 frames were re-audited; 12 frame ids moved and the 7 parity records citing
+them were re-synced by name; `tests/ui/screens-platform.test.mjs` adds four
+jsdom tests (20 total).
+
+R-53 gate: **651 identities hold**, 137 frames audited per frame with 0
+findings, 137 screens measured with `heights.json` in sync, 137 frames on 8
+pages with no painted overlaps, `DESIGN GATE PASS` (18,833 generator commands,
+17,392 nodes, 10 styles, 11 variables); parity audit `PARITY AUDIT PASS — 137
+frames · 123 records · 1,346 verdict rows · 198 renders · 0 missing rows · 0
+invented rows`; copy audit holds (1,258 state words · 133 refusal literals ·
+0 findings); ui contract 291 worker routes · 132 static + 53 templated client
+paths · 69 rail items · 50 `SCREENS` entries · 127 body keys · 20 jsdom tests.

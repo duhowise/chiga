@@ -1,13 +1,13 @@
-# Payroll · staff and runs — parity with `Payroll · staff and runs` (frame 17156)
+# Payroll · staff and runs — parity with `Payroll · staff and runs` (frame 17084)
 
-**Frames:** `Payroll · staff and runs` (frame 17156; `designs/renders/payroll-staff-runs.png`)
+**Frames:** `Payroll · staff and runs` (frame 17084; `designs/renders/payroll-staff-runs.png`)
 
 **Project:** Chiga · **Slice:** R-44 (go-live queue) · **Scope:** owner Staff
 screen for the staff register, advances outstanding, posted payroll runs and
 the three posting cards (employee, advance, run).
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 17156 — score 100, 0 findings; PNG `designs/renders/payroll-staff-runs.png`
+id 17084 — score 100, 0 findings; PNG `designs/renders/payroll-staff-runs.png`
 (2896 × 3632, scale 2; frame 1448 × 1816) exported and inspected 2026-12-20
 (three stats, staff table, advances table, runs table, three posting cards
 with the run line editor).
@@ -74,7 +74,7 @@ and is included in the axe sweep (`product-ui.spec.mjs`).
 | Ledger backing | — | `POST /payroll/advances` writes the advance cash movement; `POST /payroll/runs` posts the run with a net-pay cash movement, the deduction and employer legs and the advance repayment (`PayrollTests`, `smoke-payroll` trial balance and statements tie) | present |
 
 - **Missing:** none at R-44 scope; the live screen draws every section, column,
-  field and action on frame 17156.
+  field and action on frame 17084.
 - **Invented:** none. Two live states are derived from the contract rather than
   drawn on the frame: the `0` counts and `—` dates of an empty register, and
   the `Payroll · lines required`, `deduction reads CODE AMOUNT` and `employer

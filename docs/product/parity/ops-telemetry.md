@@ -1,13 +1,13 @@
-# Ops · telemetry — parity with `Ops · telemetry` (frame 16869)
+# Ops · telemetry — parity with `Ops · telemetry` (frame 16797)
 
-**Frames:** `Ops · telemetry` (frame 16869; `designs/renders/ops-telemetry.png`)
+**Frames:** `Ops · telemetry` (frame 16797; `designs/renders/ops-telemetry.png`)
 
 **Project:** Chiga · **Slice:** W6-03 · **Scope:** design-slice plus the Worker
 contract — the platform telemetry read is served from the tenant DOs; the
 platform React screen lands with the operations UI slice.
 
 **Frame evidence:** per-frame `design.audit` + `design.assert --failOn high` on
-id 16869 — score 100, 0 findings; PNG `designs/renders/ops-telemetry.png`
+id 16797 — score 100, 0 findings; PNG `designs/renders/ops-telemetry.png`
 (2896 × 1528, scale 2) exported and inspected 2026-12-18 (re-exported after the W6-04 column-width fix).
 **Source:** `designs/build.py` → `build.json` → `figcraft-cli run --out
 designs/nsuosika.figcraft`; page `07 Platform`.

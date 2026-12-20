@@ -4621,3 +4621,46 @@ remaining CLI/API until those routes are auth-gated.
   scripts/run-ui-tests.mjs` → 16/16 pass (`tests/ui/screens-reports.test.mjs`
   adds the two report tests). No C# or worker-wasm rebuild was needed:
   `screens.js` and `app.js` are static assets.
+
+## CHIGA-D-107 · `Tenants` becomes the platform tenant admin screen over `/api/v1/ops/tenants/*`; frames 106–109 rewritten to the real contract
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+- **Decision:**
+  - `SCREENS['Tenants']` now renders `renderPlatformTenants` (registry list,
+    inline tenant detail, suspend/resume and edit) instead of the backup
+    overview; the backup overview stays under `Backup`. The platform rail item
+    count is unchanged (six items).
+  - `renderPlatformTenants` reads `GET /api/v1/ops/tenants` and
+    `GET /api/v1/ops/tenants/:tenant`; `POST /api/v1/ops/tenants/:tenant/suspend`
+    carries `{ reason }`; `POST /api/v1/ops/tenants/:tenant/resume` carries no
+    body; `PUT /api/v1/ops/tenants/:tenant` carries `{ name, plan }`; every
+    mutation sends the platform CSRF header. Search and `All` / `Active` /
+    `Suspended` filtering are client-side over the list response (the route
+    takes no query).
+  - Suspension never deletes tenant data: it writes `tenant.suspended=1` with
+    reason/at/by in `tenant_meta` (the same store `TenantStore.UpdateAdmin`
+    already used); the DO gate refuses every non-internal shop request with
+    `403 Tenant · suspended` until resume clears it. `SecurityTests` asserts
+    the `access_users` row count and the trading name survive suspend and
+    resume.
+  - Frames 106–109 were amended to the real `TenantAdminResponse` /
+    `TenantAdminUpdateRequest`: dropped fields with no worker backing
+    (`Contact email`, `Jurisdiction`, `Custom domain`, `Created`, the `Events`
+    table, `Change note`); cards now carry `Plan`, `Last change` and the
+    suspension record; 107 gains the `Suspend tenant` card with `Reason`
+    (suspension takes a reason); 109 edits `Trading name` and `Plan`.
+  - **Divergences recorded:** the `As of` chip has no timestamp in the list
+    response (counts shown in the chip/footer instead); the edit panel's DRAFT
+    banner becomes the `Draft · nothing posted` chip; an active tenant shows
+    `—` for the suspension fields even after a resume stamped `suspendedBy`.
+- **Evidence:** design gate PASS — 651 identities, 137 frames, 18,833
+  generator commands, 17,392 nodes, heights in sync; `python3
+  scripts/parity-audit.py` → `PARITY AUDIT PASS — 137 frames · 123 records ·
+  1346 verdict rows · 198 renders · 0 missing rows · 0 invented rows`;
+  `python3 scripts/copy-audit.py` → 1,258 state words · 133 refusal literals ·
+  0 findings; `python3 scripts/ui-contract.py` → `UI CONTRACT PASS` (291
+  routes · 132 static + 53 templated · 69 rail items · 50 `SCREENS` · 31
+  grants · 127 body keys vs 253 fields); `node scripts/run-ui-tests.mjs` →
+  20/20 (`tests/ui/screens-platform.test.mjs` adds the four tenant admin
+  tests). No C# or wasm rebuild needed: `screens.js` is a static asset.

@@ -8784,6 +8784,246 @@
         return screen;
     }
 
+    function platformTenantState(row) {
+        return row.suspended === true ? 'Suspended' : 'Active';
+    }
+
+    function platformTenantDate(value) {
+        return value ? dateLabel(value) : '—';
+    }
+
+    async function openPlatformTenant(ctx, tenant, host, feedback, reload) {
+        host.replaceChildren(loadingNote());
+        let data;
+        try {
+            data = await platformApi(`/tenants/${encodeURIComponent(tenant)}`);
+        } catch (error) {
+            host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
+            return;
+        }
+        const suspended = data.suspended === true;
+        const stateLabel = platformTenantState(data);
+        const refresh = async () => {
+            await reload();
+            await openPlatformTenant(ctx, tenant, host, feedback, reload);
+        };
+
+        const tenantPanel = panel(`Tenant · ${data.name || data.tenant}`, {
+            subtitle: `Platform registry · ${data.tenant} · ${stateLabel}`,
+            chip: stateChip(`${stateLabel} · plan ${data.plan || 'standard'}`),
+            actions: button('Close', 'btn', () => {
+                host.replaceChildren();
+                void reload();
+            }),
+        });
+        tenantPanel.append(kv([
+            { label: 'Trading name', value: data.name || '—' },
+            { label: 'Shop code', value: data.tenant || '—' },
+            { label: 'Plan', value: data.plan || '—' },
+            { label: 'State', value: stateLabel },
+            { label: 'Last change', value: platformTenantDate(data.updatedAt) },
+        ]));
+
+        const suspensionPanel = panel('Suspension', {
+            note: suspended
+                ? 'Suspended tenant · every shop request is refused until reactivated'
+                : 'Suspend refuses every shop sign-in · no tenant data is deleted',
+        });
+        suspensionPanel.append(kv([
+            {
+                label: 'Suspended reason',
+                value: suspended ? (data.suspendedReason || '—') : '—',
+            },
+            {
+                label: 'Suspended at',
+                value: suspended ? platformTenantDate(data.suspendedAt) : '—',
+            },
+            {
+                label: 'Suspended by',
+                value: suspended ? (data.suspendedBy || '—') : '—',
+            },
+        ]));
+
+        const nodes = [tenantPanel, suspensionPanel];
+        if (!suspended) {
+            const suspendPanel = panel('Suspend tenant');
+            suspendPanel.append(collapsibleForm(
+                'Suspend tenant',
+                [{
+                    key: 'reason',
+                    label: 'Reason',
+                    placeholder: 'Why the shop is suspended',
+                }],
+                'Suspend tenant',
+                async (controls) => {
+                    await platformApi(`/tenants/${encodeURIComponent(data.tenant)}/suspend`, {
+                        method: 'POST',
+                        csrf: ctx.platformCsrf,
+                        body: { reason: controls.reason.value.trim() },
+                    });
+                    await refresh();
+                },
+                feedback,
+            ));
+            nodes.push(suspendPanel);
+        }
+
+        const actions = el('div', 'action-row');
+        actions.append(button('Edit tenant', 'btn btn-primary', () => {
+            openPlatformTenantEdit(ctx, data, host, feedback, refresh);
+        }));
+        if (suspended) {
+            const reactivate = button('Reactivate tenant', 'btn', () => {});
+            reactivate.addEventListener('click', actionRunner(reactivate, feedback, async () => {
+                await platformApi(`/tenants/${encodeURIComponent(data.tenant)}/resume`, {
+                    method: 'POST',
+                    csrf: ctx.platformCsrf,
+                });
+                await refresh();
+            }));
+            actions.append(reactivate);
+        }
+        nodes.push(actions);
+        host.replaceChildren(...nodes);
+    }
+
+    function openPlatformTenantEdit(ctx, data, host, feedback, reopen) {
+        const node = panel('Edit tenant', {
+            subtitle: `Platform registry · ${data.tenant} · draft`,
+            chip: stateChip('Draft · nothing posted'),
+        });
+        node.append(kv([
+            { label: 'Shop code', value: data.tenant || '—' },
+            { label: 'State', value: platformTenantState(data) },
+        ]));
+        const form = detailsForm('Edit tenant', 'Save changes', feedback, async (controls) => {
+            await platformApi(`/tenants/${encodeURIComponent(data.tenant)}`, {
+                method: 'PUT',
+                csrf: ctx.platformCsrf,
+                body: {
+                    name: controls.name.value.trim(),
+                    plan: controls.plan.value.trim(),
+                },
+            });
+            await reopen();
+        });
+        form.field({ key: 'name', label: 'Trading name', value: data.name || '' });
+        form.field({ key: 'plan', label: 'Plan', value: data.plan || 'standard' });
+        form.form.append(button('Cancel', 'btn', () => { void reopen(); }));
+        node.append(form.details);
+        node.append(el('p', 'panel-note', 'Shop code and state are not edited here · suspension is its own act'));
+        host.replaceChildren(node);
+    }
+
+    async function renderPlatformTenants(ctx) {
+        const state = { search: '', filter: 'all' };
+        let rows = [];
+        const screen = el('div', 'screen');
+        const feedback = feedbackBox();
+        const host = el('div', 'statement-host');
+        const listHost = el('div');
+
+        const searchForm = el('form', 'toolbar-search');
+        const searchInput = el('input', 'search-input');
+        searchInput.type = 'search';
+        searchInput.placeholder = 'Search name, shop code or plan';
+        searchInput.setAttribute('aria-label', 'Search name, shop code or plan');
+        const searchButton = el('button', 'btn', 'Search');
+        searchButton.type = 'submit';
+        searchForm.append(searchInput, searchButton);
+        searchForm.addEventListener('submit', (event) => {
+            event.preventDefault();
+            state.search = searchInput.value.trim().toLowerCase();
+            drawList();
+        });
+        searchInput.addEventListener('input', () => {
+            state.search = searchInput.value.trim().toLowerCase();
+            drawList();
+        });
+
+        const filterRow = el('div', 'filter-chips');
+
+        const matches = (row) => {
+            const haystack = `${row.name ?? ''} ${row.tenant ?? ''} ${row.plan ?? ''}`.toLowerCase();
+            const bySearch = !state.search || haystack.includes(state.search);
+            const byFilter = state.filter === 'all'
+                || (state.filter === 'active' ? row.suspended !== true : row.suspended === true);
+            return bySearch && byFilter;
+        };
+
+        const drawList = () => {
+            const activeCount = rows.filter((row) => row.suspended !== true).length;
+            const suspendedCount = rows.length - activeCount;
+            filterRow.replaceChildren();
+            for (const [key, label, count] of [
+                ['all', 'All', rows.length],
+                ['active', 'Active', activeCount],
+                ['suspended', 'Suspended', suspendedCount],
+            ]) {
+                const chip = button(
+                    `${label} ${qty(count)}`,
+                    `filter-chip${state.filter === key ? ' filter-chip-active' : ''}`,
+                    () => {
+                        state.filter = key;
+                        drawList();
+                    },
+                );
+                chip.setAttribute('aria-pressed', state.filter === key ? 'true' : 'false');
+                filterRow.append(chip);
+            }
+            const shown = rows.filter(matches);
+            const activeShown = shown.filter((row) => row.suspended !== true).length;
+            const suspendedShown = shown.length - activeShown;
+            const listPanel = panel('Tenants', {
+                note: 'Suspend refuses every shop sign-in · no tenant data is deleted',
+            });
+            listPanel.append(table(
+                [
+                    {
+                        label: 'Tenant',
+                        render: (row) => button(row.name || row.tenant || '—', 'btn', () => {
+                            void openPlatformTenant(ctx, row.tenant, host, feedback, loadList);
+                        }),
+                    },
+                    { label: 'Shop code', key: 'tenant' },
+                    { label: 'Plan', key: 'plan' },
+                    {
+                        label: 'State',
+                        render: (row) => stateChip(
+                            platformTenantState(row),
+                            row.suspended === true ? 'warning' : 'neutral',
+                        ),
+                    },
+                    { label: 'Modified', render: (row) => platformTenantDate(row.updatedAt) },
+                ],
+                shown,
+                {
+                    empty: 'No tenants match the search',
+                    footer: {
+                        Tenant: `${qty(shown.length)} ${shown.length === 1 ? 'tenant' : 'tenants'}`,
+                        State: `${qty(activeShown)} active${suspendedShown > 0 ? ` · ${qty(suspendedShown)} suspended` : ''}`,
+                    },
+                },
+            ));
+            listHost.replaceChildren(listPanel);
+        };
+
+        const loadList = async () => {
+            const data = await platformApi('/tenants');
+            rows = data.tenants ?? [];
+            drawList();
+        };
+
+        screen.append(pageSubtitle('Platform registry · every shop on this installation'));
+        screen.append(toolbar(ctx, { date: false, leading: searchForm }));
+        screen.append(filterRow);
+        screen.append(feedback);
+        screen.append(listHost);
+        screen.append(host);
+        await loadList();
+        return screen;
+    }
+
     async function renderPlatformBackup(ctx) {
         const data = await platformApi('/backup');
         const screen = el('div', 'screen');
@@ -9060,7 +9300,7 @@
         'Finance': renderFinance,
         'Tax filings': renderTaxFilings,
         'Devices': renderDevices,
-        'Tenants': renderPlatformBackup,
+        'Tenants': renderPlatformTenants,
         'Tenant health': renderPlatformHealth,
         'Alerts': renderPlatformAlerts,
         'Health': renderPlatformHealth,

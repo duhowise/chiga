@@ -618,7 +618,7 @@ Created 2026-12-19 from the full-system go-live review. Rows execute in order; e
 | R-54 · Workerd smokes for R-27–R-36 routes | Only payroll has a workerd smoke; the other nine modules are xUnit-only | `scripts/ci.sh` | New smokes and gates | `sh scripts/ci.sh all` | CI gate | No gate skipped |
 | R-55 · Final gate | Pending rows | — | Full gate set | `sh scripts/ci.sh all` green | — | No claim without evidence |
 
-**Gate status:** rows R-37–R-52 **done** (2026-12-19/20; R-39 backup runs
+**Gate status:** rows R-37–R-53 **done** (2026-12-19/20; R-39 backup runs
 cron-direct per `CHIGA-D-094`; R-41 NetWasm.Sdk 0.17.1 pinned in
 `Chiga.Worker.csproj` per `CHIGA-D-096`; R-44 owner `Payroll` screen and
 `Staff` rail group per `CHIGA-D-097`; R-45 supervisor `Consignments` screen per
@@ -627,9 +627,10 @@ cron-direct per `CHIGA-D-094`; R-41 NetWasm.Sdk 0.17.1 pinned in
 supervisor `Replenishment` screen per `CHIGA-D-101`; R-49 accountant `Finance`
 screen per `CHIGA-D-102`; R-50 accountant `Tax filings` screen per
 `CHIGA-D-103`; R-51 owner `Pricing guardrails` screen per `CHIGA-D-104`; R-52
-accountant `Management reports` screen per `CHIGA-D-106`); R-53–R-55 queued.
+accountant `Management reports` screen per `CHIGA-D-106`; R-53 platform tenant
+admin screen per `CHIGA-D-107`); R-54–R-55 queued.
 Evidence: `dotnet test` 170 green; `smoke-ops` `OPS SMOKE PASS`; the `ui` gate
-(`ui-contract` + 16 jsdom screen tests) passed after the Playwright suite was
+(`ui-contract` + 20 jsdom screen tests) passed after the Playwright suite was
 removed per `CHIGA-D-105`; `run-acceptance` 35 checks; `design-gate` and
 `parity-audit` PASS; `preflight-deploy.py` reports the 3 real provisioning
 blockers with a 40.9 MiB / 3.99 MiB gzip bundle.

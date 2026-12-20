@@ -9201,14 +9201,6 @@ def screen_period():
 
 # ---------------------------------------------------------------- 106-109 platform
 
-TENANT_EVENTS = [
-    ("15 Dec 22:56", "edited", "Platform Operator", "customDomain",
-     "Clear the sign-in domain"),
-    ("15 Dec 22:50", "reactivated", "Platform Operator", "—", "—"),
-    ("15 Dec 22:41", "suspended", "Platform Operator", "—",
-     "Stop sign-in during review"),
-]
-
 # W0-02: one Durable Object per tenant. Health reports the migration runner,
 # the SQLite store and the last backup/restore verification; the fixture is the
 # Ashaiman tenant from the registry above.
@@ -9491,7 +9483,7 @@ def screen_platform_tenants():
     search = frame(bar, "search", 360, 40, layout="horizontal", gap=8,
                    pad=[10, 12, 10, 12], fill="card", radius=4, stroke="border",
                    cross="center")
-    text(search, "Search name, shop code or domain", "body", 400,
+    text(search, "Search name, shop code or plan", "body", 400,
          "muted-foreground")
     for i, (chip, on) in enumerate([("All 1", True), ("Active 1", False),
                                     ("Suspended 0", False)]):
@@ -9501,15 +9493,15 @@ def screen_platform_tenants():
         text(c, chip, "body", 500 if on else 400,
              "primary-foreground" if on else "muted-foreground")
 
-    cols = [("Tenant", 260, "left"), ("Shop code", 120, "left"),
-            ("State", 92, "left"), ("Custom domain", 196, "left"),
-            ("Contact email", 224, "left"), ("Modified", 156, "left")]
-    rows = [("Ashaiman Pure Water", "ashaiman", "Active", "—", "—",
+    cols = [("Tenant", 300, "left"), ("Shop code", 140, "left"),
+            ("Plan", 132, "left"), ("State", 120, "left"),
+            ("Modified", 180, "left")]
+    rows = [("Ashaiman Pure Water", "ashaiman", "standard", "Active",
              "15 Dec 2026")]
     table(main, 1144, cols, rows, row_h=56,
-          foot=["1 tenant", "", "1 active", "", "", ""],
+          foot=["1 tenant", "", "", "1 active", ""],
           links={0: ("107 Tenant · Ashaiman Pure Water", "Ashaiman Pure Water")})
-    text(main, "Suspend refuses every shop sign-in · the registry stays readable",
+    text(main, "Suspend refuses every shop sign-in · no tenant data is deleted",
          "micro", 400, "muted-foreground", w=1144)
     return page
 
@@ -9672,79 +9664,85 @@ def screen_ops_health_degraded():
     return page
 
 
-def _tenant_detail(name, state, action, dest, says):
-    """One registry tenant, its append-only events and the acts it allows."""
+def _tenant_detail(name, suspended):
+    """One registry tenant, its suspension record and the acts it allows.
+
+    The fields are `TenantAdminResponse`: trading name, shop code, plan,
+    state, last change, and the suspension reason/at/by the worker stamps.
+    Frame: `107` (active) and `108` (suspended) on `06 Documents`.
+    """
+    state = "Suspended" if suspended else "Active"
     page, main = sheet(name, "Tenant · Ashaiman Pure Water",
                        f"Platform registry · ashaiman · {state}",
-                       f"{state} · 3 events", 680)
-    tenant = card(main, "Tenant", 1144, 220, gap=8)
+                       f"{state} · plan standard", 600)
+    tenant = card(main, "Tenant", 1144, 0, gap=8)
     label(tenant, "Tenant")
     for k, v in [("Trading name", "Ashaiman Pure Water"),
                  ("Shop code", "ashaiman"),
+                 ("Plan", "standard"),
                  ("State", state),
-                 ("Contact email", "owner@adomnsuo.gh"),
-                 ("Jurisdiction", "Ghana"),
-                 ("Custom domain", "ashaiman.example.test"),
-                 ("Created", "15 Dec 22:14 · platform"),
-                 ("Last change", "15 Dec 22:56 · Platform Operator")]:
+                 ("Last change", "20 Dec 2026" if suspended else "15 Dec 2026")]:
         kv_row(tenant, 1104, k, v, vw=320)
 
-    label(main, "Events")
-    cols = [("When", 130, "left"), ("Action", 120, "left"),
-            ("Actor", 170, "left"), ("Fields", 230, "left"),
-            ("Note", 410, "left")]
-    table(main, 1144, cols, TENANT_EVENTS, row_h=44,
-          foot=["3 events", "", "", "", ""])
+    suspension = card(main, "Suspension", 1144, 0, gap=8)
+    label(suspension, "Suspension")
+    for k, v in [("Suspended reason", "non-payment" if suspended else "—"),
+                 ("Suspended at", "20 Dec 2026" if suspended else "—"),
+                 ("Suspended by",
+                  "platform@nsuosika.local" if suspended else "—")]:
+        kv_row(suspension, 1104, k, v, vw=320)
 
-    bar = actions(main, [("Edit tenant", "primary", 140),
-                         (action, "outline", 172)])
+    if suspended:
+        bar = actions(main, [("Edit tenant", "primary", 140),
+                             ("Reactivate tenant", "outline", 172)])
+    else:
+        suspend = card(main, "Suspend tenant", 1144, 0, gap=8)
+        label(suspend, "Suspend tenant")
+        form_field_grid(suspend, [("Reason", "non-payment", "input", "left")],
+                        1104, cols=1, gap=16, row_gap=12)
+        bar = actions(suspend, [("Suspend tenant", "outline", 172)], w=1104)
+        link(bar["Suspend tenant"],
+             "108 Tenant · Ashaiman Pure Water · suspended", "Suspended")
+        bar = actions(main, [("Edit tenant", "primary", 140)])
     link(bar["Edit tenant"], "109 Edit tenant", "Edit tenant")
-    link(bar[action], dest, says)
-    text(main, "Append-only · every suspension, reactivation and edit is a row",
+    if suspended:
+        link(bar["Reactivate tenant"], "107 Tenant · Ashaiman Pure Water",
+             "Ashaiman Pure Water")
+    text(main, "Suspended tenant · every shop request is refused until "
+         "reactivated" if suspended else
+         "Suspend refuses every shop sign-in · no tenant data is deleted",
          "micro", 400, "muted-foreground", w=1144)
     return page
 
 
 def screen_tenant_detail():
     """An active tenant in the registry and the acts available on it."""
-    return _tenant_detail("107 Tenant · Ashaiman Pure Water", "Active",
-                          "Suspend tenant",
-                          "108 Tenant · Ashaiman Pure Water · suspended",
-                          "Suspended")
+    return _tenant_detail("107 Tenant · Ashaiman Pure Water", False)
 
 
 def screen_tenant_suspended():
     """Suspended: every shop sign-in is refused until the tenant is reactivated."""
-    return _tenant_detail("108 Tenant · Ashaiman Pure Water · suspended",
-                          "Suspended", "Reactivate tenant",
-                          "107 Tenant · Ashaiman Pure Water", "Active")
+    return _tenant_detail("108 Tenant · Ashaiman Pure Water · suspended", True)
 
 
 def screen_tenant_edit():
     """Editing the registry fields; the shop code and the lifecycle are not here."""
     page, main = sheet("109 Edit tenant", "Edit tenant",
                        "Platform registry · ashaiman · draft",
-                       "Draft · nothing posted", 560)
+                       "Draft · nothing posted", 520)
     banner = frame(main, "Banner", 1144, 56, layout="horizontal", gap=12,
                    pad=[10, 16, 10, 16], fill="muted", radius=4, cross="center")
     text(banner, "Draft", "micro", 600, "warning", upper=True)
-    text(banner, "On save · edited · customDomain", "body", 400, "foreground")
+    text(banner, "On save · edited · name · plan", "body", 400, "foreground")
 
-    form = card(main, "Tenant", 1144, 300, gap=12)
+    form = card(main, "Tenant", 1144, 0, gap=12)
     label(form, "Tenant")
     kv_row(form, 1104, "Shop code", "ashaiman", vw=320)
     kv_row(form, 1104, "State", "Active", vw=320)
     form_field_grid(form, [
-        ("Trading name", "Ashaiman Pure Water", "input", "left"),
-        ("Contact email", "owner@adomnsuo.gh", "input", "left"),
-        ("Jurisdiction", "Ghana", "input", "left"),
-        ("Custom domain", "ashaiman.example.test", "input", "left"),
-    ], 1104, cols=4, gap=16, row_gap=12)
-    note = frame(form, "change note", 1104, 58, layout="vertical", gap=4,
-                 fill=None)
-    text(note, "Change note", "micro", 500, "muted-foreground", w=1104, upper=True)
-    control_box(note, "control", "Set the sign-in domain", 1104, 40, "input",
-                "left")
+        ("Trading name", "Ashaiman Pure Water Ltd", "input", "left"),
+        ("Plan", "pro", "input", "left"),
+    ], 1104, cols=2, gap=16, row_gap=12)
 
     text(main, "Shop code and state are not edited here · suspension is its own act",
          "micro", 400, "muted-foreground", w=1144)
