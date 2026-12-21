@@ -36,10 +36,9 @@ jobs:
         with:
           node-version: '22'
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
+      # No actions/setup-python: on macOS it hard-codes
+      # /Users/runner/hostedtoolcache (the github-hosted runner user) and fails
+      # on a self-hosted runner; the runner host has python3 3.11 on PATH.
       # No actions/cache: the self-hosted runner keeps ~/.nuget/packages
       # between runs (and the shared folder is far over the 10 GB cache limit).
       - name: Install UI test dependencies

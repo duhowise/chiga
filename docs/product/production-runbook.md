@@ -80,6 +80,12 @@ self-hosted runner (or `POST
 `./svc.sh stop && ./svc.sh uninstall && ./config.sh remove --token
 <remove-token>` removes it.
 
+The workflows do not use `actions/setup-python`: on macOS that action
+hard-codes `/Users/runner/hostedtoolcache` (the GitHub-hosted `runner` user)
+and fails with `mkdir: /Users/runner: Permission denied` on a self-hosted
+runner; the runner host has `python3` 3.11 on PATH. `actions/setup-node` and
+`actions/setup-dotnet` work as usual.
+
 ## Authenticate
 
 1. Interactive local deploys: `npx wrangler login`.
