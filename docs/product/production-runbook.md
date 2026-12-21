@@ -1,5 +1,18 @@
 # Production runbook · deploy · secrets · rollback · monitoring
 
+Flow follows the SharpFlare deploying guide: Wrangler for `dev` and `deploy`
+(`cf` may be used for account/resource management), binding ids in
+`wrangler.jsonc`, secrets via `wrangler secret put`.
+
+## Authenticate
+
+1. Interactive local deploys: `npx wrangler login`.
+2. CI/CD: export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The token
+   needs **Account → Workers Scripts: Edit**, plus **Workers KV Storage: Edit**,
+   **Workers R2 Storage: Edit** and **Queues: Edit** to provision the bindings
+   below (Queues and SQLite Durable Objects require the Workers Paid plan;
+   Workers Free is 3 MB gzip per Worker, Paid is 10 MB gzip).
+
 ## Provisioning (first deploy)
 
 The config expects these Cloudflare resources (create once, put the real ids in
@@ -26,20 +39,32 @@ The config expects these Cloudflare resources (create once, put the real ids in
 checks the production config (real 32-hex KV ids, fixture flag absent,
 bindings present) and the bundle (raw and gzipped size against `--limit-mb`,
 default 10). It exits non-zero on any blocker; never deploy while it reports
-one. The local Worker wasm has been 158 MB raw / ~18 MB gzipped — confirm the
-current Cloudflare Workers script-size limit before the first upload.
+one. The `--limit-mb 10` default is the Workers Paid limit; the Workers Free
+limit is 3 MB gzip (and free does not cover SQLite Durable Objects or
+Queues). Preflight gzips `Chiga.Worker.wasm` alone — a lower bound on the
+upload (latest measured: 40.9 MiB raw / 3.99 MiB gzip) — so inspect the exact
+compressed payload with `npx wrangler deploy --config
+wrangler.production.jsonc --dry-run --outdir dist` before the first upload.
 
 ## Deploy
 
-1. Build the Worker and client from a clean checkout with the pinned toolchain:
-   `dotnet build src/Chiga.Worker/Chiga.Worker.csproj` and the PWA build used by
-   the CI pipeline.
+1. Build the Worker from a clean checkout with the pinned toolchain:
+   `dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release`. The PWA shell
+   is static files under `src/Chiga.Worker/public/` — there is no client build
+   step.
 2. Run `sh scripts/ci.sh all` and `python3 scripts/preflight-deploy.py --config
-   wrangler.production.jsonc`.
+   wrangler.production.jsonc`; inspect the payload with `npx wrangler deploy
+   --config wrangler.production.jsonc --dry-run --outdir dist`.
 3. Deploy the production config with `npx wrangler deploy --config
-   wrangler.production.jsonc --var CHIGA_FIXTURE_LOAD:false`. The deployment
-   plan is: build → upload Worker → verify `/health` → sign in as platform
-   operator → check `GET /api/v1/ops/health` and `GET /api/v1/ops/alerts`.
+   wrangler.production.jsonc --var CHIGA_FIXTURE_LOAD:false`. Wrangler runs the
+   `build.command` (`dotnet build Chiga.Worker.csproj -c Release`) with
+   `WRANGLER_COMMAND=deploy`; SharpFlare.Sdk then compiles in Release
+   (`wasm-opt -Oz`) and bundles `build/worker/shim.mjs` + `Chiga.Worker.wasm`.
+   The explicit `-c Release` also keeps `wrangler dev` on the Release profile
+   because the Debug NetWasm profile exceeds the 2 GiB buffer (CHIGA-D-096),
+   instead of the SDK's faster Debug default for dev. The deployment plan is:
+   build → upload Worker → verify `/health` → sign in as platform operator →
+   check `GET /api/v1/ops/health` and `GET /api/v1/ops/alerts`.
 4. Apply tenant schema migrations by opening the Worker once for each tenant
    (`TenantMigrations.ApplyPending` runs on the first durable-object request).
    Schema 28 owns 96 tables; verify `/api/v1/tenants/:tenant/health` reports

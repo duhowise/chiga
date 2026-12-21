@@ -9,11 +9,17 @@ Checks the things a local test run cannot see:
   bindings  — the Durable Object, R2 bucket, queue, KV namespaces and cron
               are present in the config;
   artifacts — the Worker bundle exists and its gzipped size is reported
-              against the configured Cloudflare Worker limit.
+              against the configured Cloudflare Worker limit. The size is
+              `Chiga.Worker.wasm` alone (a lower bound on the upload);
+              `npx wrangler deploy --dry-run --outdir dist` shows the exact
+              compressed payload Wrangler would upload.
 
 Usage:
   python3 scripts/preflight-deploy.py \
       [--config src/Chiga.Worker/wrangler.jsonc] [--limit-mb 10]
+
+The default --limit-mb 10 is Cloudflare's Workers Paid upload limit; the
+Workers Free limit is 3 MB compressed (SharpFlare deploying guide).
 
 Exit 0 only when every blocker is clear. It never talks to Cloudflare and
 never prints a secret.
@@ -71,7 +77,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
     parser.add_argument("--limit-mb", type=float, default=10.0,
-                        help="compressed Worker bundle limit in MiB")
+                        help="compressed Worker bundle limit in MiB "
+                             "(default 10 = Workers Paid; Free plan is 3 MB gzip)")
     args = parser.parse_args()
 
     config_path = Path(args.config)
@@ -151,7 +158,10 @@ def main() -> int:
                 "Release`")
         notes.append(
             f"wasm raw {raw / 1_048_576:.1f} MiB · gzip {gz / 1_048_576:.2f} "
-            f"MiB (limit checked: {args.limit_mb:g} MiB)")
+            f"MiB (limit checked: {args.limit_mb:g} MiB; wasm file only — run "
+            "`npx wrangler deploy --dry-run --outdir dist` for the exact "
+            "compressed upload; default limit assumes Workers Paid, Free is "
+            "3 MB gzip)")
         if gz > limit:
             blockers.append(
                 f"worker.wasm gzip {gz / 1_048_576:.2f} MiB exceeds the "
@@ -166,6 +176,8 @@ def main() -> int:
         print(f"PREFLIGHT FAIL — {len(blockers)} blocker(s) in {config_path}")
         return 1
     print(f"PREFLIGHT PASS — {config_path}")
+    print("inspect: npx wrangler deploy --config "
+          f"{Path(args.config).name} --dry-run --outdir dist")
     print("deploy: npx wrangler deploy --config "
           f"{Path(args.config).name} --var CHIGA_FIXTURE_LOAD:false")
     return 0
