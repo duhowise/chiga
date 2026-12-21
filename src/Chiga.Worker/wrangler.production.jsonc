@@ -5,14 +5,16 @@
 //   - no `vars` block: CHIGA_FIXTURE_LOAD must never be true in production
 //     (deploy passes `--var CHIGA_FIXTURE_LOAD:false`);
 //   - no `watch_dir` (that is a `wrangler dev` concern);
-//   - the two KV namespace ids are account-specific and are injected from
-//     GitHub secrets by scripts/render-wrangler-production.py into
-//     wrangler.production.rendered.jsonc (gitignored).
+//   - the two KV namespace ids are account-specific and are injected by
+//     scripts/ensure-cloudflare-resources.py + scripts/render-wrangler-production.py
+//     into wrangler.production.rendered.jsonc (gitignored).
 //
 // The committed placeholders are __PASSPORTS_KV_ID__ and __OPS_KV_ID__;
-// for a local operator deploy, export PASSPORTS_KV_ID and OPS_KV_ID (32-hex
-// ids from `npx wrangler kv namespace create PASSPORTS` / `OPS`) and run the
-// renderer before `npx wrangler deploy --config wrangler.production.rendered.jsonc`.
+// for a local operator deploy run
+// `eval "$(python3 scripts/ensure-cloudflare-resources.py --export)"` (creates
+// the KV namespaces chiga-passports / chiga-ops, the R2 bucket and the queue
+// if missing) and then the renderer before `npx wrangler deploy --config
+// wrangler.production.rendered.jsonc`.
 {
   "name": "chiga-worker",
   "main": "build/worker/shim.mjs",

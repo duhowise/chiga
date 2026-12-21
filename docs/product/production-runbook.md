@@ -10,8 +10,10 @@ CI).
 `.github/workflows/deploy.yml` builds the Worker and deploys it to Cloudflare
 (`chiga-worker`) after the `CI` workflow succeeds on `main`, or on manual
 `workflow_dispatch`. It deploys `wrangler.production.jsonc` (rendered with the
-KV ids), never the local `wrangler.jsonc`. No gate installs a FigCraft tool
-(`CHIGA-D-109`) and `--var CHIGA_FIXTURE_LOAD:false` is always passed.
+account's KV ids), never the local `wrangler.jsonc`. No gate installs a FigCraft
+tool (`CHIGA-D-109`) and `--var CHIGA_FIXTURE_LOAD:false` is always passed.
+Cloudflare resources are provisioned as part of the release: nothing has to be
+created by hand before the first deploy.
 
 Add these repository secrets (Settings → Secrets and variables → Actions):
 
@@ -19,8 +21,6 @@ Add these repository secrets (Settings → Secrets and variables → Actions):
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | API token: Account → Workers Scripts: Edit, Workers KV Storage: Edit, Workers R2 Storage: Edit, Queues: Edit |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id |
-| `PASSPORTS_KV_ID` | 32-hex id of the `PASSPORTS` KV namespace |
-| `OPS_KV_ID` | 32-hex id of the `OPS` KV namespace |
 | `PLATFORM_OPERATOR_LOGIN` | platform operator login (Worker secret) |
 | `PLATFORM_OPERATOR_PASSWORD` | platform operator password (Worker secret) |
 | `PLATFORM_OPERATOR_NAME` | platform operator display name (Worker secret) |
@@ -28,12 +28,14 @@ Add these repository secrets (Settings → Secrets and variables → Actions):
 The workflow:
 
 1. fails immediately when any secret above is missing;
-2. renders `src/Chiga.Worker/wrangler.production.jsonc` with the two KV ids
-   into `wrangler.production.rendered.jsonc` (`scripts/render-wrangler-production.py`);
-3. builds `src/Chiga.Worker/Chiga.Worker.csproj -c Release` (NuGet cache);
-4. runs `scripts/preflight-deploy.py` against the rendered config and bundle;
-5. creates the R2 bucket `chiga-backups` and the queue `chiga-events` when
-   missing (`wrangler r2 bucket list` / `wrangler queues list` first);
+2. calls `scripts/ensure-cloudflare-resources.py` — create-if-missing for the
+   KV namespaces `chiga-passports` / `chiga-ops`, the R2 bucket `chiga-backups`
+   and the queue `chiga-events`; existing resources are reused and the KV ids
+   are exported to `GITHUB_ENV` as `PASSPORTS_KV_ID` / `OPS_KV_ID`;
+3. renders `src/Chiga.Worker/wrangler.production.jsonc` with those ids into
+   `wrangler.production.rendered.jsonc` (`scripts/render-wrangler-production.py`);
+4. builds `src/Chiga.Worker/Chiga.Worker.csproj -c Release` (NuGet cache);
+5. runs `scripts/preflight-deploy.py` against the rendered config and bundle;
 6. writes the three platform operator values to `$RUNNER_TEMP/chiga-secrets.json`
    (never the workspace) and runs `npx wrangler deploy --config
    wrangler.production.rendered.jsonc --var CHIGA_FIXTURE_LOAD:false
@@ -59,18 +61,16 @@ its own schedule.
 
 ## Provisioning (first deploy)
 
-The config expects these Cloudflare resources (create once, put the real ids in
-`wrangler.production.jsonc`; `wrangler.jsonc` keeps local placeholder ids for
-`wrangler dev`):
+The deploy workflow provisions the account resources itself — nothing has to
+be created by hand for a CI release. `scripts/ensure-cloudflare-resources.py`
+calls the Cloudflare API with the same token and creates whatever is missing
+(idempotent: existing resources are found by title/name and reused):
 
-1. `npx wrangler kv namespace create PASSPORTS` and
-   `npx wrangler kv namespace create OPS` — copy each 32-hex id into the
-   GitHub secrets `PASSPORTS_KV_ID` and `OPS_KV_ID` (or export the same names
-   for a local render — see Preflight).
-2. R2 bucket `chiga-backups` — the deploy workflow creates it when missing;
-   by hand: `npx wrangler r2 bucket create chiga-backups`.
-3. Queue `chiga-events` — the deploy workflow creates it when missing; by
-   hand: `npx wrangler queues create chiga-events`.
+1. KV namespace `chiga-passports` (binding `PASSPORTS`) and `chiga-ops`
+   (binding `OPS`) — the script exports their ids as `PASSPORTS_KV_ID` /
+   `OPS_KV_ID` to `GITHUB_ENV` for the renderer.
+2. R2 bucket `chiga-backups` (binding `BACKUPS`).
+3. Queue `chiga-events` (binding `EVENTS`).
 4. `PLATFORM_OPERATOR_LOGIN`, `PLATFORM_OPERATOR_PASSWORD`,
    `PLATFORM_OPERATOR_NAME` — stored as GitHub secrets and pushed as Worker
    secrets by the deploy workflow; for a local deploy use
@@ -80,9 +80,11 @@ The config expects these Cloudflare resources (create once, put the real ids in
    copy of `wrangler.jsonc` with the local `vars` block and `watch_dir`
    removed and the two KV ids left as placeholders (`__PASSPORTS_KV_ID__`,
    `__OPS_KV_ID__`). `scripts/render-wrangler-production.py` substitutes the
-   ids into `wrangler.production.rendered.jsonc` (gitignored). Do not deploy
-   the local `wrangler.jsonc` unchanged: its `CHIGA_FIXTURE_LOAD: "true"`
-   enables the demo fixture routes (`/fixture/load`, `/dispatch/summary`,
+   ids into `wrangler.production.rendered.jsonc` (gitignored); on a workstation
+   run `eval "$(python3 scripts/ensure-cloudflare-resources.py --export)"`
+   first so the two ids come from the account. Do not deploy the local
+   `wrangler.jsonc` unchanged: its `CHIGA_FIXTURE_LOAD: "true"` enables the
+   demo fixture routes (`/fixture/load`, `/dispatch/summary`,
    `/settlement/trips`).
 
 ## Preflight

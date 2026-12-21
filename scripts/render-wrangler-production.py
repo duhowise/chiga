@@ -56,7 +56,8 @@ def main() -> int:
             blockers.append(
                 f"{env_name} is missing or not 32 lowercase hex characters — "
                 "create the namespace with `npx wrangler kv namespace create "
-                "<BINDING>` and set it as a GitHub secret / shell variable")
+                "<BINDING>` (or let scripts/ensure-cloudflare-resources.py "
+                "create it and export PASSPORTS_KV_ID / OPS_KV_ID)")
             continue
         text = text.replace(token, value)
     if blockers:

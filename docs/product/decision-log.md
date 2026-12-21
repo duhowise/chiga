@@ -4808,3 +4808,41 @@ remaining CLI/API until those routes are auth-gated.
   exiting now`; both workflow YAML files parse. The dry-run's `build.command`
   NetWasm Release compile took 37:18.82 on the workstation — the long part of
   any fresh-checkout build, local or Actions.
+
+## CHIGA-D-111 · Deploy workflow provisions Cloudflare resources create-if-missing; KV id secrets dropped
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Decision:**
+  - Provisioning is part of the release now: `.github/workflows/deploy.yml`
+    runs `scripts/ensure-cloudflare-resources.py` before rendering the
+    production config. The script calls the Cloudflare REST API with
+    `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` and creates whatever is
+    missing, reusing what exists found by title/name: KV namespaces
+    `chiga-passports` (binding `PASSPORTS`) and `chiga-ops` (binding `OPS`),
+    R2 bucket `chiga-backups` (binding `BACKUPS`) and queue `chiga-events`
+    (binding `EVENTS`).
+  - KV ids are no longer repository secrets: the script exports
+    `PASSPORTS_KV_ID` / `OPS_KV_ID` to `GITHUB_ENV` for
+    `scripts/render-wrangler-production.py` (on a workstation it prints the
+    same lines; `--export` prints `export …` for `eval`). Required secrets are
+    five: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+    `PLATFORM_OPERATOR_LOGIN`, `PLATFORM_OPERATOR_PASSWORD`,
+    `PLATFORM_OPERATOR_NAME`.
+  - The workflow's old `wrangler r2 bucket list` / `wrangler queues list`
+    shell step is replaced by the script, which covers KV as well and reads
+    JSON API responses instead of grepping CLI tables. The comments in
+    `render-wrangler-production.py` and `wrangler.production.jsonc` and the
+    runbook's provisioning section and secrets table now name the ensure
+    script as the id source.
+  - **Divergences recorded:** the script targets Cloudflare API v4
+    (`/accounts/{id}/storage/kv/namespaces`, `/r2/buckets`, `/queues`); no
+    live Cloudflare call was made here (no credentials) — endpoints,
+    idempotence and failure handling were exercised against a local stub API.
+- **Evidence:** `python3 -m py_compile scripts/ensure-cloudflare-resources.py`;
+  stub API runs: first run created 2 KV namespaces + R2 bucket + queue and
+  wrote `PASSPORTS_KV_ID`/`OPS_KV_ID` to `GITHUB_ENV`; second run was
+  all-`exists` with zero POST calls; a wrong token exited 1 with
+  `BLOCKER: GET /storage/kv/namespaces?per_page=100&page=1 -> HTTP 403: 10000:
+  Authentication error`; the deploy workflow YAML parses and the renderer
+  consumes the exported ids unchanged.

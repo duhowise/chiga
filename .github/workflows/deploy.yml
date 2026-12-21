@@ -8,20 +8,17 @@ name: Deploy
 #                               Storage: Edit, Workers R2 Storage: Edit,
 #                               Queues: Edit
 #   CLOUDFLARE_ACCOUNT_ID       Cloudflare account id
-#   PASSPORTS_KV_ID             32-hex id of the PASSPORTS KV namespace
-#   OPS_KV_ID                   32-hex id of the OPS KV namespace
 #   PLATFORM_OPERATOR_LOGIN     platform operator login (Worker secret)
 #   PLATFORM_OPERATOR_PASSWORD  platform operator password (Worker secret)
 #   PLATFORM_OPERATOR_NAME      platform operator display name (Worker secret)
 #
-# One-time provisioning (docs/product/production-runbook.md):
-#   npx wrangler kv namespace create PASSPORTS
-#   npx wrangler kv namespace create OPS
-# The R2 bucket chiga-backups and the queue chiga-events are created by this
-# workflow when they do not exist. It never deploys the local wrangler.jsonc:
-# the production config is wrangler.production.jsonc, rendered with the KV ids
-# by scripts/render-wrangler-production.py, with CHIGA_FIXTURE_LOAD forced to
-# false.
+# Provisioning is part of the release: the first step calls
+# scripts/ensure-cloudflare-resources.py, which creates the KV namespaces
+# chiga-passports / chiga-ops, the R2 bucket chiga-backups and the queue
+# chiga-events if they do not exist, and exports the KV ids to GITHUB_ENV for
+# scripts/render-wrangler-production.py. It never deploys the local
+# wrangler.jsonc: the production config is wrangler.production.jsonc, rendered
+# with the KV ids, with CHIGA_FIXTURE_LOAD forced to false.
 
 on:
   workflow_run:
@@ -45,8 +42,6 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      PASSPORTS_KV_ID: ${{ secrets.PASSPORTS_KV_ID }}
-      OPS_KV_ID: ${{ secrets.OPS_KV_ID }}
       PLATFORM_OPERATOR_LOGIN: ${{ secrets.PLATFORM_OPERATOR_LOGIN }}
       PLATFORM_OPERATOR_PASSWORD: ${{ secrets.PLATFORM_OPERATOR_PASSWORD }}
       PLATFORM_OPERATOR_NAME: ${{ secrets.PLATFORM_OPERATOR_NAME }}
@@ -70,7 +65,7 @@ jobs:
       - name: Check the deploy secrets
         run: |
           missing=""
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID PASSPORTS_KV_ID OPS_KV_ID PLATFORM_OPERATOR_LOGIN PLATFORM_OPERATOR_PASSWORD PLATFORM_OPERATOR_NAME; do
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID PLATFORM_OPERATOR_LOGIN PLATFORM_OPERATOR_PASSWORD PLATFORM_OPERATOR_NAME; do
             if [ -z "${!name:-}" ]; then
               missing="$missing $name"
             fi
@@ -79,6 +74,9 @@ jobs:
             echo "::error::Missing repository secrets:$missing — add them under Settings → Secrets and variables → Actions."
             exit 1
           fi
+
+      - name: Ensure the Cloudflare resources exist
+        run: python3 scripts/ensure-cloudflare-resources.py
 
       - name: Render the production config from the KV ids
         run: python3 scripts/render-wrangler-production.py
@@ -95,13 +93,6 @@ jobs:
 
       - name: Preflight the production config and bundle
         run: python3 scripts/preflight-deploy.py --config src/Chiga.Worker/wrangler.production.rendered.jsonc
-
-      - name: Ensure the R2 bucket and queue exist
-        working-directory: src/Chiga.Worker
-        run: |
-          set -euo pipefail
-          npx --yes wrangler r2 bucket list | grep -q chiga-backups || npx --yes wrangler r2 bucket create chiga-backups
-          npx --yes wrangler queues list | grep -q chiga-events || npx --yes wrangler queues create chiga-events
 
       - name: Write the Worker secrets file
         run: |
