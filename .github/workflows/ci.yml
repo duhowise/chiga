@@ -24,13 +24,28 @@ concurrency:
 jobs:
   gates:
     name: Chiga · format · build · test · copy · ui · acceptance · backup · runtime
-    runs-on: [self-hosted, chiga-release]
+    # GitHub-hosted Linux (2-core / 8 GB RAM / 14 GB SSD for a private repo on
+    # the Free plan). The NetWasm Release compile (`nwc`) peaks around 7.3 GB
+    # of native memory, so the job installs an 8 GB swap file before the gates
+    # (CHIGA-D-116); without it the 8 GB ubuntu-latest was shut down mid-build
+    # (CHIGA-D-112).
+    runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
       - uses: actions/checkout@v4
+
+      - name: Add an 8 GB swap file for the NetWasm Release compile
+        run: |
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile 2>/dev/null || true
+          sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=8192 status=none || sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -40,11 +55,7 @@ jobs:
         with:
           node-version: '22'
 
-      # No actions/setup-python: on macOS it hard-codes
-      # /Users/runner/hostedtoolcache (the github-hosted runner user) and fails
-      # on a self-hosted runner; the runner host has python3 3.11 on PATH.
-      # No actions/cache: the self-hosted runner keeps ~/.nuget/packages
-      # between runs (and the shared folder is far over the 10 GB cache limit).
+      # python3 ships with ubuntu-latest; no actions/setup-python step.
       - name: Install UI test dependencies
         run: npm ci --prefix tests/ui
 

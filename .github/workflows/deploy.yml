@@ -47,7 +47,7 @@ jobs:
   deploy:
     name: Chiga · preflight · deploy · verify
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
-    runs-on: [self-hosted, chiga-release]
+    runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
       DOTNET_NOLOGO: true
@@ -89,9 +89,7 @@ jobs:
         with:
           node-version: '22'
 
-      # No actions/setup-python: on macOS it hard-codes
-      # /Users/runner/hostedtoolcache (the github-hosted runner user) and fails
-      # on a self-hosted runner; the runner host has python3 3.11 on PATH.
+      # python3 ships with ubuntu-latest; no actions/setup-python step.
       - name: Check the deploy secrets
         run: |
           missing=""
@@ -113,8 +111,20 @@ jobs:
         # step below), so Wrangler must not run build.command and recompile.
         run: python3 scripts/render-wrangler-production.py --strip-build
 
-      # No actions/cache: the self-hosted runner keeps ~/.nuget/packages
-      # between runs (and the shared folder is far over the 10 GB cache limit).
+      # Only a manual dispatch compiles the Worker (the workflow_run path
+      # deploys the tested CI artifact); give that build the same 8 GB swap
+      # file CI installs for the NetWasm Release compile (CHIGA-D-116).
+      - name: Add an 8 GB swap file for the NetWasm Release compile
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile 2>/dev/null || true
+          sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=8192 status=none || sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+
       - name: Build the Worker (Release, Oz)
         if: github.event_name == 'workflow_dispatch'
         run: dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release -p:NetWasmOptimization=Oz --nologo

@@ -5051,3 +5051,32 @@ remaining CLI/API until those routes are auth-gated.
   ~4 min gates, then Deploy download/freshen/preflight/deploy/verify ≈ 1–2 min
   instead of a second 25-min build. The first `workflow_run` after this commit
   is the end-to-end exercise of the handoff.
+
+## CHIGA-D-116 · CI and Deploy back on GitHub-hosted Linux, with an 8 GB swap file for the NetWasm Release compile
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Context:** `CHIGA-D-112` moved CI/Deploy to the self-hosted Mac runner
+  (`runs-on: [self-hosted, chiga-release]`) because the 8 GB `ubuntu-latest` a
+  private repo gets on the Free plan was shut down mid-build while `nwc` grew
+  to ~7.3 GB (7835/7931 MB used, 3 GB swap already present). The operator
+  wants GitHub-hosted Linux, not a macOS runner in the loop.
+- **Decision:**
+  - `ci.yml` and `deploy.yml` return to `runs-on: ubuntu-latest`.
+  - Both jobs install an **8 GB swap file** (`/mnt/swapfile`: `swapoff -a`,
+    `fallocate -l 8G` with a `dd` fallback, `chmod 600`, `mkswap`, `swapon`,
+    `free -h`) before the Release build — CI always; Deploy only on
+    `workflow_dispatch` (the `workflow_run` path deploys the CI artifact and
+    never compiles). With 8 GB RAM + 8 GB swap the ~7.3 GB peak has ~13 GB of
+    headroom.
+  - The self-hosted-macOS-only notes are dropped (`actions/setup-python`
+    hard-coding `/Users/runner/hostedtoolcache`, persistent NuGet folder);
+    `python3` ships with `ubuntu-latest` so no setup-python step is needed on
+    either runner.
+  - The Mac runner (`chiga-mac-m1`, `chiga-release`) stays registered as a
+    documented fallback; switching back is only a `runs-on:` change.
+- **Evidence:** both workflow files parse with `yaml.safe_load`; the OOM
+  baseline is `CHIGA-D-112`'s diagnostic runs (nwc 7183 MB, 7835/7931 MB used
+  on the 8 GB runner, 3 GB swap). The first hosted-Linux CI run after this
+  commit (build gate on ubuntu-latest with the swap step, then the 40 gates
+  and the `worker-bundle` upload) is the proof that the compile fits.

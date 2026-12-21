@@ -19,12 +19,14 @@ local `wrangler.jsonc`. No gate installs a FigCraft tool (`CHIGA-D-109`) and
 provisioned as part of the release: nothing has to be created by hand before
 the first deploy.
 
-Both `CI` and `Deploy` run on the repository's self-hosted Mac runner
-(`runs-on: [self-hosted, chiga-release]`, runner `chiga-mac-m1`): the NetWasm
-Release compile needs about 7.3 GB inside `nwc`, and the 8 GB `ubuntu-latest`
-runner a private repository gets on the free plan is shut down mid-build by
-the hosted agent (CHIGA-D-112). The runner must be online; runs stay queued
-otherwise.
+Both `CI` and `Deploy` run on GitHub-hosted Linux (`runs-on: ubuntu-latest`,
+2-core / 8 GB RAM / 14 GB SSD for a private repository on the Free plan). The
+NetWasm Release compile peaks around 7.3 GB of native memory inside `nwc`, so
+both workflows install an **8 GB swap file** (`/mnt/swapfile`) before any
+Release build — without it the 8 GB runner was shut down mid-build
+(CHIGA-D-112); with the swap file the build completes (`CHIGA-D-116`). The
+self-hosted Mac runner (`chiga-mac-m1`) stays installed and documented below
+as a fallback; switching back is only a `runs-on:` change.
 
 Add these repository secrets (Settings → Secrets and variables → Actions):
 
@@ -67,7 +69,7 @@ The first run creates the Worker; tenant schema migrations apply lazily on the
 first request to each tenant's DO (Deploy step 4), and the daily cron starts on
 its own schedule.
 
-### Self-hosted runner
+### Self-hosted runner (fallback, not used since CHIGA-D-116)
 
 GitHub's actions/runner (2.339.1) lives on the operator's Mac, outside the
 repository, and runs as a launchd service:
@@ -89,11 +91,11 @@ self-hosted runner (or `POST
 `./svc.sh stop && ./svc.sh uninstall && ./config.sh remove --token
 <remove-token>` removes it.
 
-The workflows do not use `actions/setup-python`: on macOS that action
-hard-codes `/Users/runner/hostedtoolcache` (the GitHub-hosted `runner` user)
-and fails with `mkdir: /Users/runner: Permission denied` on a self-hosted
-runner; the runner host has `python3` 3.11 on PATH. `actions/setup-node` and
-`actions/setup-dotnet` work as usual.
+The workflows do not use `actions/setup-python`: `ubuntu-latest` ships
+`python3`, and on the self-hosted macOS runner that action hard-codes
+`/Users/runner/hostedtoolcache` and fails with `mkdir: /Users/runner:
+Permission denied`. `actions/setup-node` and `actions/setup-dotnet` work as
+usual on both.
 
 ## Authenticate
 
