@@ -8,18 +8,21 @@ Checks the things a local test run cannot see:
               enable the local fixture routes;
   bindings  — the Durable Object, R2 bucket, queue, KV namespaces and cron
               are present in the config;
-  artifacts — the Worker bundle exists and its gzipped size is reported
-              against the configured Cloudflare Worker limit. The size is
+  artifacts — the Worker bundle exists and its uncompressed size is checked
+              against the configured Cloudflare Worker limit (64 MiB
+              uncompressed on Workers Free and Paid; there is no compressed
+              limit — Cloudflare Workers limits, 2026-12-17). The size is
               `Chiga.Worker.wasm` alone (a lower bound on the upload);
               `npx wrangler deploy --dry-run --outdir dist` shows the exact
-              compressed payload Wrangler would upload.
+              `Total Upload` Wrangler would send. The gzip size is reported
+              for information only.
 
 Usage:
   python3 scripts/preflight-deploy.py \
-      [--config src/Chiga.Worker/wrangler.jsonc] [--limit-mb 10]
+      [--config src/Chiga.Worker/wrangler.jsonc] [--limit-mb 64]
 
-The default --limit-mb 10 is Cloudflare's Workers Paid upload limit; the
-Workers Free limit is 3 MB compressed (SharpFlare deploying guide).
+The default --limit-mb 64 is Cloudflare's Worker size limit (uncompressed),
+the same on Workers Free and Workers Paid.
 
 Exit 0 only when every blocker is clear. It never talks to Cloudflare and
 never prints a secret.
@@ -76,9 +79,9 @@ def strip_jsonc(text: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
-    parser.add_argument("--limit-mb", type=float, default=10.0,
-                        help="compressed Worker bundle limit in MiB "
-                             "(default 10 = Workers Paid; Free plan is 3 MB gzip)")
+    parser.add_argument("--limit-mb", type=float, default=64.0,
+                        help="uncompressed Worker bundle limit in MiB "
+                             "(default 64 = Cloudflare Workers Free and Paid)")
     args = parser.parse_args()
 
     config_path = Path(args.config)
@@ -158,13 +161,13 @@ def main() -> int:
                 "Release`")
         notes.append(
             f"wasm raw {raw / 1_048_576:.1f} MiB · gzip {gz / 1_048_576:.2f} "
-            f"MiB (limit checked: {args.limit_mb:g} MiB; wasm file only — run "
-            "`npx wrangler deploy --dry-run --outdir dist` for the exact "
-            "compressed upload; default limit assumes Workers Paid, Free is "
-            "3 MB gzip)")
-        if gz > limit:
+            f"MiB (limit checked: {args.limit_mb:g} MiB uncompressed; wasm "
+            "file only — run `npx wrangler deploy --dry-run --outdir dist` "
+            "for the exact `Total Upload`; Workers Free and Paid share the "
+            "64 MiB uncompressed limit and have no compressed limit)")
+        if raw > limit:
             blockers.append(
-                f"worker.wasm gzip {gz / 1_048_576:.2f} MiB exceeds the "
+                f"worker.wasm raw {raw / 1_048_576:.1f} MiB exceeds the "
                 f"--limit-mb {args.limit_mb:g} check — confirm the current "
                 "Cloudflare Workers script limit before deploying")
 

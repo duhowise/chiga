@@ -4909,3 +4909,52 @@ remaining CLI/API until those routes are auth-gated.
   python3 3.11 is used. The shared `~/.nuget/packages` on this machine is
   ~19 GB, so no `actions/cache` step: a self-hosted runner keeps the global
   package folder between runs.
+
+## CHIGA-D-113 · Workers Free: the bundle fits the 64 MiB size limit; the 10 ms CPU budget is what blocks Free
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Decision:**
+  - The "3 MB gzip Free / 10 MB Paid" figures in the runbook and in
+    `scripts/preflight-deploy.py` came from the SharpFlare deploying guide and
+    are out of date. Cloudflare's Workers limits (updated 2026-12-17): Worker
+    size is **64 MiB uncompressed on both Workers Free and Workers Paid**, and
+    "there is no compressed size limit. Only the uncompressed bundle size
+    counts." The measured upload `Total Upload: 42032.02 KiB` (41.05 MiB
+    uncompressed: wasm 40.9 MiB + JS glue; gzip 4.12 MiB) is inside the
+    64 MiB limit with ~23 MiB to spare — **no size work is needed for
+    Workers Free**.
+  - `scripts/preflight-deploy.py` now checks the uncompressed wasm against
+    `--limit-mb 64` (default) instead of the gzip size against 10; the gzip
+    size stays in the note for information only. The runbook states the
+    current limits.
+  - Workers Free also covers the rest of the binding set: Queues (10,000
+    operations/day included, 10,000 queues per account), SQLite-backed
+    Durable Objects only (the `TenantDurableObject` migration already uses
+    `new_sqlite_classes`), 5 cron triggers per account (one daily cron),
+    100,000 requests/day, 20,000 static asset files, 64 environment
+    variables and 128 MB memory.
+  - The one Free-plan limit the Worker does not fit is **CPU time: 10 ms per
+    HTTP request** (and per cron trigger) against Workers Paid's 5 minutes
+    (default 30 s). Tenant password hashing is PBKDF2-SHA256 in managed wasm
+    (`AccessCrypto.VerifyPassword` / `HashPassword`, `WorkerIterations =
+    10_000`), measured at ~8.7 s per hash for 100,000 iterations (the reason
+    the Worker uses 10,000) — ~0.87 s per hash, ~87× the 10 ms budget, so
+    access sign-in and password changes would be terminated on Free. The
+    platform operator sign-in is a fixed-time string compare and stays cheap.
+  - To stay on Free the password KDF has to leave managed wasm: native
+    WebCrypto PBKDF2 (`crypto.subtle.deriveBits`) through a SharpFlare/NetWasm
+    crypto bridge — SharpFlare.Sdk 0.2.1's binding list has no crypto binding
+    and `sharpflare-host.mjs` does not touch `crypto`. Until that exists (or
+    hashing moves off-isolate), production needs Workers Paid ($5/month) for
+    the 30 s default CPU budget.
+- **Evidence:** Cloudflare Workers limits page (updated 2026-12-17): "Worker
+  size (uncompressed) 64 MiB / 64 MiB ... There is no compressed size
+  limit"; "CPU time per HTTP request 10 ms / 5 min (default: 30 seconds)";
+  "Number of Cron Triggers per account 5 / 1,000"; Queues pricing page
+  (Workers Free: 10,000 operations/day included); Durable Objects pricing page
+  ("available both on Workers Free and Workers Paid plans ... only Durable
+  Objects with SQLite storage backend" on Free); `wrangler deploy --dry-run`
+  payload `Total Upload: 42032.02 KiB / gzip: 4221.85 KiB`; preflight run
+  with the 64 MiB check → `PREFLIGHT PASS`; `AccessCrypto.WorkerIterations =
+    10_000`.

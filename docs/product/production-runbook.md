@@ -92,8 +92,13 @@ runner; the runner host has `python3` 3.11 on PATH. `actions/setup-node` and
 2. CI/CD: export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The token
    needs **Account → Workers Scripts: Edit**, plus **Workers KV Storage: Edit**,
    **Workers R2 Storage: Edit** and **Queues: Edit** to provision the bindings
-   below (Queues and SQLite Durable Objects require the Workers Paid plan;
-   Workers Free is 3 MB gzip per Worker, Paid is 10 MB gzip).
+   below. Workers Free includes Queues (10,000 operations/day), SQLite-backed
+   Durable Objects, 5 cron triggers per account, 100,000 requests/day and a
+   64 MiB uncompressed Worker size limit with no compressed limit (Workers
+   Paid is also 64 MiB uncompressed, with no compressed limit — Cloudflare
+   Workers limits, 2026-12-17). What Workers Free does not cover is CPU time:
+   10 ms per request (Paid: 5 min, default 30 s), which the PBKDF2 password
+   paths do not fit (`CHIGA-D-113`).
 
 ## Provisioning (first deploy)
 
@@ -135,20 +140,19 @@ PASSPORTS_KV_ID=<32-hex> OPS_KV_ID=<32-hex> \
 `python3 scripts/preflight-deploy.py --config
 src/Chiga.Worker/wrangler.production.rendered.jsonc` checks the production
 config (real 32-hex KV ids, fixture flag absent, bindings present) and the
-bundle (raw and gzipped size against `--limit-mb`, default 10). It exits
-non-zero on any blocker; never deploy while it reports one. The `--limit-mb 10`
-default is the Workers Paid limit; the Workers Free limit is 3 MB gzip (and
-free does not cover SQLite Durable Objects or Queues). Preflight gzips
+bundle (raw size against `--limit-mb`, default 64). It exits non-zero on any
+blocker; never deploy while it reports one. The 64 MiB limit is measured
+uncompressed and is the same on Workers Free and Workers Paid; there is no
+compressed limit (Cloudflare Workers limits, 2026-12-17). Preflight checks
 `Chiga.Worker.wasm` alone — a lower bound on the upload (latest measured:
-40.9 MiB raw / 3.99 MiB gzip) — so inspect the exact compressed payload with
-`npx wrangler deploy --config
+40.9 MiB raw / 3.99 MiB gzip) — so inspect the exact payload with `npx
+wrangler deploy --config
 src/Chiga.Worker/wrangler.production.rendered.jsonc --dry-run --outdir dist`
 before the first upload. A `--dry-run` with test KV ids and dummy operator
 secrets measured `Total Upload: 42032.02 KiB / gzip: 4221.85 KiB` (10 static
 asset files plus the wasm; the three secrets and the fixture flag are hidden
-bindings) — 4.12 MiB gzip is inside the 10 MiB Paid limit and above the 3 MB
-Free limit. GitHub Actions runs the render and preflight for
-every deploy.
+bindings) — 41.05 MiB uncompressed, inside the 64 MiB limit on both plans.
+GitHub Actions runs the render and preflight for every deploy.
 
 ## Deploy
 
