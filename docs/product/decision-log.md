@@ -5011,3 +5011,43 @@ remaining CLI/API until those routes are auth-gated.
   legacy sign-in carrying both 200, prehash-only after upgrade 200, plain
   password after upgrade 401); `python3 scripts/copy-audit.py` → 0 findings;
   `dotnet format Chiga.slnx --verify-no-changes` → exit 0.
+
+## CHIGA-D-115 · Build once: CI uploads the tested Worker bundle, Deploy deploys that artifact
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Context:** every push cost the single self-hosted runner ~55 minutes: CI
+  built the Release NetWasm bundle (23–25 min: `nwc` managed layouts ~17.5 min
+  + `wasm-opt -Oz` converge ~5.4 min) and then the auto-triggered Deploy
+  rebuilt the identical bundle (~25 min) before `wrangler deploy`. A Deploy
+  build also blocked a queued CI run (CI 50907800313 waited 5 min behind
+  deploy 50904402007).
+- **Decision:**
+  - `ci.yml`: after `sh scripts/ci.sh all` succeeds on a push to `main`,
+    `actions/upload-artifact@v4` uploads `src/Chiga.Worker/build/worker` as
+    `worker-bundle` (retention 3 days, `if-no-files-found: error`).
+  - `deploy.yml` (`workflow_run` path): `permissions: actions: read`;
+    `actions/download-artifact@v4` fetches `worker-bundle` of that CI run into
+    the same path; a `touch` step stamps the bundle after the fresh checkout
+    so `preflight-deploy.py`'s staleness check (newest `.cs`/`.csproj` mtime vs
+    wasm mtime) passes; the Release build step and `setup-dotnet` run only on
+    `workflow_dispatch`.
+  - `render-wrangler-production.py --strip-build` drops the
+    `// <render:strip>` … `// </render:strip>` block of
+    `wrangler.production.jsonc` (its `build.command`), so `wrangler deploy`
+    does not trigger `dotnet build` again; without the flag the rendered
+    config keeps the command for a manual operator deploy.
+  - The deploy job name becomes `Chiga · preflight · deploy · verify`; the
+    runbook and `ci-gates.md` describe the artifact handoff.
+- **Evidence:** `PASSPORTS_KV_ID=… OPS_KV_ID=… python3
+  scripts/render-wrangler-production.py --strip-build --out
+  /tmp/rendered-stripped.jsonc` → `rendered … (build block stripped)`; the
+  rendered JSONC parses (preflight `strip_jsonc`) to keys `assets`,
+  `compatibility_date`, `durable_objects`, `kv_namespaces`, `main`,
+  `migrations`, `minify`, `name`, `queues`, `r2_buckets`, `triggers` — no
+  `build`; without the flag `"build"` is still present (grep count 1); both
+  workflow files parse with `yaml.safe_load`; `python3 -m py_compile
+  scripts/render-wrangler-production.py` clean. Expected cycle: CI 23–25 min +
+  ~4 min gates, then Deploy download/freshen/preflight/deploy/verify ≈ 1–2 min
+  instead of a second 25-min build. The first `workflow_run` after this commit
+  is the end-to-end exercise of the handoff.

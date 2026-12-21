@@ -6,6 +6,10 @@ name: CI
 #
 # CI runs every gate except `design` and `parity`: they need `figcraft-cli`, a
 # local-only Rust dev binary with no npm/public distribution (CHIGA-D-109).
+#
+# Build once: on a push to main the job uploads the Worker bundle it tested as
+# the `worker-bundle` artifact; Deploy (workflow_run) downloads that bundle
+# and deploys it without rebuilding the Worker (CHIGA-D-115).
 
 on:
   push:
@@ -48,3 +52,14 @@ jobs:
         env:
           CHIGA_SKIP: design parity
         run: sh scripts/ci.sh all
+
+      # The gates just built and exercised this exact bundle; Deploy hands it
+      # to `wrangler deploy` instead of compiling the Worker a second time.
+      - name: Upload the tested Worker bundle
+        if: success() && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-bundle
+          path: src/Chiga.Worker/build/worker
+          retention-days: 3
+          if-no-files-found: error

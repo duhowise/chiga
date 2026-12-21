@@ -20,9 +20,14 @@
   "main": "build/worker/shim.mjs",
   "compatibility_date": "2026-01-01",
   "minify": true,
+  // <render:strip> The GitHub workflow builds the Worker (CI) or hands over
+  // the tested CI bundle (Deploy) before `wrangler deploy`, so the rendered
+  // config drops this block with --strip-build and Wrangler does not rebuild.
+  // A local operator deploy keeps the command below.
   "build": {
     "command": "dotnet build Chiga.Worker.csproj -c Release",
   },
+  // </render:strip>
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

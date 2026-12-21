@@ -7,13 +7,17 @@ CI).
 
 ## Deploy from GitHub Actions
 
-`.github/workflows/deploy.yml` builds the Worker and deploys it to Cloudflare
+`.github/workflows/deploy.yml` deploys the Worker to Cloudflare
 (`chiga-worker`) after the `CI` workflow succeeds on `main`, or on manual
-`workflow_dispatch`. It deploys `wrangler.production.jsonc` (rendered with the
-account's KV ids), never the local `wrangler.jsonc`. No gate installs a FigCraft
-tool (`CHIGA-D-109`) and `--var CHIGA_FIXTURE_LOAD:false` is always passed.
-Cloudflare resources are provisioned as part of the release: nothing has to be
-created by hand before the first deploy.
+`workflow_dispatch`. **Build once** (`CHIGA-D-115`): a push to `main` makes CI
+upload the bundle it tested as the `worker-bundle` artifact, and the Deploy
+that follows downloads that artifact instead of compiling the Worker again;
+only `workflow_dispatch` builds the Worker itself. It deploys
+`wrangler.production.jsonc` (rendered with the account's KV ids), never the
+local `wrangler.jsonc`. No gate installs a FigCraft tool (`CHIGA-D-109`) and
+`--var CHIGA_FIXTURE_LOAD:false` is always passed. Cloudflare resources are
+provisioned as part of the release: nothing has to be created by hand before
+the first deploy.
 
 Both `CI` and `Deploy` run on the repository's self-hosted Mac runner
 (`runs-on: [self-hosted, chiga-release]`, runner `chiga-mac-m1`): the NetWasm
@@ -40,9 +44,14 @@ The workflow:
    and the queue `chiga-events`; existing resources are reused and the KV ids
    are exported to `GITHUB_ENV` as `PASSPORTS_KV_ID` / `OPS_KV_ID`;
 3. renders `src/Chiga.Worker/wrangler.production.jsonc` with those ids into
-   `wrangler.production.rendered.jsonc` (`scripts/render-wrangler-production.py`);
-4. builds `src/Chiga.Worker/Chiga.Worker.csproj -c Release
-   -p:NetWasmOptimization=Oz` (NuGet cache);
+   `wrangler.production.rendered.jsonc` (`scripts/render-wrangler-production.py
+   --strip-build`: the `<render:strip>` block holding `build.command` is
+   dropped so Wrangler does not recompile the Worker);
+4. gets the bundle from CI — on the `workflow_run` path it downloads the
+   `worker-bundle` artifact of that CI run into `src/Chiga.Worker/build/worker`
+   (`permissions: actions: read`) and stamps its timestamps so the staleness
+   check passes; on `workflow_dispatch` it builds `src/Chiga.Worker/
+   Chiga.Worker.csproj -c Release -p:NetWasmOptimization=Oz`;
 5. runs `scripts/preflight-deploy.py` against the rendered config and bundle;
 6. writes the three platform operator values to `$RUNNER_TEMP/chiga-secrets.json`
    (never the workspace) and runs `npx wrangler deploy --config
@@ -175,10 +184,13 @@ GitHub Actions runs the render and preflight for every deploy.
    src/Chiga.Worker/wrangler.production.rendered.jsonc --dry-run --outdir dist`.
 3. Deploy the rendered production config with `npx wrangler deploy --config
    wrangler.production.rendered.jsonc --var CHIGA_FIXTURE_LOAD:false
-   --secrets-file <secrets.json>` (from `src/Chiga.Worker`). Wrangler runs the
-   `build.command` (`dotnet build Chiga.Worker.csproj -c Release`) with
+   --secrets-file <secrets.json>` (from `src/Chiga.Worker`). Without
+   `--strip-build` the rendered config keeps `build.command` (`dotnet build
+   Chiga.Worker.csproj -c Release`), so Wrangler compiles the bundle with
    `WRANGLER_COMMAND=deploy`; SharpFlare.Sdk then compiles in Release
    (`wasm-opt -Oz`) and bundles `build/worker/shim.mjs` + `Chiga.Worker.wasm`.
+   The GitHub workflow renders with `--strip-build` and deploys the bundle CI
+   already built (see Deploy from GitHub Actions).
    The explicit `-c Release` also keeps `wrangler dev` on the Release profile
    because the Debug NetWasm profile exceeds the 2 GiB buffer (CHIGA-D-096),
    instead of the SDK's faster Debug default for dev. `--secrets-file` takes a

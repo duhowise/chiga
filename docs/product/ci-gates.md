@@ -9,6 +9,11 @@ and `parity` gates shell out to `figcraft-cli`, a local-only Rust dev binary
 with no npm or public package (CHIGA-D-109), so those two gates run on a
 workstation that has the tool and are skipped in CI.
 
+On a push to `main` the workflow then uploads the Worker bundle those gates
+built and exercised (`src/Chiga.Worker/build/worker`) as the `worker-bundle`
+artifact (retained 3 days); `deploy.yml` downloads that artifact on its
+`workflow_run` path instead of rebuilding the Worker (`CHIGA-D-115`).
+
 ```sh
 sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure
@@ -27,13 +32,13 @@ to read a wall of output to find the one line that matters.
 | --- | --- | --- |
 | build | `dotnet build Chiga.slnx -c Release` | 0 warnings, 0 errors (the worker's Debug profile exceeds the NetWasm 2 GiB buffer — CHIGA-D-096) |
 | format | `dotnet format Chiga.slnx --verify-no-changes --no-restore` | no diff (after build/restore) |
-| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 170 tests, 0 failed |
+| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 175 tests, 0 failed |
 | design | `python3 scripts/design-gate.py design` | 651 identities hold; 137 frames audited per frame with `design.assert --failOn high`, 0 findings; 137 heights in sync; no painted overlap (local-only — needs `figcraft-cli`; skipped in CI) |
 | copy | `python3 scripts/copy-audit.py` | 1258 state words, 133 refusal literals, 0 findings |
 | acceptance | `node scripts/run-acceptance.mjs` | fresh `workerd` temp tenant: fixture loads, 35 checked · 0 failed · 0 not evaluable, live unreadable/untied refusals leave the day intact |
 | backup | `node scripts/smoke-backup.mjs` | fresh `workerd`: fixture day loaded, R2 backup schema 28, metadata + fixture readable after restore, schema 28/0 · 96 tables, second tenant isolated |
 | tenant | `node scripts/smoke-tenant-do.mjs` | health, migrations, isolation, R2 backup/restore, queue delivery, WebSocket echo, cron trigger |
-| access | `node scripts/smoke-access.mjs` | bootstrap once, credential refusal, cookie flags, 401/403 matrix, CSRF, sign-out, revocation |
+| access | `node scripts/smoke-access.mjs` | bootstrap once, credential refusal, cookie flags, 401/403 matrix, CSRF, prehash sign-in and legacy upgrade, sign-out, revocation |
 | configuration | `node scripts/smoke-configuration.mjs` | fresh `workerd`: public onboarding validation/duplicate refusals, owner grants, effective-dated shop settings, blank retention register with import block, statutory floor and shortening refusals |
 | products | `node scripts/smoke-products.mjs` | fresh `workerd`: product-line grammar/create/change and refusals, product CRUD with volume/SKU/shelf-life/tax-code refusals, 25 form controls across `96`–`98`, line state/tax-rate resolution |
 | pricing | `node scripts/smoke-pricing.mjs` | fresh `workerd`: price-list tiers/effective dating/overlap, tax-rate ordered parts/sum check/overlap/close, credit-terms append-only history/correction reason/in-force read |

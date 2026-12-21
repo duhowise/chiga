@@ -1,7 +1,13 @@
 name: Deploy
 
-# Builds the Worker and deploys it to Cloudflare (Worker name: chiga-worker)
-# after CI is green on main, or on manual workflow_dispatch.
+# Deploys the Worker to Cloudflare (Worker name: chiga-worker) after CI is
+# green on main, or on manual workflow_dispatch.
+#
+# Build once: on the workflow_run path the job downloads the Worker bundle CI
+# built and tested (the `worker-bundle` artifact of that CI run) and deploys
+# it without rebuilding; the rendered config drops wrangler's build command so
+# neither Wrangler nor this job compiles NetWasm a second time. A manual
+# workflow_dispatch builds the Worker itself (`CHIGA-D-115`).
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   CLOUDFLARE_API_TOKEN        Account → Workers Scripts: Edit, Workers KV
@@ -29,6 +35,9 @@ on:
 
 permissions:
   contents: read
+  # actions: read lets the job download the worker-bundle artifact of the CI
+  # run that triggered this workflow_run.
+  actions: read
 
 concurrency:
   group: deploy-production
@@ -36,7 +45,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Chiga · build · preflight · deploy · verify
+    name: Chiga · preflight · deploy · verify
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: [self-hosted, chiga-release]
     timeout-minutes: 180
@@ -53,7 +62,26 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
+      # Build once: the bundle was compiled and exercised by the CI run that
+      # triggered this deploy; only a manual dispatch compiles the Worker.
+      - name: Download the tested Worker bundle from CI
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: worker-bundle
+          path: src/Chiga.Worker/build/worker
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+
+      # preflight-deploy.py refuses a wasm older than the newest source; a fresh
+      # checkout stamps the sources now, so stamp the downloaded bundle after it.
+      - name: Freshen the bundle timestamps
+        if: github.event_name == 'workflow_run'
+        run: find src/Chiga.Worker/build/worker -type f -exec touch {} +
+
       - uses: actions/setup-dotnet@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           dotnet-version: '10.0.x'
 
@@ -81,11 +109,14 @@ jobs:
         run: python3 scripts/ensure-cloudflare-resources.py
 
       - name: Render the production config from the KV ids
-        run: python3 scripts/render-wrangler-production.py
+        # --strip-build: the bundle is already built (CI artifact or the build
+        # step below), so Wrangler must not run build.command and recompile.
+        run: python3 scripts/render-wrangler-production.py --strip-build
 
       # No actions/cache: the self-hosted runner keeps ~/.nuget/packages
       # between runs (and the shared folder is far over the 10 GB cache limit).
       - name: Build the Worker (Release, Oz)
+        if: github.event_name == 'workflow_dispatch'
         run: dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release -p:NetWasmOptimization=Oz --nologo
 
       - name: Preflight the production config and bundle

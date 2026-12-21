@@ -12,7 +12,14 @@ Usage:
       python3 scripts/render-wrangler-production.py
   python3 scripts/render-wrangler-production.py \
       --template src/Chiga.Worker/wrangler.production.jsonc \
-      --out src/Chiga.Worker/wrangler.production.rendered.jsonc
+      --out src/Chiga.Worker/wrangler.production.rendered.jsonc \
+      --strip-build
+
+`--strip-build` drops the `// <render:strip>` … `// </render:strip>` block
+(the `build.command` that recompiles the Worker): the GitHub workflows build
+the bundle (CI) or download the tested CI bundle (Deploy) before
+`wrangler deploy`, so Wrangler must not rebuild it. Without the flag the
+rendered config keeps the command for a local operator deploy.
 
 Exit 0 only when both ids are 32 lowercase hex characters and no placeholder
 token remains. It never prints the ids.
@@ -35,12 +42,33 @@ TOKENS = (
 )
 KV_ID = re.compile(r"^[0-9a-f]{32}$")
 TOKEN = re.compile(r"__[A-Z0-9_]+__")
+STRIP_START = "// <render:strip>"
+STRIP_END = "// </render:strip>"
+
+
+def strip_marked_block(text: str) -> str:
+    """Remove the lines between the <render:strip> markers, inclusive."""
+    kept: list[str] = []
+    skipping = False
+    for line in text.splitlines(keepends=True):
+        if STRIP_START in line:
+            skipping = True
+            continue
+        if STRIP_END in line:
+            skipping = False
+            continue
+        if not skipping:
+            kept.append(line)
+    return "".join(kept)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--template", default=str(TEMPLATE))
     parser.add_argument("--out", default=str(OUTPUT))
+    parser.add_argument("--strip-build", action="store_true",
+                        help="drop the <render:strip> block (the Worker bundle "
+                             "is already built; Wrangler must not rebuild it)")
     args = parser.parse_args()
 
     template = Path(args.template)
@@ -68,8 +96,10 @@ def main() -> int:
     if leftover:
         print("BLOCKER: unresolved tokens: " + ", ".join(leftover), file=sys.stderr)
         return 1
+    if args.strip_build:
+        text = strip_marked_block(text)
     out.write_text(text, encoding="utf-8")
-    print(f"rendered {out}")
+    print(f"rendered {out}" + (" (build block stripped)" if args.strip_build else ""))
     return 0
 
 
