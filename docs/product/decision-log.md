@@ -4801,5 +4801,10 @@ remaining CLI/API until those routes are auth-gated.
   src/Chiga.Worker/wrangler.production.rendered.jsonc` → `PREFLIGHT PASS` (wasm
   raw 40.9 MiB · gzip 3.99 MiB); `npx wrangler deploy --config
   wrangler.production.rendered.jsonc --dry-run --outdir dist --var
-  CHIGA_FIXTURE_LOAD:false --secrets-file …` → DRY_RUN_PLACEHOLDER; both
-  workflow YAML files parse.
+  CHIGA_FIXTURE_LOAD:false --secrets-file …` → exit 0, `Total Upload: 42032.02
+  KiB / gzip: 4221.85 KiB`, bindings `TENANTS` DO · `PASSPORTS`/`OPS` KV (test
+  ids) · `EVENTS` queue · `BACKUPS` R2 · `ASSETS` · hidden `CHIGA_FIXTURE_LOAD`
+  var · `PLATFORM_OPERATOR_LOGIN`/`PASSWORD`/`NAME` Secret, then `--dry-run:
+  exiting now`; both workflow YAML files parse. The dry-run's `build.command`
+  NetWasm Release compile took 37:18.82 on the workstation — the long part of
+  any fresh-checkout build, local or Actions.

@@ -105,7 +105,11 @@ free does not cover SQLite Durable Objects or Queues). Preflight gzips
 40.9 MiB raw / 3.99 MiB gzip) — so inspect the exact compressed payload with
 `npx wrangler deploy --config
 src/Chiga.Worker/wrangler.production.rendered.jsonc --dry-run --outdir dist`
-before the first upload. GitHub Actions runs the render and preflight for
+before the first upload. A `--dry-run` with test KV ids and dummy operator
+secrets measured `Total Upload: 42032.02 KiB / gzip: 4221.85 KiB` (10 static
+asset files plus the wasm; the three secrets and the fixture flag are hidden
+bindings) — 4.12 MiB gzip is inside the 10 MiB Paid limit and above the 3 MB
+Free limit. GitHub Actions runs the render and preflight for
 every deploy.
 
 ## Deploy
