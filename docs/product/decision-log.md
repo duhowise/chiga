@@ -4896,5 +4896,16 @@ remaining CLI/API until those routes are auth-gated.
   received a shutdown signal` right after the `nwc=71xxMB` sample; the
   10-minute control job in 50841325659 completed `success`; runner
   `chiga-mac-m1` listed online with labels `self-hosted, macOS, ARM64,
-  chiga-release`; both workflow YAML files parse; CI run 50882752127 started
-  on `chiga-mac-m1`.
+  chiga-release`; both workflow YAML files parse. CI run 50884061299 on
+  `chiga-mac-m1` (`ac012b7`): `all gates green (skipped: design parity)`,
+  `failed: none`, build gate `Time Elapsed 00:24:47.55`, 19:46:27 → 20:15:19
+  (28m52s). The Deploy run it triggered (50889450448) reached step 5 and
+  stopped at `Missing repository secrets: CLOUDFLARE_API_TOKEN
+  CLOUDFLARE_ACCOUNT_ID PLATFORM_OPERATOR_LOGIN PLATFORM_OPERATOR_PASSWORD
+  PLATFORM_OPERATOR_NAME` — the five secrets are not set yet. A first
+  self-hosted run failed at `actions/setup-python` (`mkdir: /Users/runner:
+  Permission denied` — on macOS the action hard-codes
+  `/Users/runner/hostedtoolcache`); the step was removed and the runner host's
+  python3 3.11 is used. The shared `~/.nuget/packages` on this machine is
+  ~19 GB, so no `actions/cache` step: a self-hosted runner keeps the global
+  package folder between runs.
