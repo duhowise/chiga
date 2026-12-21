@@ -4,9 +4,10 @@ One entry point: `sh scripts/ci.sh`. Every gate is a **command with a pass
 condition**, and the same script runs locally and in `.github/workflows/ci.yml`
 — the workflow calls `scripts/ci.sh`, so it cannot drift into a second
 definition. GitHub Actions runs `CHIGA_SKIP="design parity" sh scripts/ci.sh
-all`: the `design` and `parity` gates shell out to `figcraft-cli`, a local-only
-Rust dev binary with no npm or public package (CHIGA-D-109), so those two gates
-run on a workstation that has the tool and are skipped in CI.
+all` on the self-hosted Mac runner (`chiga-release`, CHIGA-D-112): the `design`
+and `parity` gates shell out to `figcraft-cli`, a local-only Rust dev binary
+with no npm or public package (CHIGA-D-109), so those two gates run on a
+workstation that has the tool and are skipped in CI.
 
 ```sh
 sh scripts/ci.sh                 # every gate, stopping at the first failure

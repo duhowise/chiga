@@ -15,6 +15,13 @@ tool (`CHIGA-D-109`) and `--var CHIGA_FIXTURE_LOAD:false` is always passed.
 Cloudflare resources are provisioned as part of the release: nothing has to be
 created by hand before the first deploy.
 
+Both `CI` and `Deploy` run on the repository's self-hosted Mac runner
+(`runs-on: [self-hosted, chiga-release]`, runner `chiga-mac-m1`): the NetWasm
+Release compile needs about 7.3 GB inside `nwc`, and the 8 GB `ubuntu-latest`
+runner a private repository gets on the free plan is shut down mid-build by
+the hosted agent (CHIGA-D-112). The runner must be online; runs stay queued
+otherwise.
+
 Add these repository secrets (Settings → Secrets and variables → Actions):
 
 | Secret | Value |
@@ -34,7 +41,8 @@ The workflow:
    are exported to `GITHUB_ENV` as `PASSPORTS_KV_ID` / `OPS_KV_ID`;
 3. renders `src/Chiga.Worker/wrangler.production.jsonc` with those ids into
    `wrangler.production.rendered.jsonc` (`scripts/render-wrangler-production.py`);
-4. builds `src/Chiga.Worker/Chiga.Worker.csproj -c Release` (NuGet cache);
+4. builds `src/Chiga.Worker/Chiga.Worker.csproj -c Release
+   -p:NetWasmOptimization=Oz` (NuGet cache);
 5. runs `scripts/preflight-deploy.py` against the rendered config and bundle;
 6. writes the three platform operator values to `$RUNNER_TEMP/chiga-secrets.json`
    (never the workspace) and runs `npx wrangler deploy --config
@@ -49,6 +57,28 @@ The workflow:
 The first run creates the Worker; tenant schema migrations apply lazily on the
 first request to each tenant's DO (Deploy step 4), and the daily cron starts on
 its own schedule.
+
+### Self-hosted runner
+
+GitHub's actions/runner (2.339.1) lives on the operator's Mac, outside the
+repository, and runs as a launchd service:
+
+```sh
+mkdir -p ~/actions-runner-chiga && cd ~/actions-runner-chiga
+curl -sSL -o runner.tar.gz \
+  https://github.com/actions/runner/releases/download/v2.339.1/actions-runner-osx-arm64-2.339.1.tar.gz
+tar xzf runner.tar.gz
+./config.sh --unattended --url https://github.com/duhowise/chiga \
+  --token <registration-token> --name chiga-mac-m1 \
+  --labels chiga-release --work _work
+./svc.sh install && ./svc.sh start && ./svc.sh status
+```
+
+`<registration-token>` comes from Settings → Actions → Runners → New
+self-hosted runner (or `POST
+/repos/duhowise/chiga/actions/runners/registration-token`).
+`./svc.sh stop && ./svc.sh uninstall && ./config.sh remove --token
+<remove-token>` removes it.
 
 ## Authenticate
 

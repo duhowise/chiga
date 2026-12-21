@@ -4846,3 +4846,53 @@ remaining CLI/API until those routes are auth-gated.
   `BLOCKER: GET /storage/kv/namespaces?per_page=100&page=1 -> HTTP 403: 10000:
   Authentication error`; the deploy workflow YAML parses and the renderer
   consumes the exported ids unchanged.
+
+## CHIGA-D-112 · Self-hosted Mac runner for CI and Deploy; workflow hygiene from NetWasm.UI
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Decision:**
+  - The NetWasm Release compile of the Worker needs ~7.3 GB of memory in
+    `nwc` alone (`Computing managed layouts`), more than the 8 GB
+    `ubuntu-latest` runner a private repository gets on the free plan: the VM
+    runs out of memory and the Hosted Compute Agent shuts the runner down
+    mid-build (`The runner has received a shutdown signal`; the run concludes
+    `failure`, not `cancelled`). Memory samples from the diagnostic workflow:
+    `nwc=7137MB` with the VM at 7,844/7,931 MB used (uncapped); `nwc=5970MB`
+    at 7,557/7,775 MB (`DOTNET_GCHeapHardLimit=0x140000000`); `nwc=7270MB` at
+    7,840/7,931 MB (3.75 GiB cap + `DOTNET_GCConserveMemory=9` +
+    `UseSharedCompilation=false`). The GC caps do not constrain `nwc` (its
+    footprint is native), the runner already carries 3 GB of swap, and a
+    10-minute control sleep job on `ubuntu-latest` succeeded — the memory is
+    the cause. GitHub larger runners are Team/Enterprise only; macOS Intel
+    hosted runners (14 GB) fit but bill at $0.062/min against the $12 monthly
+    included compute.
+  - `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` run on the
+    repository's self-hosted runner `chiga-mac-m1` — `runs-on: [self-hosted,
+    chiga-release]`, labels `self-hosted, macOS, ARM64, chiga-release`, the
+    actions/runner 2.339.1 installed at `~/actions-runner-chiga` as the
+    launchd service `actions.runner.duhowise-chiga.chiga-mac-m1`. The Worker
+    Release build takes ~25–37 min there; runs queue while the runner is
+    offline. This is why the temporary-account preview deploy (`wrangler
+    deploy --temporary`, validation only — R2 and cron triggers unavailable
+    there) is not part of the pipeline.
+  - Workflow hygiene adopted from `matengo/NetWasm.UI/.github`: NuGet cache
+    (`~/.nuget/packages`, keyed on `hashFiles('**/*.csproj')`) in CI as well
+    as Deploy; `timeout-minutes: 180` on both jobs; `DOTNET_NOLOGO` and
+    `DOTNET_CLI_TELEMETRY_OPTOUT`; the deploy build names the production
+    optimization explicitly (`-p:NetWasmOptimization=Oz`). The CI gate list is
+    unchanged (`CHIGA_SKIP: design parity`, 39 of 41 gates).
+  - **Divergences recorded:** CI no longer runs on a GitHub-hosted runner;
+    `docs/product/production-runbook.md` documents the runner setup and
+    removal. The 5 repository secrets are unchanged
+    (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+    `PLATFORM_OPERATOR_LOGIN`, `PLATFORM_OPERATOR_PASSWORD`,
+    `PLATFORM_OPERATOR_NAME`); the Workers Paid plan is required (4.12 MiB
+    gzip bundle vs the 3 MB Free limit).
+- **Evidence:** diagnostic runs 50841325659 (uncapped), 50843233764 (5 GiB
+  cap), 50880788263 (3.75 GiB cap) — each ends `##[error] The runner has
+  received a shutdown signal` right after the `nwc=71xxMB` sample; the
+  10-minute control job in 50841325659 completed `success`; runner
+  `chiga-mac-m1` listed online with labels `self-hosted, macOS, ARM64,
+  chiga-release`; both workflow YAML files parse; CI run 50882752127 started
+  on `chiga-mac-m1`.
