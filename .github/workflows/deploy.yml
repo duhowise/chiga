@@ -84,13 +84,8 @@ jobs:
       - name: Render the production config from the KV ids
         run: python3 scripts/render-wrangler-production.py
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-${{ runner.os }}-
-
+      # No actions/cache: the self-hosted runner keeps ~/.nuget/packages
+      # between runs (and the shared folder is far over the 10 GB cache limit).
       - name: Build the Worker (Release, Oz)
         run: dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release -p:NetWasmOptimization=Oz --nologo
 

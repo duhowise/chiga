@@ -4876,12 +4876,14 @@ remaining CLI/API until those routes are auth-gated.
     offline. This is why the temporary-account preview deploy (`wrangler
     deploy --temporary`, validation only — R2 and cron triggers unavailable
     there) is not part of the pipeline.
-  - Workflow hygiene adopted from `matengo/NetWasm.UI/.github`: NuGet cache
-    (`~/.nuget/packages`, keyed on `hashFiles('**/*.csproj')`) in CI as well
-    as Deploy; `timeout-minutes: 180` on both jobs; `DOTNET_NOLOGO` and
+  - Workflow hygiene adopted from `matengo/NetWasm.UI/.github`:
+    `timeout-minutes: 180` on both jobs; `DOTNET_NOLOGO` and
     `DOTNET_CLI_TELEMETRY_OPTOUT`; the deploy build names the production
-    optimization explicitly (`-p:NetWasmOptimization=Oz`). The CI gate list is
-    unchanged (`CHIGA_SKIP: design parity`, 39 of 41 gates).
+    optimization explicitly (`-p:NetWasmOptimization=Oz`). Their NuGet
+    `actions/cache` step is deliberately **not** used: the self-hosted runner
+    keeps the global package folder between runs and this machine's
+    `~/.nuget/packages` is ~19 GB, over the 10 GB cache limit. The CI gate
+    list is unchanged (`CHIGA_SKIP: design parity`, 39 of 41 gates).
   - **Divergences recorded:** CI no longer runs on a GitHub-hosted runner;
     `docs/product/production-runbook.md` documents the runner setup and
     removal. The 5 repository secrets are unchanged
