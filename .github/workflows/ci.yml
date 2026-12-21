@@ -3,6 +3,9 @@ name: CI
 # Every gate is a command with a pass condition. `scripts/ci.sh` is that list,
 # so a local run and a CI run prove the same thing — a workflow that repeats the
 # commands inline is a second definition waiting to drift.
+#
+# CI runs every gate except `design` and `parity`: they need `figcraft-cli`, a
+# local-only Rust dev binary with no npm/public distribution (CHIGA-D-109).
 
 on:
   push:
@@ -16,7 +19,7 @@ concurrency:
 
 jobs:
   gates:
-    name: Chiga · format · build · test · design · copy · ui · acceptance · backup · runtime
+    name: Chiga · format · build · test · copy · ui · acceptance · backup · runtime
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,11 +36,10 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install the FigCraft CLI
-        run: npm install --global figcraft-cli@0.20.0
-
       - name: Install UI test dependencies
         run: npm ci --prefix tests/ui
 
       - name: Run every Chiga gate
+        env:
+          CHIGA_SKIP: design parity
         run: sh scripts/ci.sh all

@@ -4,6 +4,9 @@
 #   sh scripts/ci.sh              # everything
 #   sh scripts/ci.sh test         # one gate (see the case below)
 #   sh scripts/ci.sh --keep-going # run every gate and report every failure
+#   CHIGA_SKIP="design parity" sh scripts/ci.sh all
+#                                 # skip named gates (GitHub Actions skips the
+#                                 # two figcraft-cli gates — CHIGA-D-109)
 #
 # A gate is a command with a pass condition, never a claim. The script stops at
 # the first failure and names it, so a red run names its own cause.
@@ -21,12 +24,32 @@ for arg in "$@"; do
     esac
 done
 
+if [ "$GATE" != "all" ]; then
+    case " ${CHIGA_SKIP:-} " in
+        *" $GATE "*)
+            printf 'skip  %s (CHIGA_SKIP)\n' "$GATE"
+            exit 0
+            ;;
+    esac
+fi
+
 FAILED=""
 PASSED=""
+SKIPPED=""
+SKIPPED_IDS=""
 
 gate() {
     name="$1"
     shift
+    id="${name%% · *}"
+    case " ${CHIGA_SKIP:-} " in
+        *" $id "*)
+            SKIPPED="$SKIPPED $name"
+            SKIPPED_IDS="$SKIPPED_IDS $id"
+            printf '\n=== %s ===\n  skip  %s (CHIGA_SKIP)\n' "$name" "$id"
+            return 0
+            ;;
+    esac
     printf '\n=== %s ===\n' "$name"
     if "$@"; then
         PASSED="$PASSED $name"
@@ -44,6 +67,7 @@ gate() {
 report() {
     printf '\n--- gates ---\n'
     [ -n "$PASSED" ] && printf 'passed:%s\n' "$PASSED"
+    [ -n "$SKIPPED" ] && printf 'skipped:%s\n' "$SKIPPED"
     if [ -n "$FAILED" ]; then
         printf 'failed:%s\n' "$FAILED"
     else
@@ -305,7 +329,11 @@ case "$GATE" in
         gate "backup-admin · export/import fresh object, retention gate, audit export" backup_admin_smoke
         report
         [ -z "$FAILED" ] || exit 1
-        printf '\nall gates green\n'
+        if [ -n "$SKIPPED_IDS" ]; then
+            printf '\nall gates green (skipped:%s)\n' "$SKIPPED_IDS"
+        else
+            printf '\nall gates green\n'
+        fi
         ;;
     *)
         printf 'unknown gate: %s (build, test, format, design, copy, parity, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, passport, ops, telemetry, backup-admin, all)\n' "$GATE" >&2

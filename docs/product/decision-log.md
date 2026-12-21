@@ -4721,3 +4721,29 @@ remaining CLI/API until those routes are auth-gated.
   copy 1258 state words · 133 refusal literals · 0 findings, parity 137 frames
   · 123 records · 1346 verdict rows · 198 renders, ui contract 291 routes +
   20/20 jsdom tests, acceptance 35 checks).
+
+## CHIGA-D-109 · CI drops the npm FigCraft install; `design` and `parity` are local-only gates
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Decision:**
+  - `.github/workflows/ci.yml` no longer runs `npm install --global
+    figcraft-cli@0.20.0`: there is no `figcraft-cli` package on the npm
+    registry (E404 on the first push run), no matching crates.io crate and no
+    public release. `figcraft-cli` 0.20.0 is a local-only Rust binary
+    (`~/.local/bin/figcraft-cli`) used to validate design work; deployment
+    never needs it — `dotnet build` and `wrangler deploy` do not call it.
+  - `scripts/ci.sh` gains `CHIGA_SKIP` (space-separated gate ids taken from the
+    label before ` · `): a skipped gate prints `skip  <id> (CHIGA_SKIP)`, is
+    listed under `skipped:` in the report, and the run ends with `all gates
+    green (skipped: design parity)` rather than claiming the full 41.
+  - GitHub Actions runs `CHIGA_SKIP: design parity` with `sh scripts/ci.sh
+    all` — 39 of 41 gates in CI. The `design` and `parity` gates stay in the
+    `all` list and run on any workstation with `figcraft-cli` on `PATH`; they
+    are marked local-only in `docs/product/ci-gates.md`, alongside the browser
+    checks already outside the gate set (`CHIGA-D-105`).
+- **Evidence:** `sh -n scripts/ci.sh`; `CHIGA_SKIP="design parity" sh
+  scripts/ci.sh design` → `skip  design (CHIGA_SKIP)`; `CHIGA_SKIP="design
+  parity" sh scripts/ci.sh copy` → `ok` (unskipped gates still run); the
+  workflow YAML parses; a plain `sh scripts/ci.sh all` still runs all 41 gates
+  (last full run: `fb0286a`, `all gates green`).
