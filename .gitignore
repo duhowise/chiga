@@ -8,3 +8,5 @@ build.json
 wrangler.production.rendered.jsonc
 dist/
 deploy.log
+__pycache__/
+*.pyc
