@@ -39,7 +39,10 @@ jobs:
     name: Chiga · build · preflight · deploy · verify
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PLATFORM_OPERATOR_LOGIN: ${{ secrets.PLATFORM_OPERATOR_LOGIN }}
@@ -85,11 +88,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('src/**/*.csproj') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - name: Build the Worker (Release)
-        run: dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release --nologo
+      - name: Build the Worker (Release, Oz)
+        run: dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release -p:NetWasmOptimization=Oz --nologo
 
       - name: Preflight the production config and bundle
         run: python3 scripts/preflight-deploy.py --config src/Chiga.Worker/wrangler.production.rendered.jsonc
