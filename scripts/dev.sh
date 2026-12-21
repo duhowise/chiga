@@ -34,7 +34,7 @@ STATE_DIR=${CHIGA_STATE_DIR:-$ROOT/src/Chiga.Worker/.wrangler/state}
 mkdir -p "$STATE_DIR"
 
 if [ "${CHIGA_LOAD_FIXTURE:-1}" != "0" ]; then
-    CHIGA_BASE_URL="http://$HOST:$PORT" node "$ROOT/scripts/container-seed.mjs" &
+    CHIGA_BASE_URL="http://$HOST:$PORT" node "$ROOT/scripts/seed-local.mjs" &
 fi
 
 PLATFORM_LOGIN=${PLATFORM_OPERATOR_LOGIN:-platform@nsuosika.local}

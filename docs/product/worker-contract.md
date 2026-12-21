@@ -2780,9 +2780,7 @@ node scripts/smoke-telemetry.mjs
 node scripts/smoke-backup-admin.mjs
 python3 scripts/ui-contract.py
 node scripts/run-ui-tests.mjs
-python3 scripts/parity-audit.py
 python3 scripts/copy-audit.py
-python3 scripts/design-gate.py
 sh scripts/ci.sh all
 ```
 
@@ -2794,7 +2792,7 @@ is missing or stale, then runs `npx --yes wrangler dev` in
 `src/Chiga.Worker` against `wrangler.jsonc` on `http://127.0.0.1:8787`
 (`CHIGA_PORT` overrides the port, `CHIGA_STATE_DIR` overrides
 `src/Chiga.Worker/.wrangler/state`), and seeds the fixture and demo accounts
-with `scripts/container-seed.mjs` once `/health` answers. `dotnet build
+with `scripts/seed-local.mjs` once `/health` answers. `dotnet build
 src/Chiga.Worker/Chiga.Worker.csproj -t:WranglerDev` is the SharpFlare MSBuild
 equivalent of the run step; `dotnet run` is not applicable to the wasm worker
 (`NWSDK052`, no `index.html`). `wrangler.jsonc`'s `build.command` rebuilds the
@@ -2802,25 +2800,6 @@ worker on changes to the watched worker C# files (`Chiga.Core` edits need a
 manual `dotnet build` and restart); `public/` assets are served live. Local Durable Object SQLite, KV, R2 and queue state
 lives under `.wrangler/state`. Full commands and settings are in
 [`docs/product/local-dev.md`](local-dev.md).
-
-### Local container (Podman Compose)
-
-For a one-command local stack, `./scripts/podman-up.sh` builds the SharpFlare
-worker bundle on the host when it is missing or stale (the NetWasm compiler
-needs host memory beyond a default Podman machine's cap), then runs
-`podman compose up -d --build` to serve the shell and API on
-`http://127.0.0.1:8787` (override the host port with `CHIGA_PORT=8799`). The
-runtime `Containerfile` is Node 22 + Wrangler 4.176.0 with the prebuilt
-`build/worker` bundle; no .NET SDK runs in the container. The `chiga` service
-persists tenant SQLite, R2/KV and queue state in the `chiga-state` volume at
-`/data`, waits for `/health`, and by default seeds the Ashaiman Tuesday fixture
-on startup (`CHIGA_LOAD_FIXTURE=0` disables it), stores the fixture day in
-tenant meta `business_date`, and bootstraps the owner plus supervisor, QA and
-accountant demo accounts idempotently. Run the host acceptance
-against it with
-`python3 scripts/assert-day.py --acceptance --base-url http://127.0.0.1:8787 --tenant ashaiman`
-(35 checked · 0 failed · 0 not evaluable). Full commands and settings are in
-[`docs/product/local-container.md`](local-container.md).
 
 The tenant smoke starts `wrangler dev` on a free port with a temporary
 persistence directory, then asserts worker health, migrations, tenant isolation,

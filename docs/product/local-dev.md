@@ -6,8 +6,6 @@ hosts it. There is no Kestrel/ASP.NET process, and `dotnet run` is not the run
 path — NetWasm's `dotnet run` expects a browser page with an `index.html` and
 exits with `NWSDK052` for this worker.
 
-For the containerized version, see [`local-container.md`](local-container.md).
-
 ## Start
 
 ```sh
@@ -22,7 +20,7 @@ The script:
 2. runs `npx --yes wrangler dev` in `src/Chiga.Worker` against `wrangler.jsonc`
    on `http://127.0.0.1:8787`, with local state under
    `src/Chiga.Worker/.wrangler/state`;
-3. runs [`scripts/container-seed.mjs`](../../scripts/container-seed.mjs) once
+3. runs [`scripts/seed-local.mjs`](../../scripts/seed-local.mjs) once
    `/health` answers: loads the Ashaiman Tuesday fixture, stores
    `business_date`, bootstraps the owner, creates the supervisor/QA/accountant
    demo accounts and copies the 21 fixture customers.

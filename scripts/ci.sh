@@ -4,9 +4,8 @@
 #   sh scripts/ci.sh              # everything
 #   sh scripts/ci.sh test         # one gate (see the case below)
 #   sh scripts/ci.sh --keep-going # run every gate and report every failure
-#   CHIGA_SKIP="design parity" sh scripts/ci.sh all
-#                                 # skip named gates (GitHub Actions skips the
-#                                 # two figcraft-cli gates — CHIGA-D-109)
+#   CHIGA_SKIP="access tenant" sh scripts/ci.sh all
+#                                 # skip named gates
 #
 # A gate is a command with a pass condition, never a claim. The script stops at
 # the first failure and names it, so a red run names its own cause.
@@ -89,16 +88,8 @@ format_dotnet() {
     dotnet format Chiga.slnx --verify-no-changes --no-restore
 }
 
-design_gate() {
-    python3 scripts/design-gate.py design
-}
-
 copy_gate() {
     python3 scripts/copy-audit.py
-}
-
-parity_gate() {
-    python3 scripts/parity-audit.py
 }
 
 ui_gate() {
@@ -247,9 +238,7 @@ case "$GATE" in
     build) build_solution ;;
     test) test_dotnet ;;
     format) format_dotnet ;;
-    design) design_gate ;;
     copy) copy_gate ;;
-    parity) parity_gate ;;
     ui) ui_gate ;;
     acceptance) acceptance_gate ;;
     backup) backup_gate ;;
@@ -289,9 +278,7 @@ case "$GATE" in
         gate "build · Chiga.slnx" build_solution
         gate "format · dotnet format --verify-no-changes" format_dotnet
         gate "test · xUnit" test_dotnet
-        gate "design · identities, audit, measure, overlap" design_gate
         gate "copy · operator-visible state words" copy_gate
-        gate "parity · design frame parity records" parity_gate
         gate "acceptance · Ashaiman Tuesday 35 checks in a fresh tenant" acceptance_gate
         gate "backup · R2 backup/restore smoke" backup_gate
         gate "tenant · DO migrations, isolation, queue, websocket, cron" tenant_smoke
@@ -336,7 +323,7 @@ case "$GATE" in
         fi
         ;;
     *)
-        printf 'unknown gate: %s (build, test, format, design, copy, parity, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, passport, ops, telemetry, backup-admin, all)\n' "$GATE" >&2
+        printf 'unknown gate: %s (build, test, format, copy, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, passport, ops, telemetry, backup-admin, all)\n' "$GATE" >&2
         exit 2
         ;;
 esac

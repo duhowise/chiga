@@ -5077,6 +5077,55 @@ remaining CLI/API until those routes are auth-gated.
     documented fallback; switching back is only a `runs-on:` change.
 - **Evidence:** both workflow files parse with `yaml.safe_load`; the OOM
   baseline is `CHIGA-D-112`'s diagnostic runs (nwc 7183 MB, 7835/7931 MB used
-  on the 8 GB runner, 3 GB swap). The first hosted-Linux CI run after this
-  commit (build gate on ubuntu-latest with the swap step, then the 40 gates
-  and the `worker-bundle` upload) is the proof that the compile fits.
+  on the 8 GB runner, 3 GB swap). The first hosted-Linux CI runs did **not**
+  survive: CI 50915052552 (`dd9dcf7`) installed the 8 GB swap (`free -h`:
+  `Mem 7.7Gi`, `Swap 8.0Gi 0B 8.0Gi`) and the hosted VM was shut down at
+  22:41:20Z, 8m47s into the build gate. Diagnostic run 50917285448
+  (`.github/workflows/diag-netwasm-linux.yml`, branch `diag/netwasm-linux`,
+  Worker-only build with `-m:1` and `NetWasmOptimizerConverge=false`, 10 s
+  memory samples): box `Mem: 7931`, swap `8191`; `nwc` grew to ~7.3 GB RSS
+  while swap filled to `8191` MB (avail 72 MB) — shutdown at 22:51:56Z, ~8 min
+  in, still growing. **8 GB RAM + 8 GB swap cannot hold the NetWasm Release
+  compile.** Options recorded: public repo → hosted `ubuntu-latest` 16 GB,
+  a paid larger runner (Team/Enterprise), or a self-hosted machine with
+  ≥ 24 GB.
+
+## CHIGA-D-117 · Drop the container stack and the FigCraft design pipeline
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Context:** the operator asked to drop the Docker/container files and
+  other files not required to deploy the product to Cloudflare. Nothing in the
+  repo diet affects the NetWasm compile's memory (it reads `src/Chiga.Core` +
+  `src/Chiga.Worker` only — `CHIGA-D-116` diagnostics); the cleanup is about
+  keeping the repository limited to the product, its gates and the deploy
+  pipeline.
+- **Decision:**
+  - Removed the local container stack: `Containerfile`, `compose.yaml`,
+    `.containerignore`, `.dockerignore`, `scripts/podman-up.sh`,
+    `scripts/container-entrypoint.sh`, `docs/product/local-container.md`.
+    `scripts/container-seed.mjs` is renamed `scripts/seed-local.mjs` (the
+    host dev stack `scripts/dev.sh` still uses it).
+  - Removed the FigCraft design pipeline: `designs/` (`build.py`,
+    `measure.py`, `overlap.py`, `nsuosika.figcraft`, `renders/`),
+    `heights.json`, `scripts/design-gate.py`, `scripts/parity-audit.py`,
+    `docs/product/parity/`, `docs/product/design-pipeline.md`, and the
+    `design` and `parity` gates in `scripts/ci.sh` (39 gates remain; CI no
+    longer sets `CHIGA_SKIP`).
+  - Docs updated for the removal: `ci-gates.md` (gate table, `UI gate scope`,
+    runtime prerequisites), `worker-contract.md` (local host dev only, no
+    Podman section, no parity command), `local-dev.md`,
+    `production-runbook.md`.
+  - Kept: `src/`, `tests/` (xUnit + jsdom), the smoke scripts and the other
+    gates, `.github/workflows/`, `scripts/{ci.sh,preflight-deploy.py,
+    render-wrangler-production.py,ensure-cloudflare-resources.py}` and the
+    product docs.
+- **Evidence:** `git rm` removed 275 tracked files (designs, renders, parity
+  records, container stack); `sh -n scripts/ci.sh` clean, 39 `gate "…"`
+  entries left (was 41); `sh scripts/ci.sh copy` → `copy audit holds — 0
+  protocol words · 0 error codes · 0 sentences in operator copy`;
+  `grep -rn 'design-gate|parity-audit|designs/|figcraft|local-container|
+  podman|Containerfile|compose.yaml|container-seed'` in `scripts`, `.github`,
+  `tests`, `src` returns nothing (remaining hits are the decision log and the
+  historical `build-plan.md`/`status.md`/`ci-gates.md` evidence sections);
+  `ci.yml`/`deploy.yml` still parse with `yaml.safe_load`.

@@ -14,8 +14,8 @@ upload the bundle it tested as the `worker-bundle` artifact, and the Deploy
 that follows downloads that artifact instead of compiling the Worker again;
 only `workflow_dispatch` builds the Worker itself. It deploys
 `wrangler.production.jsonc` (rendered with the account's KV ids), never the
-local `wrangler.jsonc`. No gate installs a FigCraft tool (`CHIGA-D-109`) and
-`--var CHIGA_FIXTURE_LOAD:false` is always passed. Cloudflare resources are
+local `wrangler.jsonc`. `--var CHIGA_FIXTURE_LOAD:false` is always passed.
+Cloudflare resources are
 provisioned as part of the release: nothing has to be created by hand before
 the first deploy.
 

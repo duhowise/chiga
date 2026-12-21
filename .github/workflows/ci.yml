@@ -4,9 +4,6 @@ name: CI
 # so a local run and a CI run prove the same thing — a workflow that repeats the
 # commands inline is a second definition waiting to drift.
 #
-# CI runs every gate except `design` and `parity`: they need `figcraft-cli`, a
-# local-only Rust dev binary with no npm/public distribution (CHIGA-D-109).
-#
 # Build once: on a push to main the job uploads the Worker bundle it tested as
 # the `worker-bundle` artifact; Deploy (workflow_run) downloads that bundle
 # and deploys it without rebuilding the Worker (CHIGA-D-115).
@@ -60,8 +57,6 @@ jobs:
         run: npm ci --prefix tests/ui
 
       - name: Run every Chiga gate
-        env:
-          CHIGA_SKIP: design parity
         run: sh scripts/ci.sh all
 
       # The gates just built and exercised this exact bundle; Deploy hands it

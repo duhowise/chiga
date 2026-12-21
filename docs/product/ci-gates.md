@@ -3,13 +3,12 @@
 One entry point: `sh scripts/ci.sh`. Every gate is a **command with a pass
 condition**, and the same script runs locally and in `.github/workflows/ci.yml`
 — the workflow calls `scripts/ci.sh`, so it cannot drift into a second
-definition. GitHub Actions runs `CHIGA_SKIP="design parity" sh scripts/ci.sh
-all` on GitHub-hosted `ubuntu-latest`, adding an 8 GB swap file for the
-NetWasm Release compile (CHIGA-D-116; the self-hosted Mac runner of
-CHIGA-D-112 stays as a fallback): the `design`
-and `parity` gates shell out to `figcraft-cli`, a local-only Rust dev binary
-with no npm or public package (CHIGA-D-109), so those two gates run on a
-workstation that has the tool and are skipped in CI.
+definition. GitHub Actions runs `sh scripts/ci.sh all` on GitHub-hosted
+`ubuntu-latest`, adding an 8 GB swap file for the NetWasm Release compile
+(CHIGA-D-116; the self-hosted Mac runner of CHIGA-D-112 stays as a fallback).
+The former `design` and `parity` gates — FigCraft designs, renders and parity
+records checked by a local-only `figcraft-cli` binary — were removed with the
+design pipeline in CHIGA-D-117.
 
 On a push to `main` the workflow then uploads the Worker bundle those gates
 built and exercised (`src/Chiga.Worker/build/worker`) as the `worker-bundle`
@@ -19,10 +18,10 @@ artifact (retained 3 days); `deploy.yml` downloads that artifact on its
 ```sh
 sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure
-CHIGA_SKIP="design parity" sh scripts/ci.sh all   # skip the named gates (CI)
-sh scripts/ci.sh test            # one gate (build, test, format, design, copy,
+CHIGA_SKIP="access tenant" sh scripts/ci.sh all   # skip the named gates
+sh scripts/ci.sh test            # one gate (build, test, format, copy,
                                  # acceptance, backup, tenant, access, configuration,
-                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, ui, passport, ops, telemetry, backup-admin, parity)
+                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, ui, passport, ops, telemetry, backup-admin)
 ```
 
 A red run names the gate that failed and prints it in the summary, so nobody has
@@ -35,7 +34,6 @@ to read a wall of output to find the one line that matters.
 | build | `dotnet build Chiga.slnx -c Release` | 0 warnings, 0 errors (the worker's Debug profile exceeds the NetWasm 2 GiB buffer — CHIGA-D-096) |
 | format | `dotnet format Chiga.slnx --verify-no-changes --no-restore` | no diff (after build/restore) |
 | test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 175 tests, 0 failed |
-| design | `python3 scripts/design-gate.py design` | 651 identities hold; 137 frames audited per frame with `design.assert --failOn high`, 0 findings; 137 heights in sync; no painted overlap (local-only — needs `figcraft-cli`; skipped in CI) |
 | copy | `python3 scripts/copy-audit.py` | 1258 state words, 133 refusal literals, 0 findings |
 | acceptance | `node scripts/run-acceptance.mjs` | fresh `workerd` temp tenant: fixture loads, 35 checked · 0 failed · 0 not evaluable, live unreadable/untied refusals leave the day intact |
 | backup | `node scripts/smoke-backup.mjs` | fresh `workerd`: fixture day loaded, R2 backup schema 28, metadata + fixture readable after restore, schema 28/0 · 96 tables, second tenant isolated |
@@ -73,7 +71,6 @@ to read a wall of output to find the one line that matters.
 | telemetry | `node scripts/smoke-telemetry.mjs` | fresh `workerd`: onboarding, supervisor/QA/rider accounts, one planned run `R-0411` on `M-01`; telemetry auth (`401` anonymous, `403` rider, `200` owner/supervisor/QA) and empty check; queue role/CSRF/malformed gates; WebSocket `/telemetry/connect` (`401` anonymous, `403` rider, `101` supervisor) accepts `EV-0042` 495 bags, rejects its duplicate with `Telemetry · duplicate`, accepts `EV-0043` 30.5 kg with `filmGramsPerBag: 61.62`, refuses an unknown channel with `Telemetry · channel invalid`; queue `POST /telemetry/events` accepts two pulse events and a queued duplicate (`202`), the DO sweep records `4 accepted + 2 duplicate = 6 events`; tenant read returns film g/bag 61.62, norm 60.00, deviation 2.70%, `Flagged`, pulses 12,450/8,920, checks holding; platform `GET /api/v1/ops/telemetry` returns 6 rows in channel order and one derivation with no `GH¢`/minor/amount/customer token; schema 28/0 · 96 tables |
 
 | backup-admin | `node scripts/smoke-backup-admin.mjs` | fresh `workerd`: blank retention refuses purge and import (`409 Retention · not configured`), six 72-month classes allow the purge gate (`Retention gate · no rows removed`), export format 2 carries 96 tables and a 64-hex checksum, audit export JSON `AUD-0001` and CSV attachment with checksum/rows headers and `422 Audit export · format invalid`, platform `GET /api/v1/ops/backup` verified row and both identity checks, tampered/wrong-tenant/blank imports refused, fresh-object import preserves both identities and reports schema 28/0 · 96 tables · SQLite 1164 KB |
-| parity | `python3 scripts/parity-audit.py` | 137 design frames covered; 123 parity records; current frame ids and existing renders in every `**Frames:**` line; 1346 verdict rows all present/divergence; 0 missing/invented rows (local-only — needs `figcraft-cli`; skipped in CI) |
 ## Acceptance gate — the 35 checks
 
 `scripts/assert-day.py --acceptance` reads the figures back from the tenant
@@ -751,19 +748,7 @@ through run `R-0411` and the QA release gate, then:
 
 It prints `CONSIGNMENT SMOKE PASS`.
 
-## Parity and accessibility gate scope
-
-`scripts/parity-audit.py` reads `designs/nsuosika.figcraft` through
-`figcraft-cli info --json` and checks every parity record under
-`docs/product/parity/`:
-
-- every `**Frames:**` entry names a real design frame, the current frame id and
-  an existing `designs/renders/*.png`; every one of the 126 frames is covered;
-- every record has a `## Verdict` table whose rows start with `present` or
-  `divergence` — never `missing` or `invented` — and explicit `Missing` and
-  `Invented` notes;
-- every referenced render path exists. It rejects stale ids, uncovered frames,
-  absent renders, missing verdict rows and missing/invented rows.
+## UI gate scope
 
 The `ui` gate replaces the removed browser suite (CHIGA-D-105). It has two
 parts. `python3 scripts/ui-contract.py` is the static client ↔ worker audit:
@@ -786,10 +771,6 @@ handset vault — recorded in CHIGA-D-105.
 # Runtime prerequisites
 
 - .NET SDK 10.0.405; Node 22; Python 3.11.
-- `figcraft-cli` 0.20.0 — the FigCraft headless engine, a local-only Rust
-  binary (not on npm or any public registry), needed only by the `design` and
-  `parity` gates, never by deployment. Install it on `PATH` to run those two
-  gates locally; GitHub Actions skips them with `CHIGA_SKIP="design parity"`.
 - `wrangler` 4.176.0 via `npx --yes`; the smoke harnesses start `workerd` on a
   free port with a temporary `--persist-to` directory and clean it up. No
   container daemon is required.
