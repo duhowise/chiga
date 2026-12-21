@@ -10,7 +10,7 @@ sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure
 sh scripts/ci.sh test            # one gate (build, test, format, design, copy,
                                  # acceptance, backup, tenant, access, configuration,
-                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, rider, ui, passport, ops, telemetry, backup-admin, parity)
+                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, ui, passport, ops, telemetry, backup-admin, parity)
 ```
 
 A red run names the gate that failed and prints it in the summary, so nobody has
@@ -52,6 +52,8 @@ to read a wall of output to find the one line that matters.
 | close | `node scripts/smoke-close.mjs` | fresh `workerd`: strict day auth vs legacy fixture read, accountant role/CSRF gates, accepted difference from locked cash book, frame 04 identities/blockers, close/reopen attempts, proof, signature prepare/approve separation, 31-day period close/return filing, period snapshot/reopen/revision, frame 67 audit proof/projections/role gates, backup/restore audit trail and blocked `T-1201-A` close refusal; schema 28/0 · 96 tables |
 | reporting | `node scripts/smoke-reporting.mjs` | fresh `workerd`: owner view positions 424340/537500/24000 and net 295180, role gates, ledger accounts 9 with `1200` rows/controls/empty note, trial balance 9 accounts `12,606.60` both sides with `v3` seven-rule map/checks, statements `9,858.40` balance and `5,375.00` cash flow, HTML/CSV/PDF report documents with `%PDF-1.4`/disposition/totals parity, signature readback and closed-period status; schema 28/0 · 96 tables |
 | payroll | `node scripts/smoke-payroll.mjs` | fresh `workerd`: staff register, daily/monthly terms, advances, payroll run posting gross/net/deductions/employer cost and `409 Payroll · already posted`; schema 28/0 · 96 tables |
+| extensions | `node scripts/smoke-extensions.mjs` | fresh `workerd`: returnables deposit/return/forfeit, recurring occurrences, fixed-asset depreciation, loan repayment; pricing floor refusal and supervisor override; PAYE/corporate filings; management reports and P&L/BS/CF documents; statement import provenance, dedupe, match, accept/reject and refusals; replenishment dashboard, purchase order create/send/receive, goods received and refusals; login lockout and platform tenant edit/suspend/resume |
+| consignment | `node scripts/smoke-consignment.mjs` | fresh `workerd`: released batch sent on consignment (custody 20 · depot 469 · receivables 0), settlement 6 → invoice `CON-0001-S1` 72.00 and debtors 72.00, return 4 → outstanding 10 and custody 10, aging 10 bags 120.00, over-return `422 Consignment · quantity exceeds custody`, list/read refusals |
 | rider | `node scripts/smoke-rider.mjs` | fresh `workerd`: rider account link and permissions, linked rider's today trip (`12 stops`, Tema stop 7 limit `200.00` / available `56.00`), cash/MoMo/skip captures, offline 12-bag credit pending `CR-0001` (`144.00`, over limit `88.00`, not served), duplicate replay and stop lock, auth/CSRF/malformed/validation refusals; sync queue with unsupported `clientVersion` pause writing nothing, sync recording two events and replaying `duplicate:2`, a second-device conflict kept as one `stop_outcome_conflict` suggestion, device list (`Dispatch.Riders.Write` / `Dispatch.LoadOut.Read` bridge), supervisor revoke + rider wipe ack (`Wiped`, re-register `422`, revoke again `409`), owner no-wipe revoke and final 3-device totals; schema 28/0 · 96 tables |
 | ui | `python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs` | contract audit: 291 worker routes vs 132 static + 53 templated client paths (5 dynamic call sites) all matched; 69 rail items and 50 `SCREENS` entries resolve both ways (3 rider phone tabs drawn by the shell); 31 `hasGrant` permissions exist in `AccessCatalog`; 127 posted body keys are `*Request` properties; jsdom (no browser, no server): 20 tests render the real `screens.js` for opening balances, statement imports, replenishment, finance, tax filings, payroll, consignments, returnables, pricing guardrails, management reports and the platform tenant admin screen (registry, detail, suspend/resume, edit, refusal) — stats, tables, empty states, exact POST/PUT bodies, per-grant card gating and the refusal banner |
 | passport | `node scripts/smoke-passport.mjs` | fresh `workerd`: released batch passport JSON with the 15 allow-listed fields, KV `miss` then `hit`, no cost/money/cash/credit/bags/`GH¢` token; public HTML page with no script; unknown batch `404 Passport · not found`; QA recall `RC-0001` invalidates KV (`miss`) and the next JSON/HTML read is `Recalled` with `Do not sell · return to the shop`; schema 28/0 · 96 tables |
@@ -511,8 +513,9 @@ ledger; owner view (`Bags and money check out`, checked `HH:mm` ready-to-close,
 positions `424340`/`537500`/`24000`, production `1000`/`22`/`978`, net
 `295180`, all blockers clear); owner ledger/trial-balance refusals `403` and
 accountant overview `403`; supervisor reports/trial-balance `403`; catalogue
-`3 report documents` / `Reports · 1 December 2026` / three document kinds and
-invalid date `422`; ledger accounts `9`, account `1200` rows `INV-0891` /
+`6 report documents` / `Reports · 1 December 2026` / six document kinds
+(customer statement, day-close pack, trial balance, profit and loss, balance
+sheet, cash flow) and invalid date `422`; ledger accounts `9`, account `1200` rows `INV-0891` /
 `INV-0892`, `All 2`, closing `240.00`, controls `Sum of open items` `240.00`
 and `7 days`, empty `2200` note and unknown `9999` `404`; trial balance `9`
 accounts, debits = credits `1260660`, difference `0`, `Balanced`, mapping `v3`
@@ -678,6 +681,64 @@ object:
    `GET /api/v1/ops/backup` reports the restored tenant `Verified` with
    `6 of 6 set` and both checks holding. It prints `BACKUP ADMIN SMOKE PASS`.
 
+## Extensions smoke scope
+
+`scripts/smoke-extensions.mjs` runs one fresh `workerd` tenant through the
+modules that were xUnit-only before R-54, with a real role for each write:
+owner (setup, guardrail, statement imports, platform tenant admin), accountant
+(`Cash.CashBook.Write`, `Reporting.TaxReturn.*`, `Reporting.TrialBalance.Read`,
+`Reporting.Statements.Read`), supervisor (`Stock.GoodsReceived.Write`,
+`Dispatch.LoadOut.Write`).
+
+1. Returnables: bottle deposit `DEP-0001` 500.00, return of 6 of 10 with 2
+   missing forfeiting 100.00; the summary keeps one other container with the
+   customer and 100.00 deposit held.
+2. Finance: recurring rent `REC-0001` 200.00 posted once and refused 409;
+   fixed asset 1,200.00 depreciated 100.00 with 409 on repeat; loan 1,000.00
+   at 12% over 2 months, installment 1 paid and repeat 409.
+3. Pricing guardrails: floor 10.00 / ceiling 15.00; a supervisor override at
+   9.00 is accepted as `pending`.
+4. Tax breadth: PAYE return read for 2026-12; corporate return at 25% filed
+   once and duplicate 409.
+5. Management reports: cost trend, route margin, open variances and the three
+   `/reports/documents/*` documents (profit and loss, balance sheet, cash
+   flow); accountant trial balance difference 0 and statements net −210.00
+   with balanced balance sheet and cash flow.
+6. Statement imports: `STMT-0001` imports two lines, dedupes on re-import,
+   matches line 1 to `DEP-0001`, accepts the unmatched line as `SI-0002`,
+   refuses a repeat accept 409; batch `STMT-0003` (shared sequence with the
+   posted `SI-` movement) rejects line 1 with a reason, refuses accepting a
+   rejected line 409, unknown batch 404.
+7. Replenishment: supplier `SUP-FILM`, film cover 50 kg / 7 days; owner
+   setting 403 and missing CSRF 403; dashboard low at 0 kg on 10 Dec; `PO-0001`
+   draft, duplicate 409, sent, `GR-NOPE` 422, goods received `GR-0002` 100 kg
+   film, receive → received; dashboard covered at 100 kg; order list/read and
+   404.
+8. Security: five bad sign-ins then `429 Credentials · locked`; platform
+   operator edits the tenant `{ name, plan }`, suspends (shop request
+   `403 Tenant · suspended`) and resumes.
+
+It prints `EXTENSIONS SMOKE PASS`.
+
+## Consignment smoke scope
+
+`scripts/smoke-consignment.mjs` starts fresh `workerd`, onboards a shop,
+creates a supervisor and a QA user, releases batch `B-0412-A` (489 good bags)
+through run `R-0411` and the QA release gate, then:
+
+1. Owner send is refused `403 Access · not permitted`; the empty list is 0.
+2. Supervisor sends `CON-0001` 20 bags at 12.00, due in 9 days → batch 489,
+   custody 20 / depot 469, debtors 0.
+3. Settle 6 on 6 Dec → `CON-0001-S1` 72.00, outstanding 14, debtors 72.00 for
+   `C-CONS`.
+4. Return 4 on 8 Dec → outstanding 10, status `part-settled`, batch 483,
+   custody 10 / depot 473.
+5. Aging as of 20 Dec → 10 bags, 120.00, bucket `1-30`.
+6. Returning 11 is refused `422 Consignment · quantity exceeds custody`;
+   list/read totals hold; `CON-NOPE` answers `404 Consignment · not found`.
+
+It prints `CONSIGNMENT SMOKE PASS`.
+
 ## Parity and accessibility gate scope
 
 `scripts/parity-audit.py` reads `designs/nsuosika.figcraft` through
@@ -721,6 +782,25 @@ handset vault — recorded in CHIGA-D-105.
 - `sh scripts/ci.sh all` builds before the format gate, so a clean clone has
   restore assets for `dotnet format --no-restore`; running `sh scripts/ci.sh
   format` alone needs a prior `dotnet build Chiga.slnx -c Release` (or restore).
+
+## Evidence (2026-12-21, R-54/R-55)
+
+`sh scripts/ci.sh all` — **all gates green (41 gates, failed: none)**: build
+(0 warnings, 0 errors), format, 170 .NET tests, design gate (651 identities,
+137 frames, heights in sync, 137 frames on 8 pages with no painted overlaps),
+copy audit (`1258 state words · 133 refusal literals · 0 findings`), parity
+gate (`PARITY AUDIT PASS — 137 frames · 123 records · 1346 verdict rows · 198
+renders · 0 missing rows · 0 invented rows`), `ui` gate (`UI CONTRACT PASS` —
+291 routes · 132 static + 53 templated client paths · 69 rail items · 50
+`SCREENS` · 31 grants · 127 body keys vs 253 fields; 20/20 jsdom tests),
+fresh-tenant acceptance (35 checked · 0 failed · 0 not evaluable), the two new
+gates (`extensions` → `EXTENSIONS SMOKE PASS`, `consignment` → `CONSIGNMENT
+SMOKE PASS`), the repaired `payroll` (`PAYROLL SMOKE PASS`) and `reporting`
+(`REPORTING SMOKE PASS`) gates, and every existing workerd smoke green (schema
+28/0 · 96 tables). The full log is `/tmp/chiga-ci-r55.log`. R-54 adds
+`scripts/smoke-consignment.mjs`, extends `scripts/smoke-extensions.mjs`,
+repairs `scripts/smoke-payroll.mjs` and `scripts/smoke-reporting.mjs`, and
+wires the two new gates in `scripts/ci.sh` (`CHIGA-D-108`).
 
 ## Evidence (2026-12-18, W6-05)
 

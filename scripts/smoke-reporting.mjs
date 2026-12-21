@@ -282,7 +282,8 @@ async function main() {
 
   const catalogue = await call(base, reportRoute(SHOP_CODE, '?date=2026-12-01'), { session: owner });
   assertEqual(catalogue.status, 200, 'catalogue status');
-  assertEqual(catalogue.body.count, 3, 'catalogue count');
+  assertEqual(catalogue.body.count, 6, 'catalogue count');
+  assertEqual(catalogue.body.reports[5].kind, 'cash_flow', 'catalogue last of six');
   assertEqual(catalogue.body.title, 'Reports · 1 December 2026', 'catalogue title');
   assertEqual(catalogue.body.chip, '6 report documents', 'catalogue chip');
   assertEqual(catalogue.body.reports[0].kind, 'customer_statement', 'catalogue first document');

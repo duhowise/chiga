@@ -3168,8 +3168,9 @@ owner view banner `Bags and money check out`, checked `HH:mm` ready-to-close
 detail, positions `424340`/`537500`/`24000`, production `1000`/`22`/`978` and
 net `295180`, all blockers clear; owner ledger and trial-balance refusals `403`
 and accountant overview `403`; supervisor reports/trial-balance `403`;
-catalogue `3 report documents` / `Reports · 1 December 2026` / three kinds and
-invalid-date `422`; ledger account list `9`, `1200` rows `INV-0891`/`INV-0892`
+catalogue `6 report documents` / `Reports · 1 December 2026` / six kinds
+(customer statement, day-close pack, trial balance, profit and loss, balance
+sheet, cash flow) and invalid-date `422`; ledger account list `9`, `1200` rows `INV-0891`/`INV-0892`
 with `All 2`, closing `240.00`, controls `Sum of open items` `240.00` and `7
 days`, empty `2200` note and unknown `9999` `404`; trial balance `9` accounts,
 debits = credits `1260660`, difference `0`, `Balanced`, mapping `v3` with seven

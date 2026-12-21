@@ -4664,3 +4664,60 @@ remaining CLI/API until those routes are auth-gated.
   grants · 127 body keys vs 253 fields); `node scripts/run-ui-tests.mjs` →
   20/20 (`tests/ui/screens-platform.test.mjs` adds the four tenant admin
   tests). No C# or wasm rebuild needed: `screens.js` is a static asset.
+
+## CHIGA-D-108 · R-54/R-55: workerd smokes for the extension modules; `payroll` gate repaired; 41 gates green
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Decision:**
+  - R-54 closes the xUnit-only gap for the extension modules:
+    `extensions` and `consignment` are gates in `scripts/ci.sh` (41 gates).
+    `scripts/smoke-consignment.mjs` is new; `scripts/smoke-extensions.mjs`
+    gains statement-import, replenishment and lockout/platform sections and
+    real role sessions (accountant for `Cash.CashBook.Write` and
+    `Reporting.*`, supervisor for `Stock.GoodsReceived.Write` and
+    `Dispatch.LoadOut.Write`, owner for settings and the owner-only
+    decisions).
+  - **Pre-existing drift found and fixed in the smokes (no worker change):**
+    `smoke-payroll.mjs` was red at HEAD. It (and `smoke-extensions.mjs`)
+    called `/reports/trial-balance` and `/reports/statements`; those paths are
+    the rendered `ReportDocumentResponse` documents (`Reporting.Reports.Read`),
+    not the structured `TrialBalanceResponse` / `StatementsResponse`, which are
+    `/trial-balance` and `/statements`. `smoke-payroll` also read them as the
+    owner, who does not hold `Reporting.TrialBalance.Read`; it now creates an
+    accountant user (`accountant@payroll.gh`) and signs in for those two
+    reads. `smoke-reporting.mjs` was also red at HEAD: the reports catalogue
+    now lists six documents (`customer_statement`, `day_close_pack`,
+    `trial_balance`, `profit_and_loss`, `balance_sheet`, `cash_flow`) and the
+    smoke still expected three; it now asserts `count: 6` and `cash_flow` as
+    the last of six.
+  - `smoke-extensions.mjs` statement expectations were stale from an earlier
+    ledger shape: with the current postings (opening 5,000.00, deposit 500.00,
+    refund 300.00, rent 200.00 expense, depreciation 100.00, loan interest
+    10.00, forfeited deposit 100.00 income) the statements net is −210.00 and
+    cash closing 4,490.00; the smoke asserts those real figures with the
+    balance sheet and cash flow balanced. The rejected second statement batch
+    is `STMT-0003` because batch and posted `SI-` numbers share one sequence
+    (`STMT-0001`, `SI-0002`, `STMT-0003`).
+  - `src/Chiga.Worker/wrangler.jsonc` `build.watch_dir` returns to its four
+    file entries (`Worker.cs`, `TenantDurableObject.cs`,
+    `SharpFlareTenantDatabase.cs`, `Chiga.Worker.csproj`). Wrangler 4's watcher
+    (chokidar 4) has no ignore list and a directory entry `../Chiga.Core`
+    watched `obj/` writes and re-triggered `dotnet build` in a loop.
+  - **Operational finding:** a `wrangler dev` orphaned from an earlier
+    timed-out smoke kept a second `nwc` build alive and starved the Release
+    build across two attempts; the stale tree was killed before the clean
+    25:04 build (0 warnings, 0 errors, wasm 42,835,476 bytes).
+  - **Divergences recorded:** none in worker behaviour; the two new gates run
+    in `all` after `payroll`. `docs/product/ci-gates.md` documents the
+    `extensions` and `consignment` scope; historical `39 gates` evidence lines
+    are left untouched (they describe the W6-05 run).
+- **Evidence:** `node scripts/smoke-payroll.mjs` → `PAYROLL SMOKE PASS`;
+  `node scripts/smoke-reporting.mjs` → `REPORTING SMOKE PASS`; `node
+  scripts/smoke-extensions.mjs` → `EXTENSIONS SMOKE PASS`; `node
+  scripts/smoke-consignment.mjs` → `CONSIGNMENT SMOKE PASS`; `sh
+  scripts/ci.sh all` → `all gates green` (41 gates, failed: none — build 0
+  warnings / 0 errors, 170 xUnit tests, design 651 identities / 137 frames,
+  copy 1258 state words · 133 refusal literals · 0 findings, parity 137 frames
+  · 123 records · 1346 verdict rows · 198 renders, ui contract 291 routes +
+  20/20 jsdom tests, acceptance 35 checks).

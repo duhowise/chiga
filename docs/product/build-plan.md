@@ -628,9 +628,13 @@ supervisor `Replenishment` screen per `CHIGA-D-101`; R-49 accountant `Finance`
 screen per `CHIGA-D-102`; R-50 accountant `Tax filings` screen per
 `CHIGA-D-103`; R-51 owner `Pricing guardrails` screen per `CHIGA-D-104`; R-52
 accountant `Management reports` screen per `CHIGA-D-106`; R-53 platform tenant
-admin screen per `CHIGA-D-107`); R-54–R-55 queued.
-Evidence: `dotnet test` 170 green; `smoke-ops` `OPS SMOKE PASS`; the `ui` gate
-(`ui-contract` + 20 jsdom screen tests) passed after the Playwright suite was
-removed per `CHIGA-D-105`; `run-acceptance` 35 checks; `design-gate` and
-`parity-audit` PASS; `preflight-deploy.py` reports the 3 real provisioning
-blockers with a 40.9 MiB / 3.99 MiB gzip bundle.
+admin screen per `CHIGA-D-107`; R-54 repaired the payroll smoke and added the
+`extensions` and `consignment` workerd gates per `CHIGA-D-108`; R-55 ran the
+full 41-gate set green).
+Evidence: `dotnet test` 170 green; `smoke-payroll` `PAYROLL SMOKE PASS`;
+`smoke-extensions` `EXTENSIONS SMOKE PASS`; `smoke-consignment` `CONSIGNMENT
+SMOKE PASS`; `smoke-ops` `OPS SMOKE PASS`; the `ui` gate (`ui-contract` + 20
+jsdom screen tests); `run-acceptance` 35 checks; `design-gate` and
+`parity-audit` PASS; `sh scripts/ci.sh all` → `all gates green` (41 gates, failed: none — build 0 warnings, format, 170 tests, design 651 identities / 137 frames, copy 1258 · 133 · 0, parity 137 frames · 1346 verdict rows, ui 291 routes + 20 jsdom tests, acceptance 35 checks, payroll/extensions/consignment/reporting and all existing smokes);
+`preflight-deploy.py` reports the 3 real provisioning blockers with a 40.9 MiB
+/ 3.99 MiB gzip bundle.

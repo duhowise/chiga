@@ -13,7 +13,6 @@
       "TenantDurableObject.cs",
       "SharpFlareTenantDatabase.cs",
       "Chiga.Worker.csproj",
-      "../Chiga.Core",
     ],
   },
   "assets": {

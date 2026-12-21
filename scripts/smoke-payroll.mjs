@@ -14,6 +14,8 @@ const SHOP = 'payroll-shop';
 const LOGIN = 'owner@payroll.gh';
 const PASSWORD = 'Str0ng!Pass2026';
 const COOKIE = '__Host-chiga_session';
+const ACCOUNTANT_LOGIN = 'accountant@payroll.gh';
+const ACCOUNTANT_PASSWORD = 'Accountant-pass-1';
 
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -125,6 +127,26 @@ async function main() {
   const session = { cookie: raw.split(';')[0] };
   const csrf = signedIn.body.csrfToken;
 
+  const accountantUser = await call(base, tenant('/access/users'), {
+    method: 'POST', session, csrf,
+    body: { name: 'Comfort Boateng', login: ACCOUNTANT_LOGIN, password: ACCOUNTANT_PASSWORD },
+  });
+  assertEqual(accountantUser.status, 201, 'accountant user status');
+  const accountantRole = await call(
+    base, tenant(`/access/roles/accountant/members/${accountantUser.body.id}`),
+    { method: 'PUT', session, csrf },
+  );
+  assertEqual(accountantRole.status, 200, 'accountant role status');
+  const accountantSignIn = await call(base, tenant('/access/sessions'), {
+    method: 'POST', body: { login: ACCOUNTANT_LOGIN, password: ACCOUNTANT_PASSWORD },
+  });
+  assertEqual(accountantSignIn.status, 200, 'accountant sign-in');
+  assert(accountantSignIn.body.permissions.includes('Reporting.TrialBalance.Read'),
+    'accountant trial balance read');
+  const accountantRaw = accountantSignIn.cookies.find((cookie) => cookie.startsWith(`${COOKIE}=`));
+  assert(accountantRaw, 'missing accountant session cookie');
+  const accountant = { cookie: accountantRaw.split(';')[0] };
+
   const accounts = await call(base, tenant('/money/accounts'), { session });
   assertEqual(accounts.status, 200, 'accounts status');
   const cash = accounts.body.accounts.find((item) => item.kind === 'cash');
@@ -203,12 +225,12 @@ async function main() {
   const employees = await call(base, tenant('/payroll/employees'), { session });
   assertEqual(employees.body.items.find((item) => item.code === 'E-DAILY').advanceBalanceMinor,
     5000, 'advance balance after payroll');
-  const trial = await call(base, tenant('/reports/trial-balance?date=2026-12-31'), { session });
+  const trial = await call(base, tenant('/trial-balance?date=2026-12-31'), { session: accountant });
   assertEqual(trial.status, 200, 'trial balance status');
   assertEqual(trial.body.differenceMinor, 0, 'trial balance difference');
   assertEqual(trial.body.rows.find((row) => row.code === '5300' || row.code === '5320')?.closingMinor,
     100000, 'salaries in trial balance');
-  const statements = await call(base, tenant('/reports/statements?date=2026-12-31'), { session });
+  const statements = await call(base, tenant('/statements?date=2026-12-31'), { session: accountant });
   assertEqual(statements.status, 200, 'statements status');
   assertEqual(statements.body.netMinor, -107500, 'statements net');
   assertEqual(statements.body.balanceSheetBalanced, true, 'balance sheet balanced');

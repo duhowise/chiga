@@ -191,6 +191,14 @@ payroll_smoke() {
     node scripts/smoke-payroll.mjs
 }
 
+extensions_smoke() {
+    node scripts/smoke-extensions.mjs
+}
+
+consignment_smoke() {
+    node scripts/smoke-consignment.mjs
+}
+
 rider_smoke() {
     node scripts/smoke-rider.mjs
 }
@@ -246,6 +254,8 @@ case "$GATE" in
     close) close_smoke ;;
     reporting) reporting_smoke ;;
     payroll) payroll_smoke ;;
+    extensions) extensions_smoke ;;
+    consignment) consignment_smoke ;;
     rider) rider_smoke ;;
     passport) passport_smoke ;;
     ops) ops_smoke ;;
@@ -285,6 +295,8 @@ case "$GATE" in
         gate "close · day close, period snapshot and audit trail" close_smoke
         gate "reporting · owner view, ledger, trial balance, statements and report documents" reporting_smoke
         gate "payroll · staff, advance, payroll run, deductions and employer cost" payroll_smoke
+        gate "extensions · returnables, finance, pricing guardrails, tax breadth, reports, statement imports, replenishment, security" extensions_smoke
+        gate "consignment · custody, settlement, return, aging and refusals" consignment_smoke
         gate "rider · handset today, stop capture, pending credit and replay" rider_smoke
         gate "ui · screens render, forms post, contract audit" ui_gate
         gate "passport · public batch status, KV cache invalidation and no PII/ledger" passport_smoke
@@ -296,7 +308,7 @@ case "$GATE" in
         printf '\nall gates green\n'
         ;;
     *)
-        printf 'unknown gate: %s (build, test, format, design, copy, parity, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, rider, passport, ops, telemetry, backup-admin, all)\n' "$GATE" >&2
+        printf 'unknown gate: %s (build, test, format, design, copy, parity, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, passport, ops, telemetry, backup-admin, all)\n' "$GATE" >&2
         exit 2
         ;;
 esac
