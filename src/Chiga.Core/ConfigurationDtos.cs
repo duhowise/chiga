@@ -245,6 +245,7 @@ public sealed class OnboardingRequest
     public string? OwnerLastName { get; set; }
     public string? OwnerLogin { get; set; }
     public string? OwnerPassword { get; set; }
+    public string? OwnerPrehash { get; set; }
     public int UnitsPerBag { get; set; }
     public int SachetVolumeMl { get; set; }
     public int ShelfLifeDays { get; set; }

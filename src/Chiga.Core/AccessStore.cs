@@ -80,7 +80,11 @@ public sealed class AccessStore
         _passwordIterations = passwordIterations;
     }
 
-    public AccessUserSummary BootstrapOwner(string? name, string? login, string? password)
+    public AccessUserSummary BootstrapOwner(
+        string? name,
+        string? login,
+        string? password,
+        string? prehash = null)
     {
         EnsureReady();
         var users = _db.Exec("SELECT COUNT(*) AS n FROM access_users").Rows[0].GetInt64("n");
@@ -89,23 +93,27 @@ public sealed class AccessStore
             throw new AccessRefusalException(409, "Access · already set up");
         }
 
-        ValidateUserInput(name, login, password, "Access · refused");
-        var id = InsertUser(name!, login!, password!);
+        ValidateUserInput(name, login, password, prehash, "Access · refused");
+        var id = InsertUser(name!, login!, password, prehash);
         AssignRoleInternal(id, "owner");
         return GetUserSummary(id);
     }
 
-    public AccessUserSummary CreateUser(string? name, string? login, string? password)
+    public AccessUserSummary CreateUser(
+        string? name,
+        string? login,
+        string? password,
+        string? prehash = null)
     {
         EnsureReady();
-        ValidateUserInput(name, login, password, "User · refused");
+        ValidateUserInput(name, login, password, prehash, "User · refused");
         var normalized = NormalizeLogin(login!);
         if (FindUserByLogin(normalized) is not null)
         {
             throw new AccessRefusalException(409, "User · exists");
         }
 
-        var id = InsertUser(name!, normalized, password!);
+        var id = InsertUser(name!, normalized, password, prehash);
         return GetUserSummary(id);
     }
 
@@ -121,10 +129,16 @@ public sealed class AccessStore
         return users;
     }
 
-    public AccessSessionResult? SignIn(string? login, string? password, string? device)
+    public AccessSessionResult? SignIn(
+        string? login,
+        string? password,
+        string? device,
+        string? prehash = null)
     {
         EnsureReady();
-        if (string.IsNullOrWhiteSpace(login) || string.IsNullOrEmpty(password))
+        var suppliedPrehash = AccessCrypto.IsPrehashShaped(prehash) ? prehash : null;
+        if (string.IsNullOrWhiteSpace(login)
+            || (string.IsNullOrEmpty(password) && suppliedPrehash is null))
         {
             return null;
         }
@@ -138,10 +152,36 @@ public sealed class AccessStore
         }
 
         var user = FindUserByLogin(login);
-        if (user is null || !user.Active || !AccessCrypto.VerifyPassword(password, user.PasswordHash))
+        var verified = false;
+        var upgrade = false;
+        if (user is not null && user.Active)
+        {
+            if (AccessCrypto.IsPrehash(user.PasswordHash))
+            {
+                verified = suppliedPrehash is not null
+                    && AccessCrypto.VerifyPrehash(suppliedPrehash, user.PasswordHash);
+            }
+            else if (!string.IsNullOrEmpty(password))
+            {
+                verified = AccessCrypto.VerifyPassword(password, user.PasswordHash);
+                upgrade = verified && suppliedPrehash is not null;
+            }
+        }
+
+        if (!verified || user is null)
         {
             RecordFailure(normalized, attempt, now);
             return null;
+        }
+
+        if (upgrade)
+        {
+            // Rehash on sign-in: the browser stretched the password, so the row
+            // moves off server-side PBKDF2 and the next sign-in runs no KDF here.
+            _db.Exec(
+                "UPDATE access_users SET password_hash = ? WHERE id = ?",
+                AccessCrypto.HashPrehash(suppliedPrehash!),
+                user.Id);
         }
 
         ClearAttempts(normalized);
@@ -456,17 +496,22 @@ public sealed class AccessStore
         }
     }
 
-    private long InsertUser(string name, string login, string password)
+    private long InsertUser(string name, string login, string? password, string? prehash)
     {
         var normalized = NormalizeLogin(login);
         _db.Exec(
             "INSERT INTO access_users(name, login, password_hash, active, created_at) VALUES (?, ?, ?, 1, ?)",
             name.Trim(),
             normalized,
-            AccessCrypto.HashPassword(password, _passwordIterations),
+            CredentialHash(password, prehash),
             Now());
         return _db.Exec("SELECT last_insert_rowid() AS id").Rows[0].GetInt64("id");
     }
+
+    private string CredentialHash(string? password, string? prehash)
+        => AccessCrypto.IsPrehashShaped(prehash)
+            ? AccessCrypto.HashPrehash(prehash!)
+            : AccessCrypto.HashPassword(password!, _passwordIterations);
 
     private void AssignRoleInternal(long userId, string roleName)
     {
@@ -644,11 +689,14 @@ public sealed class AccessStore
         string? name,
         string? login,
         string? password,
+        string? prehash,
         string refusal)
     {
+        var hasPrehash = prehash is not null && AccessCrypto.IsPrehashShaped(prehash);
         if (string.IsNullOrWhiteSpace(name)
             || string.IsNullOrWhiteSpace(login)
-            || string.IsNullOrEmpty(password))
+            || (prehash is not null && !hasPrehash)
+            || (!hasPrehash && string.IsNullOrEmpty(password)))
         {
             throw new AccessRefusalException(400, refusal);
         }

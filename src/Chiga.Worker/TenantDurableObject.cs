@@ -997,7 +997,7 @@ public sealed class TenantDurableObject : DurableObjectBase
                 {
                     return Refuse(400, "Access · refused");
                 }
-                var user = Access.BootstrapOwner(body.Name, body.Login, body.Password);
+                var user = Access.BootstrapOwner(body.Name, body.Login, body.Password, body.Prehash);
                 return CfResponse.Json(user, AccessJsonContext.Default.AccessUserSummary, 201);
             }
 
@@ -1148,7 +1148,7 @@ public sealed class TenantDurableObject : DurableObjectBase
                     {
                         return Refuse(400, "User · refused");
                     }
-                    var user = Access.CreateUser(body.Name, body.Login, body.Password);
+                    var user = Access.CreateUser(body.Name, body.Login, body.Password, body.Prehash);
                     return CfResponse.Json(user, AccessJsonContext.Default.AccessUserSummary, 201);
                 }
 
@@ -1196,7 +1196,11 @@ public sealed class TenantDurableObject : DurableObjectBase
             return Refuse(401, "Credentials · invalid");
         }
 
-        var result = Access.SignIn(body.Login, body.Password, request.Headers.Get("User-Agent"));
+        var result = Access.SignIn(
+            body.Login,
+            body.Password,
+            request.Headers.Get("User-Agent"),
+            body.Prehash);
         if (result is null)
         {
             return Refuse(401, "Credentials · invalid");

@@ -7,6 +7,7 @@
 //   CHIGA_SMOKE_URL=http://127.0.0.1:8799 node scripts/smoke-access.mjs
 
 import { spawn } from 'node:child_process';
+import { pbkdf2Sync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import net from 'node:net';
@@ -367,6 +368,58 @@ async function main() {
   );
   console.log('PASS owner users, default bundles and catalog');
 
+  // 5b. Prehash credential: a browser-stretched secret (PBKDF2-SHA256, 600,000
+  // iterations, salt = normalized login) signs in with no server-side KDF; a
+  // legacy PBKDF2 row upgrades when the sign-in carries both credentials.
+  const stretch = (login, password) => pbkdf2Sync(
+    password,
+    `nsuosika-prehash:v1:${login.trim().toLowerCase()}`,
+    600000,
+    32,
+    'sha256',
+  ).toString('hex');
+
+  const prehashLogin = 'prehash@nsuosika.local';
+  const prehashSecret = stretch(prehashLogin, 'prehash-pass-1');
+  const prehashUser = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+    body: { name: 'Efua Prehash', login: prehashLogin, prehash: prehashSecret },
+  });
+  assertEqual(prehashUser.status, 201, 'create prehash user status');
+  const prehashSignIn = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: prehashLogin, prehash: prehashSecret },
+  });
+  assertEqual(prehashSignIn.status, 200, 'prehash sign-in status');
+  assertEqual(prehashSignIn.body.user.login, prehashLogin, 'prehash sign-in login');
+
+  const wrongPrehash = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: prehashLogin, prehash: stretch(prehashLogin, 'wrong-pass-1') },
+  });
+  assertState(wrongPrehash, 401, 'Credentials · invalid', 'wrong prehash');
+
+  const plainOnPrehash = await signIn(base, tenant, prehashLogin, 'prehash-pass-1');
+  assertState(plainOnPrehash, 401, 'Credentials · invalid', 'plain password on a prehash row');
+
+  await createUser('Kojo Legacy', 'legacy@nsuosika.local', 'legacy-pass-1');
+  const legacySecret = stretch('legacy@nsuosika.local', 'legacy-pass-1');
+  const upgradeSignIn = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: 'legacy@nsuosika.local', password: 'legacy-pass-1', prehash: legacySecret },
+  });
+  assertEqual(upgradeSignIn.status, 200, 'legacy sign-in with prehash status');
+  const afterUpgrade = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: 'legacy@nsuosika.local', prehash: legacySecret },
+  });
+  assertEqual(afterUpgrade.status, 200, 'upgraded user prehash-only sign-in status');
+  const plainAfterUpgrade = await signIn(base, tenant, 'legacy@nsuosika.local', 'legacy-pass-1');
+  assertState(plainAfterUpgrade, 401, 'Credentials · invalid', 'plain password after upgrade');
+  console.log('PASS prehash credential and legacy upgrade');
+
   // 6. Custom role, grant refusal and member assignment.
   const createRole = await call(base, tenantRoute('/access/roles'), {
     method: 'POST',
@@ -585,7 +638,7 @@ async function main() {
 
   const readWithoutCsrf = await call(base, tenantRoute('/access/users'), { session: owner });
   assertEqual(readWithoutCsrf.status, 200, 'GET does not require csrf');
-  assertEqual(readWithoutCsrf.body.users.length, 7, 'users count after csrf test');
+  assertEqual(readWithoutCsrf.body.users.length, 9, 'users count after csrf test');
 
   const signOutNoCsrf = await call(base, tenantRoute('/access/sign-out'), {
     method: 'POST',

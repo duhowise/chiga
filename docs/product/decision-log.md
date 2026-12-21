@@ -4958,3 +4958,56 @@ remaining CLI/API until those routes are auth-gated.
   payload `Total Upload: 42032.02 KiB / gzip: 4221.85 KiB`; preflight run
   with the 64 MiB check → `PREFLIGHT PASS`; `AccessCrypto.WorkerIterations =
     10_000`.
+
+## CHIGA-D-114 · Client-stretched password prehash: sign-in runs no KDF in the Worker
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Context:** `CHIGA-D-113` left Workers Free blocked on CPU: password
+  sign-in is PBKDF2-SHA256 in managed wasm (measured 60 ms per sign-in at
+  `WorkerIterations = 10_000`), ~6× the Free 10 ms per-request budget, and
+  SharpFlare.Sdk 0.2.1 exposes no native crypto bridge (`CfInterop` has 159
+  methods, none crypto; `env.GetRawBinding` only returns env bindings).
+  ASP.NET Core Identity was rejected: no ASP.NET host, DI or EF provider
+  exists in NetWasm, and its default hasher (PBKDF2-SHA512, 100,000
+  iterations) is heavier than the current one.
+- **Decision:**
+  - The PWA stretches the password in the browser: WebCrypto PBKDF2-HMAC-SHA256,
+    **600,000 iterations** (OWASP PBKDF2-SHA256 guidance), 256-bit output, salt
+    `nsuosika-prehash:v1:<trimmed lower-case login>`. The 64-character
+    lowercase-hex result (`prehash`) is the only credential on the wire —
+    `screens.js` `passwordPrehash()`. When `crypto.subtle` is absent (insecure
+    context) it returns null and the caller sends the plain password as before.
+  - New stored format `prehash-sha256$<salt>$<hash>` with
+    `hash = SHA-256(salt ‖ UTF8(prehash))` (`AccessCrypto.HashPrehash`,
+    `VerifyPrehash`, `IsPrehash`, `IsPrehashShaped`): verification is one
+    salted SHA-256 in wasm with a fixed-time compare. A `prehash` is refused
+    unless it is exactly 64 lowercase hex, so a plain password sent in the
+    `prehash` field is never stored or compared.
+  - `AccessSignInRequest`, `AccessBootstrapRequest`, `AccessCreateUserRequest`
+    and `OnboardingRequest` accept `prehash` / `ownerPrehash` next to the
+    existing `password` / `ownerPassword`; existing API clients and every
+    smoke script keep the PBKDF2 path unchanged.
+  - `AccessStore.SignIn(login, password, device, prehash)`: a
+    `prehash-sha256$…` row verifies a prehash only; a legacy
+    `pbkdf2-sha256$…` row verifies the password and **rehashes to a prehash
+    row when the same request carries the prehash** (the `SuccessRehashNeeded`
+    idea from Identity, without Identity). The PWA posts `{login, prehash}`
+    first and, on `401`, retries once with `{login, password, prehash}` — so
+    legacy rows (fixtures, demo seeds, API-created users) sign in and upgrade
+    on that request.
+  - The setup wizard sends `ownerPrehash` and the `New user` form sends
+    `prehash`; no new screens and no new refusal words (a malformed owner
+    credential reuses `422 Setup · password required`).
+- **Evidence:** `dotnet test` 175 passed (5 new `PrehashAuthTests`:
+  shaped/salted digest, bootstrap/create by prehash, legacy upgrade on
+  sign-in, request JSON accepts either credential shape, onboarding with
+  `ownerPrehash`); `python3 scripts/ui-contract.py` → `UI CONTRACT PASS`
+  (125 request body keys); `node scripts/run-ui-tests.mjs` → 20 passed;
+  `node scripts/smoke-access.mjs` → `SMOKE PASS — bootstrap, cookie session,
+  CSRF, 401/403 matrix, roles, grants, members, logout and revoke` (new block
+  `PASS prehash credential and legacy upgrade`: create prehash user, prehash
+  sign-in 200, wrong prehash 401, plain password on a prehash row 401,
+  legacy sign-in carrying both 200, prehash-only after upgrade 200, plain
+  password after upgrade 401); `python3 scripts/copy-audit.py` → 0 findings;
+  `dotnet format Chiga.slnx --verify-no-changes` → exit 0.

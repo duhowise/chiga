@@ -10,7 +10,8 @@ public sealed record OnboardingPlan(
     string OwnerFirstName,
     string OwnerLastName,
     string OwnerLogin,
-    string OwnerPassword,
+    string? OwnerPassword,
+    string? OwnerPrehash,
     int UnitsPerBag,
     int SachetVolumeMl,
     int ShelfLifeDays,
@@ -86,7 +87,16 @@ public sealed class SetupStore
         var ownerFirstName = RequireText(request.OwnerFirstName, OwnerNameMaxLength, "Setup · first name required");
         var ownerLastName = OptionalText(request.OwnerLastName, OwnerNameMaxLength) ?? string.Empty;
         var ownerLogin = RequireText(request.OwnerLogin, OwnerLoginMaxLength, "Setup · phone or email required");
-        var ownerPassword = RequireText(request.OwnerPassword, OwnerPasswordMaxLength, "Setup · password required");
+        var ownerPrehash = string.IsNullOrWhiteSpace(request.OwnerPrehash)
+            ? null
+            : request.OwnerPrehash.Trim();
+        if (ownerPrehash is not null && !AccessCrypto.IsPrehashShaped(ownerPrehash))
+        {
+            throw new ConfigurationRefusalException(422, "Setup · password required");
+        }
+        var ownerPassword = ownerPrehash is null
+            ? RequireText(request.OwnerPassword, OwnerPasswordMaxLength, "Setup · password required")
+            : null;
         var currency = NormalizeCurrency(request.Currency);
         var sku = RequireText(request.ProductSku, SkuMaxLength, "Setup · SKU required");
         var productName = RequireText(request.ProductName, ProductNameMaxLength, "Setup · product name required");
@@ -140,6 +150,7 @@ public sealed class SetupStore
             ownerLastName,
             ownerLogin,
             ownerPassword,
+            ownerPrehash,
             request.UnitsPerBag,
             request.SachetVolumeMl,
             request.ShelfLifeDays,
@@ -174,7 +185,7 @@ public sealed class SetupStore
             " ",
             new[] { plan.OwnerFirstName, plan.OwnerLastName }
                 .Where(part => !string.IsNullOrWhiteSpace(part)));
-        access.BootstrapOwner(ownerName, plan.OwnerLogin, plan.OwnerPassword);
+        access.BootstrapOwner(ownerName, plan.OwnerLogin, plan.OwnerPassword, plan.OwnerPrehash);
 
         var settings = new SettingsStore(_db, _clock);
         settings.Put("shop.name", new SettingPutRequest { Value = plan.ShopName, EffectiveFrom = today });

@@ -98,7 +98,16 @@ runner; the runner host has `python3` 3.11 on PATH. `actions/setup-node` and
    Paid is also 64 MiB uncompressed, with no compressed limit — Cloudflare
    Workers limits, 2026-12-17). What Workers Free does not cover is CPU time:
    10 ms per request (Paid: 5 min, default 30 s), which the PBKDF2 password
-   paths do not fit (`CHIGA-D-113`).
+   paths do not fit (`CHIGA-D-113`). Access therefore also accepts a
+   browser-stretched prehash (`CHIGA-D-114`): the PWA derives PBKDF2-SHA256 at
+   600,000 iterations with WebCrypto and the Worker stores
+   `prehash-sha256$salt$hash` verified by one salted SHA-256, so prehash
+   sign-ins run no KDF in the Worker; legacy `pbkdf2-sha256$…` rows still
+   verify through PBKDF2 and upgrade when a sign-in carries both credentials.
+   The account also needs a **workers.dev subdomain** (Dashboard → Workers
+   onboarding); `wrangler deploy` fails with `You need to register a
+   workers.dev subdomain before publishing to workers.dev` until one exists
+   (account `duhowise` registered `duhowise`, 2026-12-21).
 
 ## Provisioning (first deploy)
 
@@ -205,7 +214,9 @@ by the cron.
   three `PLATFORM_OPERATOR_*` values come from repository secrets and are
   written to a temporary `chiga-secrets.json` in `$RUNNER_TEMP` (never the
   workspace) for `wrangler deploy --secrets-file`.
-- Passwords are stored as PBKDF2 hashes in `access_users`; session tokens and
+- Passwords are stored in `access_users` as `prehash-sha256$salt$hash` rows
+  (a browser-stretched 64-hex prehash behind one salted SHA-256) or legacy
+  `pbkdf2-sha256$iterations$salt$hash` rows; session tokens and
   CSRF tokens are stored hashed and are never logged. Sign-in failures log only
   the normalized login lockout key; responses are identical for unknown users
   and wrong passwords (`429 Credentials · locked` once locked).

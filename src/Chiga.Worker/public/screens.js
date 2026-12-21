@@ -56,6 +56,31 @@
         return node;
     }
 
+    /* The sign-in credential: the browser stretches the password with WebCrypto
+     * PBKDF2 (600,000 iterations, SHA-256) and only the 32-byte result leaves
+     * the device. The worker stores it behind one salted SHA-256, so prehash
+     * rows run no KDF on the server. Returns null when crypto.subtle is absent
+     * (insecure context), and the caller falls back to the plain password. */
+    async function passwordPrehash(login, password) {
+        try {
+            const subtle = globalThis.crypto && globalThis.crypto.subtle;
+            if (!subtle || typeof subtle.deriveBits !== 'function') {
+                return null;
+            }
+            const encoder = new TextEncoder();
+            const salt = encoder.encode(`nsuosika-prehash:v1:${String(login ?? '').trim().toLowerCase()}`);
+            const material = await subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+            const bits = await subtle.deriveBits(
+                { name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' },
+                material,
+                256,
+            );
+            return Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        } catch {
+            return null;
+        }
+    }
+
     function money(minor, mark = CURRENCY_MARK) {
         if (minor === null || minor === undefined || Number.isNaN(Number(minor))) {
             return '—';
@@ -670,15 +695,25 @@
             submit.textContent = 'Signing in';
             feedback.hidden = true;
             try {
-                const response = await fetch(
-                    `/api/v1/tenants/${encodeURIComponent(options.tenant)}/access/sessions`,
-                    {
-                        method: 'POST',
-                        credentials: 'include',
-                        headers: { accept: 'application/json', 'content-type': 'application/json' },
-                        body: JSON.stringify({ login, password }),
-                    },
-                );
+                const endpoint = `/api/v1/tenants/${encodeURIComponent(options.tenant)}/access/sessions`;
+                const post = (body) => fetch(endpoint, {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { accept: 'application/json', 'content-type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const prehash = await passwordPrehash(login, password);
+                let response;
+                if (prehash) {
+                    response = await post({ login, prehash });
+                    if (response.status === 401) {
+                        // Legacy row (server-side PBKDF2 hash): retry once with
+                        // the plain password and the prehash so the row upgrades.
+                        response = await post({ login, password, prehash });
+                    }
+                } else {
+                    response = await post({ login, password });
+                }
                 let data = null;
                 const text = await response.text();
                 if (text) {
@@ -882,6 +917,7 @@
                 }
                 const bagPriceMinor = Math.round(Number(values.bagPrice || 0) * 100);
                 const floatMinor = Math.round(Number(values.momoFloatTarget || 0) * 100);
+                const ownerPrehash = await passwordPrehash(values.ownerLogin, values.ownerPassword);
                 const payload = {
                     shopName: values.shopName,
                     shopCode: values.shopCode,
@@ -890,7 +926,7 @@
                     ownerFirstName: values.ownerFirstName,
                     ownerLastName: values.ownerLastName,
                     ownerLogin: values.ownerLogin,
-                    ownerPassword: values.ownerPassword,
+                    ...(ownerPrehash ? { ownerPrehash } : { ownerPassword: values.ownerPassword }),
                     unitsPerBag: Number(values.unitsPerBag),
                     sachetVolumeMl: Number(values.sachetVolumeMl),
                     shelfLifeDays: Number(values.shelfLifeDays),
@@ -6428,12 +6464,15 @@
             ],
             'Create user',
             async (controls) => {
+                const login = controls.login.value.trim();
+                const password = controls.password.value;
+                const prehash = await passwordPrehash(login, password);
                 const created = await api(ctx, '/access/users', {
                     method: 'POST',
                     body: {
                         name: controls.name.value.trim(),
-                        login: controls.login.value.trim(),
-                        password: controls.password.value,
+                        login,
+                        ...(prehash ? { prehash } : { password }),
                     },
                 });
                 await api(ctx, `/access/roles/${encodeURIComponent(controls.role.value)}/members/${created.id}`, {

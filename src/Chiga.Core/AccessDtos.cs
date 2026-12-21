@@ -6,11 +6,11 @@ public sealed record ApiError(string Error);
 
 public sealed record TenantBrandingResponse(string Tenant, string Name);
 
-public sealed record AccessBootstrapRequest(string Name, string Login, string Password);
+public sealed record AccessBootstrapRequest(string Name, string Login, string? Password, string? Prehash);
 
-public sealed record AccessSignInRequest(string Login, string Password);
+public sealed record AccessSignInRequest(string? Login, string? Password, string? Prehash);
 
-public sealed record AccessCreateUserRequest(string Name, string Login, string Password);
+public sealed record AccessCreateUserRequest(string Name, string Login, string? Password, string? Prehash);
 
 public sealed record AccessCreateRoleRequest(string Name, string? Description);
 

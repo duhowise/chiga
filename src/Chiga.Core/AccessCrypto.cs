@@ -16,6 +16,12 @@ public static class AccessCrypto
     public const int WorkerIterations = 10_000;
     public const int TokenBytes = 32;
 
+    /// <summary>Stored-hash prefix for a browser-stretched credential.</summary>
+    public const string PrehashScheme = "prehash-sha256";
+
+    /// <summary>Length of the client-derived secret: 32 bytes as lowercase hex.</summary>
+    public const int PrehashHexLength = 64;
+
     public static string HashPassword(string password, int iterations = Iterations)
     {
         ArgumentNullException.ThrowIfNull(password);
@@ -78,6 +84,86 @@ public static class AccessCrypto
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
+    /// <summary>
+    /// Stores a client-stretched credential — 64 lowercase hex characters the
+    /// browser derived with WebCrypto PBKDF2 — behind one salted SHA-256. Rows
+    /// in this format never run a KDF in the Worker: the phone spends the CPU,
+    /// the server compares. Format: <c>prehash-sha256$salt$hash</c>.
+    /// </summary>
+    public static string HashPrehash(string prehash)
+    {
+        ArgumentNullException.ThrowIfNull(prehash);
+        if (!IsPrehashShaped(prehash))
+        {
+            throw new ArgumentException("A prehash is 64 lowercase hex characters.", nameof(prehash));
+        }
+
+        var salt = RandomNumberGenerator.GetBytes(SaltBytes);
+        return $"{PrehashScheme}${Hex(salt)}${Hex(PrehashDigest(salt, prehash))}";
+    }
+
+    /// <summary>True when a stored hash is a client-stretched prehash row.</summary>
+    public static bool IsPrehash(string? encoded)
+        => encoded is not null
+            && encoded.StartsWith(PrehashScheme + "$", StringComparison.Ordinal);
+
+    /// <summary>
+    /// A client-stretched secret is exactly 64 lowercase hex characters. Any
+    /// other value (a plain password sent in the prehash field, or a truncated
+    /// derivation) is refused rather than stored or compared.
+    /// </summary>
+    public static bool IsPrehashShaped(string? prehash)
+    {
+        if (prehash is null || prehash.Length != PrehashHexLength)
+        {
+            return false;
+        }
+
+        foreach (var c in prehash)
+        {
+            if (!(c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool VerifyPrehash(string prehash, string encoded)
+    {
+        if (prehash is null || string.IsNullOrEmpty(encoded))
+        {
+            return false;
+        }
+
+        var parts = encoded.Split('$');
+        if (parts.Length != 3 || parts[0] != PrehashScheme)
+        {
+            return false;
+        }
+
+        byte[] salt;
+        byte[] expected;
+        try
+        {
+            salt = Convert.FromHexString(parts[1]);
+            expected = Convert.FromHexString(parts[2]);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        if (salt.Length == 0 || expected.Length == 0)
+        {
+            return false;
+        }
+
+        var actual = PrehashDigest(salt, prehash);
+        return CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
+
     public static string NewToken()
         => Hex(RandomNumberGenerator.GetBytes(TokenBytes));
 
@@ -97,6 +183,15 @@ public static class AccessCrypto
         var leftBytes = Encoding.UTF8.GetBytes(left);
         var rightBytes = Encoding.UTF8.GetBytes(right);
         return CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
+    }
+
+    private static byte[] PrehashDigest(byte[] salt, string prehash)
+    {
+        var bytes = Encoding.UTF8.GetBytes(prehash);
+        var buffer = new byte[salt.Length + bytes.Length];
+        Buffer.BlockCopy(salt, 0, buffer, 0, salt.Length);
+        Buffer.BlockCopy(bytes, 0, buffer, salt.Length, bytes.Length);
+        return SHA256.HashData(buffer);
     }
 
     private static string Hex(byte[] bytes)
