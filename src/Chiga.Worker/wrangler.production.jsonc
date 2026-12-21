@@ -1,0 +1,78 @@
+// Production Wrangler config for the Chiga Worker (deployed by
+// .github/workflows/deploy.yml — see docs/product/production-runbook.md).
+//
+// Mirrors wrangler.jsonc for production:
+//   - no `vars` block: CHIGA_FIXTURE_LOAD must never be true in production
+//     (deploy passes `--var CHIGA_FIXTURE_LOAD:false`);
+//   - no `watch_dir` (that is a `wrangler dev` concern);
+//   - the two KV namespace ids are account-specific and are injected from
+//     GitHub secrets by scripts/render-wrangler-production.py into
+//     wrangler.production.rendered.jsonc (gitignored).
+//
+// The committed placeholders are __PASSPORTS_KV_ID__ and __OPS_KV_ID__;
+// for a local operator deploy, export PASSPORTS_KV_ID and OPS_KV_ID (32-hex
+// ids from `npx wrangler kv namespace create PASSPORTS` / `OPS`) and run the
+// renderer before `npx wrangler deploy --config wrangler.production.rendered.jsonc`.
+{
+  "name": "chiga-worker",
+  "main": "build/worker/shim.mjs",
+  "compatibility_date": "2026-01-01",
+  "minify": true,
+  "build": {
+    "command": "dotnet build Chiga.Worker.csproj -c Release",
+  },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": true,
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TENANTS",
+        "class_name": "TenantDurableObject",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["TenantDurableObject"],
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BACKUPS",
+      "bucket_name": "chiga-backups",
+    },
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "PASSPORTS",
+      "id": "__PASSPORTS_KV_ID__",
+    },
+    {
+      "binding": "OPS",
+      "id": "__OPS_KV_ID__",
+    },
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "EVENTS",
+        "queue": "chiga-events",
+      },
+    ],
+    "consumers": [
+      {
+        "queue": "chiga-events",
+        "max_batch_size": 10,
+        "max_batch_timeout": 1,
+      },
+    ],
+  },
+  "triggers": {
+    "crons": ["0 6 * * *"],
+  },
+}

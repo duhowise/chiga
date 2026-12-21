@@ -4747,3 +4747,59 @@ remaining CLI/API until those routes are auth-gated.
   parity" sh scripts/ci.sh copy` → `ok` (unskipped gates still run); the
   workflow YAML parses; a plain `sh scripts/ci.sh all` still runs all 41 gates
   (last full run: `fb0286a`, `all gates green`).
+
+## CHIGA-D-110 · Build-and-deploy workflow to Cloudflare with a secret-driven production config
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Decision:**
+  - New `.github/workflows/deploy.yml`: triggers on `workflow_run` of `CI`
+    (completed, success, push on `main`) and on `workflow_dispatch`. It checks
+    the seven repository secrets, renders the production config, builds the
+    Worker (`dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release`),
+    runs `scripts/preflight-deploy.py`, ensures the R2 bucket `chiga-backups`
+    and the queue `chiga-events` exist, and deploys with `npx wrangler deploy
+    --config wrangler.production.rendered.jsonc --var
+    CHIGA_FIXTURE_LOAD:false --secrets-file "$RUNNER_TEMP/chiga-secrets.json"`.
+    It then verifies `GET /health` → `{"status":"ok","service":"chiga-worker"}`,
+    signs in at `POST /api/v1/ops/sessions` and checks that `GET
+    /api/v1/ops/health` reports the `Worker` check `ok`, and uploads
+    `deploy-log` as an artifact.
+  - New `src/Chiga.Worker/wrangler.production.jsonc`: the production template —
+    the local `vars` block (`CHIGA_FIXTURE_LOAD: "true"`) and `watch_dir` are
+    removed, and the two KV ids are left as `__PASSPORTS_KV_ID__` /
+    `__OPS_KV_ID__`. `scripts/render-wrangler-production.py` substitutes the
+    ids from `PASSPORTS_KV_ID` / `OPS_KV_ID` (validated as 32 lowercase hex)
+    and writes the gitignored `wrangler.production.rendered.jsonc`; it refuses
+    missing ids and leftover tokens and never prints the ids.
+  - Repository secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+    `PASSPORTS_KV_ID`, `OPS_KV_ID`, `PLATFORM_OPERATOR_LOGIN`,
+    `PLATFORM_OPERATOR_PASSWORD`, `PLATFORM_OPERATOR_NAME`. The KV namespaces
+    are the one manual provisioning step (`wrangler kv namespace create
+    PASSPORTS` / `OPS`); the R2 bucket and queue are created create-if-missing
+    by the workflow (`wrangler r2 bucket list` / `wrangler queues list` first).
+  - Secrets and code travel in one upload: wrangler 4.176's `secret put` only
+    patches the latest version and prints that it has not been deployed, so the
+    workflow uses `wrangler deploy --secrets-file` (verified in the CLI
+    source: the file's keys become `secret_text` bindings in the same upload).
+    The temporary secrets file lives in `$RUNNER_TEMP`, never the workspace,
+    and only its key names are logged.
+  - The workflow never uses the local `wrangler.jsonc`: it always renders
+    `wrangler.production.jsonc` and passes `--var CHIGA_FIXTURE_LOAD:false`.
+    `.gitignore` ignores `wrangler.production.rendered.jsonc`, `dist/` and
+    `deploy.log`; `docs/product/production-runbook.md` documents the secrets
+    table, the workflow steps and the updated render/preflight/deploy
+    commands.
+  - **Divergences recorded:** KV namespace ids are injected from secrets rather
+    than pasted into the committed production config (ids stay out of the
+    repository; the runbook's manual path exports the same two variables).
+    `wrangler.production.jsonc` keeps `build.command` so a manual `wrangler
+    deploy` still builds; in CI the explicit Release build runs first.
+- **Evidence:** `PASSPORTS_KV_ID=… OPS_KV_ID=… python3
+  scripts/render-wrangler-production.py` → rendered config; `python3
+  scripts/preflight-deploy.py --config
+  src/Chiga.Worker/wrangler.production.rendered.jsonc` → `PREFLIGHT PASS` (wasm
+  raw 40.9 MiB · gzip 3.99 MiB); `npx wrangler deploy --config
+  wrangler.production.rendered.jsonc --dry-run --outdir dist --var
+  CHIGA_FIXTURE_LOAD:false --secrets-file …` → DRY_RUN_PLACEHOLDER; both
+  workflow YAML files parse.

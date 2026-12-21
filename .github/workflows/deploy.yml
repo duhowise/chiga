@@ -1,0 +1,182 @@
+name: Deploy
+
+# Builds the Worker and deploys it to Cloudflare (Worker name: chiga-worker)
+# after CI is green on main, or on manual workflow_dispatch.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN        Account → Workers Scripts: Edit, Workers KV
+#                               Storage: Edit, Workers R2 Storage: Edit,
+#                               Queues: Edit
+#   CLOUDFLARE_ACCOUNT_ID       Cloudflare account id
+#   PASSPORTS_KV_ID             32-hex id of the PASSPORTS KV namespace
+#   OPS_KV_ID                   32-hex id of the OPS KV namespace
+#   PLATFORM_OPERATOR_LOGIN     platform operator login (Worker secret)
+#   PLATFORM_OPERATOR_PASSWORD  platform operator password (Worker secret)
+#   PLATFORM_OPERATOR_NAME      platform operator display name (Worker secret)
+#
+# One-time provisioning (docs/product/production-runbook.md):
+#   npx wrangler kv namespace create PASSPORTS
+#   npx wrangler kv namespace create OPS
+# The R2 bucket chiga-backups and the queue chiga-events are created by this
+# workflow when they do not exist. It never deploys the local wrangler.jsonc:
+# the production config is wrangler.production.jsonc, rendered with the KV ids
+# by scripts/render-wrangler-production.py, with CHIGA_FIXTURE_LOAD forced to
+# false.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Chiga · build · preflight · deploy · verify
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PASSPORTS_KV_ID: ${{ secrets.PASSPORTS_KV_ID }}
+      OPS_KV_ID: ${{ secrets.OPS_KV_ID }}
+      PLATFORM_OPERATOR_LOGIN: ${{ secrets.PLATFORM_OPERATOR_LOGIN }}
+      PLATFORM_OPERATOR_PASSWORD: ${{ secrets.PLATFORM_OPERATOR_PASSWORD }}
+      PLATFORM_OPERATOR_NAME: ${{ secrets.PLATFORM_OPERATOR_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Check the deploy secrets
+        run: |
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID PASSPORTS_KV_ID OPS_KV_ID PLATFORM_OPERATOR_LOGIN PLATFORM_OPERATOR_PASSWORD PLATFORM_OPERATOR_NAME; do
+            if [ -z "${!name:-}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing — add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Render the production config from the KV ids
+        run: python3 scripts/render-wrangler-production.py
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Build the Worker (Release)
+        run: dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release --nologo
+
+      - name: Preflight the production config and bundle
+        run: python3 scripts/preflight-deploy.py --config src/Chiga.Worker/wrangler.production.rendered.jsonc
+
+      - name: Ensure the R2 bucket and queue exist
+        working-directory: src/Chiga.Worker
+        run: |
+          set -euo pipefail
+          npx --yes wrangler r2 bucket list | grep -q chiga-backups || npx --yes wrangler r2 bucket create chiga-backups
+          npx --yes wrangler queues list | grep -q chiga-events || npx --yes wrangler queues create chiga-events
+
+      - name: Write the Worker secrets file
+        run: |
+          python3 - <<'PY'
+          import json, os
+          names = ("PLATFORM_OPERATOR_LOGIN", "PLATFORM_OPERATOR_PASSWORD", "PLATFORM_OPERATOR_NAME")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "chiga-secrets.json")
+          with open(path, "w", encoding="utf-8") as handle:
+              json.dump({name: os.environ[name] for name in names}, handle)
+          print("wrote chiga-secrets.json with", ", ".join(names))
+          PY
+
+      - name: Deploy the Worker with its secrets
+        working-directory: src/Chiga.Worker
+        run: |
+          set -euo pipefail
+          npx --yes wrangler deploy \
+            --config wrangler.production.rendered.jsonc \
+            --var CHIGA_FIXTURE_LOAD:false \
+            --secrets-file "$RUNNER_TEMP/chiga-secrets.json" 2>&1 | tee deploy.log
+
+      - name: Verify the deployment
+        working-directory: src/Chiga.Worker
+        run: |
+          set -euo pipefail
+          url=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | tail -n 1 || true)
+          if [ -z "$url" ]; then
+            echo "::error::No workers.dev URL in the wrangler deploy output — add a route or verify the deployment manually."
+            exit 1
+          fi
+          echo "Deployed: $url"
+
+          curl -fsS "$url/health" -o "$RUNNER_TEMP/health.json"
+          python3 - "$RUNNER_TEMP/health.json" <<'PY'
+          import json, sys
+          health = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert health.get("status") == "ok", health
+          print("health:", health)
+          PY
+
+          python3 - <<'PY' > "$RUNNER_TEMP/session-body.json"
+          import json, os
+          print(json.dumps({
+              "login": os.environ["PLATFORM_OPERATOR_LOGIN"],
+              "password": os.environ["PLATFORM_OPERATOR_PASSWORD"],
+          }))
+          PY
+          status=$(curl -sS -o "$RUNNER_TEMP/session.json" -w '%{http_code}' \
+            -c "$RUNNER_TEMP/cookies.txt" \
+            -H 'content-type: application/json' \
+            --data-binary "@$RUNNER_TEMP/session-body.json" \
+            "$url/api/v1/ops/sessions")
+          rm -f "$RUNNER_TEMP/session-body.json"
+          echo "platform sign-in: HTTP $status"
+          if [ "$status" != "200" ]; then
+            cat "$RUNNER_TEMP/session.json"
+            echo "::error::Platform sign-in returned $status — check the PLATFORM_OPERATOR_* secrets."
+            exit 1
+          fi
+
+          curl -fsS -b "$RUNNER_TEMP/cookies.txt" "$url/api/v1/ops/health" -o "$RUNNER_TEMP/ops-health.json"
+          python3 - "$RUNNER_TEMP/ops-health.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          checks = data.get("checks") or []
+          worker = next((check for check in checks if check.get("check") == "Worker"), None)
+          assert worker and worker.get("ok"), data
+          print("ops health:", data.get("stateLabel"), "| tenants:", data.get("tenants"),
+                "| checks:", [check.get("check") for check in checks])
+          PY
+
+      - name: Upload the deploy log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-log
+          path: src/Chiga.Worker/deploy.log
+          if-no-files-found: ignore

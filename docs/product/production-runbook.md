@@ -2,7 +2,51 @@
 
 Flow follows the SharpFlare deploying guide: Wrangler for `dev` and `deploy`
 (`cf` may be used for account/resource management), binding ids in
-`wrangler.jsonc`, secrets via `wrangler secret put`.
+`wrangler.jsonc`, secrets via `wrangler secret put` (or `--secrets-file` in
+CI).
+
+## Deploy from GitHub Actions
+
+`.github/workflows/deploy.yml` builds the Worker and deploys it to Cloudflare
+(`chiga-worker`) after the `CI` workflow succeeds on `main`, or on manual
+`workflow_dispatch`. It deploys `wrangler.production.jsonc` (rendered with the
+KV ids), never the local `wrangler.jsonc`. No gate installs a FigCraft tool
+(`CHIGA-D-109`) and `--var CHIGA_FIXTURE_LOAD:false` is always passed.
+
+Add these repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | API token: Account → Workers Scripts: Edit, Workers KV Storage: Edit, Workers R2 Storage: Edit, Queues: Edit |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id |
+| `PASSPORTS_KV_ID` | 32-hex id of the `PASSPORTS` KV namespace |
+| `OPS_KV_ID` | 32-hex id of the `OPS` KV namespace |
+| `PLATFORM_OPERATOR_LOGIN` | platform operator login (Worker secret) |
+| `PLATFORM_OPERATOR_PASSWORD` | platform operator password (Worker secret) |
+| `PLATFORM_OPERATOR_NAME` | platform operator display name (Worker secret) |
+
+The workflow:
+
+1. fails immediately when any secret above is missing;
+2. renders `src/Chiga.Worker/wrangler.production.jsonc` with the two KV ids
+   into `wrangler.production.rendered.jsonc` (`scripts/render-wrangler-production.py`);
+3. builds `src/Chiga.Worker/Chiga.Worker.csproj -c Release` (NuGet cache);
+4. runs `scripts/preflight-deploy.py` against the rendered config and bundle;
+5. creates the R2 bucket `chiga-backups` and the queue `chiga-events` when
+   missing (`wrangler r2 bucket list` / `wrangler queues list` first);
+6. writes the three platform operator values to `$RUNNER_TEMP/chiga-secrets.json`
+   (never the workspace) and runs `npx wrangler deploy --config
+   wrangler.production.rendered.jsonc --var CHIGA_FIXTURE_LOAD:false
+   --secrets-file "$RUNNER_TEMP/chiga-secrets.json"` — one upload carries the
+   code, the static assets and the encrypted operator secrets;
+7. verifies `GET /health` → `{"status":"ok"}`, signs in as the platform
+   operator at `POST /api/v1/ops/sessions`, and checks `GET /api/v1/ops/health`
+   reports the `Worker` check `Healthy`;
+8. uploads `deploy-log` as an artifact when the job ends.
+
+The first run creates the Worker; tenant schema migrations apply lazily on the
+first request to each tenant's DO (Deploy step 4), and the daily cron starts on
+its own schedule.
 
 ## Authenticate
 
@@ -21,30 +65,48 @@ The config expects these Cloudflare resources (create once, put the real ids in
 
 1. `npx wrangler kv namespace create PASSPORTS` and
    `npx wrangler kv namespace create OPS` — copy each 32-hex id into the
-   matching `kv_namespaces[].id`.
-2. `npx wrangler r2 bucket create chiga-backups`.
-3. `npx wrangler queues create chiga-events`.
-4. `npx wrangler secret put PLATFORM_OPERATOR_LOGIN`,
-   `PLATFORM_OPERATOR_PASSWORD`, `PLATFORM_OPERATOR_NAME` (values are never
-   committed and never logged).
-5. `wrangler.production.jsonc` is a copy of `wrangler.jsonc` with the local
-   `vars` block removed and the real KV ids filled in. Do not deploy the local
-   `wrangler.jsonc` unchanged: its `CHIGA_FIXTURE_LOAD: "true"` enables the
-   demo fixture routes (`/fixture/load`, `/dispatch/summary`,
+   GitHub secrets `PASSPORTS_KV_ID` and `OPS_KV_ID` (or export the same names
+   for a local render — see Preflight).
+2. R2 bucket `chiga-backups` — the deploy workflow creates it when missing;
+   by hand: `npx wrangler r2 bucket create chiga-backups`.
+3. Queue `chiga-events` — the deploy workflow creates it when missing; by
+   hand: `npx wrangler queues create chiga-events`.
+4. `PLATFORM_OPERATOR_LOGIN`, `PLATFORM_OPERATOR_PASSWORD`,
+   `PLATFORM_OPERATOR_NAME` — stored as GitHub secrets and pushed as Worker
+   secrets by the deploy workflow; for a local deploy use
+   `npx wrangler secret put <NAME>` (values are never committed and never
+   logged).
+5. `src/Chiga.Worker/wrangler.production.jsonc` is the production template: a
+   copy of `wrangler.jsonc` with the local `vars` block and `watch_dir`
+   removed and the two KV ids left as placeholders (`__PASSPORTS_KV_ID__`,
+   `__OPS_KV_ID__`). `scripts/render-wrangler-production.py` substitutes the
+   ids into `wrangler.production.rendered.jsonc` (gitignored). Do not deploy
+   the local `wrangler.jsonc` unchanged: its `CHIGA_FIXTURE_LOAD: "true"`
+   enables the demo fixture routes (`/fixture/load`, `/dispatch/summary`,
    `/settlement/trips`).
 
 ## Preflight
 
-`python3 scripts/preflight-deploy.py --config wrangler.production.jsonc`
-checks the production config (real 32-hex KV ids, fixture flag absent,
-bindings present) and the bundle (raw and gzipped size against `--limit-mb`,
-default 10). It exits non-zero on any blocker; never deploy while it reports
-one. The `--limit-mb 10` default is the Workers Paid limit; the Workers Free
-limit is 3 MB gzip (and free does not cover SQLite Durable Objects or
-Queues). Preflight gzips `Chiga.Worker.wasm` alone — a lower bound on the
-upload (latest measured: 40.9 MiB raw / 3.99 MiB gzip) — so inspect the exact
-compressed payload with `npx wrangler deploy --config
-wrangler.production.jsonc --dry-run --outdir dist` before the first upload.
+Render the production config from the KV ids first:
+
+```sh
+PASSPORTS_KV_ID=<32-hex> OPS_KV_ID=<32-hex> \
+  python3 scripts/render-wrangler-production.py
+```
+
+`python3 scripts/preflight-deploy.py --config
+src/Chiga.Worker/wrangler.production.rendered.jsonc` checks the production
+config (real 32-hex KV ids, fixture flag absent, bindings present) and the
+bundle (raw and gzipped size against `--limit-mb`, default 10). It exits
+non-zero on any blocker; never deploy while it reports one. The `--limit-mb 10`
+default is the Workers Paid limit; the Workers Free limit is 3 MB gzip (and
+free does not cover SQLite Durable Objects or Queues). Preflight gzips
+`Chiga.Worker.wasm` alone — a lower bound on the upload (latest measured:
+40.9 MiB raw / 3.99 MiB gzip) — so inspect the exact compressed payload with
+`npx wrangler deploy --config
+src/Chiga.Worker/wrangler.production.rendered.jsonc --dry-run --outdir dist`
+before the first upload. GitHub Actions runs the render and preflight for
+every deploy.
 
 ## Deploy
 
@@ -53,18 +115,25 @@ wrangler.production.jsonc --dry-run --outdir dist` before the first upload.
    is static files under `src/Chiga.Worker/public/` — there is no client build
    step.
 2. Run `sh scripts/ci.sh all` and `python3 scripts/preflight-deploy.py --config
-   wrangler.production.jsonc`; inspect the payload with `npx wrangler deploy
-   --config wrangler.production.jsonc --dry-run --outdir dist`.
-3. Deploy the production config with `npx wrangler deploy --config
-   wrangler.production.jsonc --var CHIGA_FIXTURE_LOAD:false`. Wrangler runs the
+   src/Chiga.Worker/wrangler.production.rendered.jsonc`; inspect the payload
+   with `npx wrangler deploy --config
+   src/Chiga.Worker/wrangler.production.rendered.jsonc --dry-run --outdir dist`.
+3. Deploy the rendered production config with `npx wrangler deploy --config
+   wrangler.production.rendered.jsonc --var CHIGA_FIXTURE_LOAD:false
+   --secrets-file <secrets.json>` (from `src/Chiga.Worker`). Wrangler runs the
    `build.command` (`dotnet build Chiga.Worker.csproj -c Release`) with
    `WRANGLER_COMMAND=deploy`; SharpFlare.Sdk then compiles in Release
    (`wasm-opt -Oz`) and bundles `build/worker/shim.mjs` + `Chiga.Worker.wasm`.
    The explicit `-c Release` also keeps `wrangler dev` on the Release profile
    because the Debug NetWasm profile exceeds the 2 GiB buffer (CHIGA-D-096),
-   instead of the SDK's faster Debug default for dev. The deployment plan is:
-   build → upload Worker → verify `/health` → sign in as platform operator →
-   check `GET /api/v1/ops/health` and `GET /api/v1/ops/alerts`.
+   instead of the SDK's faster Debug default for dev. `--secrets-file` takes a
+   JSON object (`{"PLATFORM_OPERATOR_LOGIN":"…",…}`) and attaches those
+   values as encrypted `secret_text` bindings in the same upload — `wrangler
+   secret put` alone only creates a Worker version and does not deploy it.
+   The deployment plan is: build → upload Worker → verify `/health` → sign in
+   as platform operator → check `GET /api/v1/ops/health` and
+   `GET /api/v1/ops/alerts`. `.github/workflows/deploy.yml` runs this plan
+   after CI is green on `main` (see Deploy from GitHub Actions).
 4. Apply tenant schema migrations by opening the Worker once for each tenant
    (`TenantMigrations.ApplyPending` runs on the first durable-object request).
    Schema 28 owns 96 tables; verify `/api/v1/tenants/:tenant/health` reports
@@ -86,7 +155,10 @@ by the cron.
 - Production values are set only through Worker secrets / environment
   bindings (`PLATFORM_OPERATOR_LOGIN`, `PLATFORM_OPERATOR_PASSWORD`,
   `PLATFORM_OPERATOR_NAME`, D1/KV/R2 bindings); never commit a `.env`, a
-  cookie jar, a connection string or a session token.
+  cookie jar, a connection string or a session token. In GitHub Actions the
+  three `PLATFORM_OPERATOR_*` values come from repository secrets and are
+  written to a temporary `chiga-secrets.json` in `$RUNNER_TEMP` (never the
+  workspace) for `wrangler deploy --secrets-file`.
 - Passwords are stored as PBKDF2 hashes in `access_users`; session tokens and
   CSRF tokens are stored hashed and are never logged. Sign-in failures log only
   the normalized login lockout key; responses are identical for unknown users
