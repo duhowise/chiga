@@ -5,7 +5,7 @@
  * ledger, customer or auth response is ever written to Cache Storage.
  */
 const CACHE_PREFIX = 'chiga-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v3';
+const CACHE_NAME = CACHE_PREFIX + 'v4';
 
 const PRECACHE = [
     '/',

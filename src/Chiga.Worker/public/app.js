@@ -17,6 +17,7 @@
             person: 'Auntie Akos',
             pinned: 'Approvals',
             withheld: 'ledger reports · accountant',
+            tabs: ['Overview', 'Approvals', 'Debtors', 'Day close'],
             groups: [
                 ['Money', ['Overview', 'Approvals', 'Debtors', 'Cash book', 'Statement imports', 'Day close', 'Reports']],
                 ['Operations', ['Production', 'Batches', 'Goods received', 'Load-out', 'Dispatch', 'Settlement']],
@@ -30,6 +31,7 @@
             person: 'Yaw Mensah',
             pinned: 'Load-out',
             withheld: 'day close · cash book · limit edits',
+            tabs: ['Production', 'Load-out', 'Dispatch', 'Settlement'],
             groups: [
                 ['Operations', ['Production', 'Batches', 'Goods received', 'Replenishment', 'Load-out', 'Dispatch', 'Settlement', 'Stock', 'Devices', 'Consignments']],
             ],
@@ -39,6 +41,7 @@
             person: 'Auntie Akos',
             pinned: 'Release queue',
             withheld: 'load-out · dispatch · money',
+            tabs: ['Release queue', 'Batches', 'Production'],
             groups: [
                 ['Quality', ['Release queue', 'Batches']],
                 ['Read only', ['Production']],
@@ -49,6 +52,7 @@
             person: 'Comfort Boateng',
             pinned: 'Day close',
             withheld: 'production · QA actions',
+            tabs: ['Day close', 'Cash book', 'Debtors', 'Reports'],
             groups: [
                 ['Money', ['Cash book', 'Returnables', 'Debtors', 'Payables', 'Utilities', 'Day close', 'Period close']],
                 ['Books', ['Reports', 'Management reports', 'Ledger', 'Trial balance', 'Audit trail', 'Statements', 'Rider variance', 'Finance']],
@@ -61,6 +65,7 @@
             person: 'Platform Operator',
             pinned: null,
             withheld: 'shop ledgers · shop users',
+            tabs: ['Tenants', 'Alerts', 'Health', 'Verification'],
             groups: [
                 ['Platform', ['Tenants', 'Tenant health', 'Alerts', 'Health', 'Telemetry', 'Backup', 'Verification']],
             ],
@@ -180,6 +185,7 @@
         role: roleFromLocation(),
         activeScreen: '',
         openSetup: false,
+        menuOpen: false,
         online: navigator.onLine !== false,
         installed: isStandalone(),
         installEvent: null,
@@ -281,12 +287,17 @@
     function renderRail(roleKey) {
         const role = ROLES[roleKey];
         const rail = el('aside', 'rail');
+        rail.id = 'app-rail';
         rail.setAttribute('aria-label', 'Rail');
 
-        rail.append(
+        const head = el('div', 'rail-head');
+        const wordmark = el('div');
+        wordmark.append(
             el('div', 'wordmark', 'NsuoSika'),
             el('div', 'wordmark-sub', 'nsuo · sika'),
         );
+        head.append(wordmark, button('rail-close', 'Close', 'close-menu', 'rail-close'));
+        rail.append(head);
 
         const badge = el('div', 'role-badge');
         badge.append(
@@ -435,16 +446,71 @@
         return header;
     }
 
-    function renderPhoneTabs() {
+    // The compact shell (CHIGA-D-122): below 1024px the rail becomes a drawer
+    // behind the Menu button and the role's top screens sit in a bottom tab
+    // bar. Both structures are always rendered; app.css decides which one is
+    // visible, so a resize needs no re-render.
+    function renderPhoneTopbar() {
+        const bar = el('header', 'phone-topbar');
+        const titles = el('div', 'phone-topbar-titles');
+        titles.append(
+            el('div', 'phone-topbar-wordmark', 'NsuoSika'),
+            el(
+                'div',
+                'phone-topbar-shop',
+                state.shopName || state.branding?.name || titleCase(state.tenant),
+            ),
+        );
+        const menu = button(
+            'phone-menu-button',
+            state.menuOpen ? 'Close' : 'Menu',
+            'toggle-menu',
+            'menu-button',
+        );
+        menu.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
+        menu.setAttribute('aria-controls', 'app-rail');
+        bar.append(titles, menu);
+        return bar;
+    }
+
+    function renderNavBackdrop() {
+        const backdrop = el('button', 'nav-backdrop');
+        backdrop.type = 'button';
+        backdrop.dataset.action = 'close-menu';
+        backdrop.tabIndex = -1;
+        backdrop.setAttribute('aria-label', 'Close menu');
+        return backdrop;
+    }
+
+    function phoneTabItems(roleKey) {
+        const role = ROLES[roleKey];
+        if (role.phone) {
+            return role.groups[0][1];
+        }
+        return role.tabs ?? [];
+    }
+
+    function renderPhoneTabs(roleKey) {
+        const role = ROLES[roleKey];
         const tabs = el('nav', 'phone-tabs');
         tabs.setAttribute('aria-label', 'Phone tabs');
-        for (const item of ROLES.rider.groups[0][1]) {
+        const items = phoneTabItems(roleKey);
+        for (const item of items) {
             const tab = button('phone-tab', item, 'screen', `tab:${item}`);
             tab.dataset.screen = item;
             if (item === state.activeScreen) {
                 tab.setAttribute('aria-current', 'page');
             }
             tabs.append(tab);
+        }
+        if (!role.phone && items.length > 0) {
+            const more = button('phone-tab', 'More', 'toggle-menu', 'tab:more');
+            more.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
+            more.setAttribute('aria-controls', 'app-rail');
+            if (!items.includes(state.activeScreen)) {
+                more.setAttribute('aria-current', 'page');
+            }
+            tabs.append(more);
         }
         return tabs;
     }
@@ -585,18 +651,26 @@
 
         const shell = el('div', 'app-shell');
         shell.dataset.role = state.role;
+        if (state.menuOpen) {
+            shell.classList.add('menu-open');
+        }
         let surface;
         if (ROLES[state.role].phone) {
             shell.classList.add('phone-shell');
             const main = el('main', 'main phone-main');
             surface = renderSurface();
-            main.append(renderPhoneHeader(), surface, renderPhoneTabs());
+            main.append(renderPhoneHeader(), surface, renderPhoneTabs(state.role));
             shell.append(main);
         } else {
-            shell.append(renderRail(state.role));
+            const rail = renderRail(state.role);
+            if (compactShell() && !state.menuOpen) {
+                rail.setAttribute('aria-hidden', 'true');
+                rail.inert = true;
+            }
+            shell.append(rail, renderNavBackdrop());
             const main = el('main', 'main');
             surface = renderSurface();
-            main.append(renderHeader(), surface);
+            main.append(renderPhoneTopbar(), renderHeader(), surface, renderPhoneTabs(state.role));
             shell.append(main);
         }
 
@@ -974,6 +1048,7 @@
             return;
         }
         state.activeScreen = valid;
+        state.menuOpen = false;
         state.openSetup = isSetupScreen(state.role, valid);
         state.query = {};
         if (isLiveSurface()) {
@@ -1002,6 +1077,14 @@
                 }
                 state.openSetup = !state.openSetup;
                 render('setup-disclosure');
+                break;
+            case 'toggle-menu':
+                state.menuOpen = !state.menuOpen;
+                render(state.menuOpen ? 'rail-close' : 'menu-button');
+                break;
+            case 'close-menu':
+                state.menuOpen = false;
+                render('menu-button');
                 break;
             case 'install':
                 void promptInstall();
@@ -2451,8 +2534,29 @@
             if (event.key === 'Escape' && riderState.overlay !== null) {
                 event.preventDefault();
                 riderCloseOverlay();
+                return;
+            }
+            if (event.key === 'Escape' && state.menuOpen) {
+                event.preventDefault();
+                state.menuOpen = false;
+                render('menu-button');
             }
         });
+
+        try {
+            const compact = window.matchMedia('(max-width: 1023px)');
+            compact.addEventListener('change', () => render());
+        } catch {
+            // matchMedia listeners are best-effort; the CSS still switches.
+        }
+    }
+
+    function compactShell() {
+        try {
+            return window.matchMedia('(max-width: 1023px)').matches;
+        } catch {
+            return false;
+        }
     }
 
     function registerServiceWorker() {

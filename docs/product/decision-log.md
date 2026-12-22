@@ -5228,3 +5228,50 @@ remaining CLI/API until those routes are auth-gated.
   request still needs a sign-in against the live Worker (the prehash design
   of CHIGA-D-114 keeps PBKDF2 in the browser); it needs the seeded shop owner
   credentials, which are not in the repo.
+
+## CHIGA-D-122 · Phone-first compact shell: drawer rail, bottom tabs, table cards
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the PWA is the primary way the system will be used (most
+  customers have a phone, not a desktop), but below 760px it only stacked the
+  whole rail above the content: at 390px the owner's rail is 1108px of
+  navigation before the screen, tables crush into unreadable columns, stat
+  cards run one per row, and sign-in opens on the shop card instead of the
+  form.
+- **Design:** `designs/mobile/nsuosika-mobile.figcraft` (built by
+  `designs/mobile/build.py`, rendered to `designs/mobile/renders/`) — four
+  390 × 844 frames: 01 Overview · phone, 02 Menu · drawer, 03 Day close ·
+  cards, 04 Access · phone.
+- **Decision (replicated in `app.js`, `app.css`, `screens.js`):**
+  - `ROLES[*].tabs` — up to four phone tabs per role; the compact shell
+    (≤ 1023px) pins them in a bottom tab bar with a fifth `More` tab that
+    opens the rail as a slide-in drawer behind the `Menu` button (scrim,
+    `Close`, Escape, `aria-expanded` / `aria-controls`, `inert` +
+    `aria-hidden` while closed, focus returned to `Menu`). Desktop (≥ 1024px)
+    keeps the side rail unchanged; both structures are always rendered and
+    CSS decides, so resizing needs no re-render (a matchMedia listener
+    refreshes the `inert` state at the breakpoint).
+  - `.data-table` becomes stacked cards at ≤ 700px: `table()` stamps every
+    `td` (body and footer) with `data-label`; the header row is hidden and
+    each cell reads label left, value right.
+  - Phone content rules: stat cards in two columns (value `clamp(15px, 4.8vw,
+    18px)`, basis note hidden), status strip wraps, toolbar fields and search
+    go full width, 44px controls and 16px input text (no iOS zoom on
+    focus), safe-area padding under the fixed tab bar, `100dvh`.
+  - `/login`: sign-in card first, shop card second (`order`), compact shop
+    card.
+  - `sw.js` cache name `chiga-shell-v4` so installed shells pick the new
+    assets up.
+  - `scripts/ui-contract.py` checks every `tabs` entry is a rail screen of
+    its role and no role lists more than four.
+- **Evidence:** browser run against the static shell with a mocked API at a
+  390 viewport (innerWidth 312): rail off-canvas at x = −282 with
+  `aria-hidden`, top bar 48px, bottom tabs fixed with `Overview` active, stat
+  cards at x = 12 / 160 (two columns), `.data-table` `display: block` with
+  `thead: none` and `td[data-label]` rows, `Menu` → drawer at x = 0 with
+  `menu-open` and focus on `rail-close`, choosing `Day close` closes the
+  drawer and highlights the tab, `/login` renders the sign-in card at y = 140
+  before the shop card at y = 589; at 1152 the desktop rail returns and
+  tables are tables again. jsdom 23/23 (new `data-label` test), contract PASS
+  (`tabs 19 phone tab screens across 5 roles`).

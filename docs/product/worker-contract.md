@@ -2702,6 +2702,34 @@ the page shows `Update available` and only the operator's `Reload` posts
 `chiga-shell-` prefix and older names are deleted on activate. No ledger data is
 embedded in the shell.
 
+### Compact shell · phone-first layout (CHIGA-D-122)
+
+Below 1024px (CSS `max-width: 1023px`) every non-rider role runs the compact
+shell, built from the FigCraft frames in
+`designs/mobile/nsuosika-mobile.figcraft` (390 × 844: Overview, Menu drawer,
+Day close cards, Access):
+
+- the rail leaves the page flow and slides in as a drawer behind the `Menu`
+  button in the phone top bar (`aria-controls="app-rail"`, `aria-expanded`,
+  `inert` + `aria-hidden` while closed; a `Close` button and a scrim button
+  dismiss it, Escape closes and returns focus to `Menu`, choosing a screen
+  closes it);
+- the role's phone tabs (`ROLES[*].tabs`, at most four) sit in a fixed bottom
+  tab bar with a fifth `More` tab that opens the drawer; the rider phone shell
+  keeps its own three tabs (`Today` · `Stops` · `Cash`);
+- the content is laid out for a thumb: two-column stat cards, `.data-table`
+  tables as stacked cards (every `td` carries `data-label` from its column,
+  stamped by `table()` in `screens.js`), 44px controls and 16px input text
+  (no iOS zoom on focus), full-width search and fields, wrapping status
+  strip, safe-area padding under the fixed tab bar;
+- `/login` shows the sign-in card first and the shop card second;
+- on desktop (≥ 1024px) the rail, header and tables are unchanged; the top
+  bar, tab bar, backdrop and drawer close are `display: none`.
+
+`sw.js` cache name is `chiga-shell-v4`; `scripts/ui-contract.py` checks
+every `tabs` entry is a rail screen of its role and that no role lists more
+than four.
+
 ### Accessibility and frame parity (W6-05)
 
 W6-05 is a gate pass, not a contract change: all 126 data-plane routes and

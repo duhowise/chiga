@@ -333,3 +333,23 @@ test('platform verification surfaces a refused run in the feedback banner', asyn
     assert.match(text(feedback), /Tenant · not found/);
     assert.equal(panel(node, 'Day checks'), undefined);
 });
+
+test('table cells carry their column label for the phone card layout', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/tenants/ashaiman/verification': VERIFIED_DAY,
+        },
+    });
+    const { node } = await ui.render('Verification', PLATFORM_CTX);
+    press(node, 'Run the checks');
+    await settle(ui.window);
+
+    const table = node.querySelector('.data-table');
+    assert.ok(table, 'verification table missing');
+    const firstRow = table.querySelector('tbody tr');
+    assert.deepEqual(
+        [...firstRow.querySelectorAll('td')].map((td) => td.dataset.label),
+        ['Check', 'Value', 'Expected', 'State'],
+    );
+});

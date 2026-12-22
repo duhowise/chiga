@@ -9,6 +9,8 @@ It reads the real sources and refuses three classes of drift:
             a wildcard expansion);
   rails   — every rail item on every role in `public/app.js` has a renderer in
             `screens.js` `SCREENS`, and every `SCREENS` key is a rail item;
+  tabs    — every phone tab a role lists in `tabs` is one of its rail screens,
+            and a role lists at most four (the fifth slot stays `More`);
   grants  — every permission string passed to `hasGrant(ctx, '…')` exists in
             `AccessCatalog` (a typo would silently hide a card);
   bodies  — every request body key posted by `screens.js` is a property of some
@@ -139,6 +141,16 @@ def screen_keys():
 PHONE_TABS = {'Today', 'Stops', 'Cash'}
 
 
+def check_tabs():
+    source = read(APP)
+    blocks = re.findall(r'tabs:\s*\[([^\]]*)\]', source)
+    names = [name for block in blocks for name in re.findall(r"'([^']+)'", block)]
+    allowed = set(rail_items()) & set(screen_keys())
+    unknown = sorted({name for name in names if name not in allowed})
+    oversized = [block for block in blocks if len(re.findall(r"'([^']+)'", block)) > 4]
+    return len(blocks), names, unknown, oversized
+
+
 def check_rails():
     items = rail_items()
     keys = screen_keys()
@@ -232,6 +244,15 @@ def main():
         failures.append('SCREENS entries with no rail item')
         for key in extra:
             print(f'  FAIL SCREENS entry has no rail item: {key}')
+
+    tab_roles, tab_names, unknown_tabs, oversized_tabs = check_tabs()
+    print(f'tabs    {len(tab_names)} phone tab screens across {tab_roles} roles')
+    for name in unknown_tabs:
+        failures.append('phone tab without a screen')
+        print(f'  FAIL phone tab is not a screen: {name}')
+    for _ in oversized_tabs:
+        failures.append('too many phone tabs')
+        print('  FAIL a role lists more than four phone tabs (the fifth slot stays More)')
 
     grants, unknown_grants = check_grants()
     print(f'grants  {grants} hasGrant checks against AccessCatalog')

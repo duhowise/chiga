@@ -755,22 +755,8 @@ textarea:focus-visible {
     font-size: 14px;
 }
 
-@media (max-width: 760px) {
-    .app-shell {
-        flex-direction: column;
-    }
-
-    .rail {
-        width: 100%;
-        flex: 0 0 auto;
-        min-height: 0;
-        padding: 16px;
-    }
-
-    .main {
-        padding: 16px;
-    }
-}
+/* The compact shell (drawer rail, top bar, bottom tabs) and the phone layout
+   rules live at the end of this file — CHIGA-D-122. */
 
 @media (prefers-reduced-motion: reduce) {
     *,
@@ -1646,5 +1632,426 @@ textarea:focus-visible {
 @media (prefers-reduced-motion: reduce) {
     * {
         scroll-behavior: auto !important;
+    }
+}
+
+/* Mobile-first shell and phone layout (CHIGA-D-122) -------------------------
+ *
+ * The design frames are designs/mobile/nsuosika-mobile.figcraft (390 x 844):
+ * 01 Overview, 02 Menu drawer, 03 Day close cards, 04 Access. Below 1024px the
+ * rail leaves the page and slides in as a drawer behind the Menu button, the
+ * role's top screens sit in a fixed bottom tab bar, and the content is laid
+ * out for a thumb: two-column stats, tables as stacked cards, 44px targets and
+ * 16px inputs (no iOS zoom on focus). On desktop the rail is unchanged.
+ */
+
+.rail-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.app-shell:not(.phone-shell) .rail-close,
+.app-shell:not(.phone-shell) .phone-topbar,
+.app-shell:not(.phone-shell) .nav-backdrop,
+.app-shell:not(.phone-shell) .phone-tabs {
+    display: none;
+}
+
+.phone-topbar-titles {
+    min-width: 0;
+}
+
+.phone-topbar-wordmark {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.phone-topbar-shop {
+    font-size: 11px;
+    color: var(--muted-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-menu-button {
+    flex: 0 0 auto;
+    min-width: 64px;
+    height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.rail-close {
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+@media (max-width: 1023px) {
+    html,
+    body {
+        min-height: 100dvh;
+    }
+
+    /* The rail leaves the flow and becomes a slide-in drawer. */
+    .app-shell:not(.phone-shell) > .rail {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 40;
+        width: min(304px, 86vw);
+        height: 100%;
+        min-height: 0;
+        padding: 16px;
+        overflow-y: auto;
+        border-right: 1px solid var(--border);
+        box-shadow: 0 12px 32px rgba(9, 9, 11, 0.18);
+        transform: translateX(-105%);
+        transition: transform 160ms ease;
+    }
+
+    .app-shell.menu-open:not(.phone-shell) > .rail {
+        transform: none;
+    }
+
+    .app-shell:not(.phone-shell) .rail-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .app-shell:not(.phone-shell) .nav-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        padding: 0;
+        border: 0;
+        background: rgba(9, 9, 11, 0.42);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 160ms ease;
+    }
+
+    .app-shell.menu-open:not(.phone-shell) .nav-backdrop {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    .app-shell:not(.phone-shell) .phone-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 48px;
+    }
+
+    .app-shell:not(.phone-shell) .phone-tabs {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: 4px;
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 20;
+        margin: 0;
+        padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+        background: var(--bg);
+        border-top: 1px solid var(--border);
+    }
+
+    .app-shell:not(.phone-shell) .phone-tab {
+        min-width: 0;
+        height: 44px;
+        padding: 0 2px;
+        border: 0;
+        border-radius: var(--radius);
+        background: transparent;
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .app-shell:not(.phone-shell) .phone-tab[aria-current="page"] {
+        background: var(--primary);
+        color: var(--primary-fg);
+    }
+
+    .app-shell:not(.phone-shell) > .main {
+        padding: 12px 12px calc(88px + env(safe-area-inset-bottom));
+        gap: 14px;
+    }
+
+    /* Touch targets on compact screens. */
+    .rail-item,
+    .rail-pinned,
+    .setup-disclosure {
+        height: auto;
+        min-height: 44px;
+    }
+
+    .btn,
+    .strip-action {
+        height: 44px;
+    }
+
+    .filter-chip {
+        height: 40px;
+    }
+
+    .date-input,
+    .inline-input,
+    .inline-select,
+    .search-input,
+    .access-input {
+        height: 44px;
+        font-size: 16px;
+    }
+
+    .inline-input[type="checkbox"] {
+        width: 24px;
+        height: 24px;
+    }
+
+    .phone-shell .main {
+        min-height: 100dvh;
+    }
+
+    .rider-shell .main {
+        padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    }
+}
+
+@media (max-width: 700px) {
+    .header-top {
+        min-height: 0;
+    }
+
+    .header-title {
+        font-size: 20px;
+    }
+
+    .header-status-strip {
+        height: auto;
+        min-height: 44px;
+        flex-wrap: wrap;
+        padding: 8px 12px;
+    }
+
+    .strip-left {
+        flex: 1 1 100%;
+    }
+
+    .strip-action {
+        margin-left: auto;
+    }
+
+    .toolbar {
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .toolbar-search {
+        flex: 1 1 100%;
+    }
+
+    .toolbar-search .search-input {
+        flex: 1 1 auto;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .date-field,
+    .inline-details .inline-form .inline-field {
+        flex: 1 1 140px;
+        min-width: 0;
+    }
+
+    .inline-row .inline-field {
+        flex: 1 1 110px;
+        min-width: 0;
+    }
+
+    .panel {
+        padding: 12px;
+    }
+
+    /* Stats read in two columns instead of one very tall column. */
+    .stat-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .stat-card {
+        padding: 10px 12px;
+    }
+
+    .stat-value {
+        font-size: clamp(15px, 4.8vw, 18px);
+    }
+
+    .stat-basis {
+        display: none;
+    }
+
+    .strip-grid {
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    }
+
+    .kv-row {
+        gap: 12px;
+    }
+
+    .kv-value {
+        white-space: normal;
+    }
+
+    /* Tables become stacked cards: one card per row, label left, value right. */
+    .table-wrap {
+        overflow: visible;
+        border: 0;
+        border-radius: 0;
+    }
+
+    .data-table,
+    .data-table tbody,
+    .data-table tfoot,
+    .data-table tr,
+    .data-table td {
+        display: block;
+        width: 100%;
+    }
+
+    .data-table thead {
+        display: none;
+    }
+
+    .data-table tr {
+        margin-bottom: 8px;
+        padding: 6px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-card);
+    }
+
+    .data-table tbody tr:last-child {
+        margin-bottom: 0;
+    }
+
+    .data-table td {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 5px 0;
+        border-top: 0;
+        text-align: right;
+    }
+
+    .data-table td::before {
+        content: attr(data-label);
+        flex: 0 0 42%;
+        text-align: left;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: var(--muted-fg);
+    }
+
+    .data-table td:not([data-label])::before {
+        content: none;
+        flex: 0 0 auto;
+    }
+
+    .data-table td.num {
+        white-space: normal;
+    }
+
+    .data-table tfoot td {
+        background: transparent;
+    }
+
+    .data-table td.empty-cell {
+        display: block;
+        padding: 16px 4px;
+        text-align: center;
+    }
+
+    .data-table td.empty-cell::before {
+        content: none;
+    }
+
+    .check-label {
+        flex: 1 1 180px;
+    }
+
+    /* Access: sign-in first, the shop card second. */
+    .access-shell {
+        padding: 16px 16px 32px;
+    }
+
+    .access-head {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .access-layout {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .access-card {
+        order: 1;
+        padding: 20px 16px;
+    }
+
+    .access-shop {
+        order: 2;
+        min-height: 0;
+        padding: 16px;
+        gap: 4px;
+    }
+
+    .access-shop-rule {
+        display: none;
+    }
+
+    .access-shop .wordmark {
+        font-size: 16px;
+    }
+
+    .access-shop-name {
+        font-size: 18px;
+    }
+
+    .access-setup {
+        margin-top: 12px;
+        height: 44px;
+    }
+}
+
+@media (max-width: 380px) {
+    .app-shell:not(.phone-shell) .phone-tab {
+        font-size: 10px;
+        padding: 0;
     }
 }

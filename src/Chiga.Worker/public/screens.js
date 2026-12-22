@@ -275,6 +275,9 @@
                 const row = el('tr');
                 for (const column of columns) {
                     const td = el('td', column.align === 'num' ? 'num' : '');
+                    if (column.label) {
+                        td.dataset.label = String(column.label);
+                    }
                     const content = column.render
                         ? column.render(data)
                         : (data[column.key] ?? '—');
@@ -295,6 +298,9 @@
             const footRow = el('tr');
             for (const column of columns) {
                 const td = el('td', column.align === 'num' ? 'num' : '');
+                if (column.label) {
+                    td.dataset.label = String(column.label);
+                }
                 const content = options.footer[column.key] ?? options.footer[column.label] ?? '';
                 if (content instanceof Node) {
                     td.append(content);
