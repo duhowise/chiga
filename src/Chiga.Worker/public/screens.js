@@ -846,17 +846,10 @@
             shell.append(header);
 
             const layout = el('main', 'access-layout');
+            // The aside on Setup is only the step list: the wordmark, the shop
+            // lines and "Access is issued by the owner" belong to the sign-in
+            // card, not to the sign-up wizard (CHIGA-D-128).
             const aside = el('aside', 'access-shop');
-            add(
-                aside,
-                el('div', 'wordmark', 'NsuoSika'),
-                el('div', 'wordmark-sub', 'nsuo · sika'),
-                el('div', 'access-shop-rule'),
-                el('div', 'access-caption', 'Setup'),
-                el('div', 'access-shop-name', 'New shop'),
-                el('div', 'access-shop-detail', 'Shop · owner · sachet line · money'),
-                el('div', 'access-shop-rule'),
-            );
             const stepList = el('ol', 'setup-steps');
             for (const item of steps) {
                 const li = el('li', `setup-step${item.id === step ? ' setup-step-current' : ''}`);
@@ -867,17 +860,10 @@
                 }
                 stepList.append(li);
             }
-            // Compact screens show only this block of the aside — the four
-            // steps as a card above the form (CHIGA-D-127).
+            // Compact screens lift this block above the form (CHIGA-D-127).
             const progress = el('div', 'setup-progress');
             progress.append(el('div', 'access-caption setup-progress-title', 'Steps'), stepList);
             aside.append(progress);
-            aside.append(el('div', 'access-shop-rule'));
-            add(
-                aside,
-                el('div', 'access-shop-detail', 'Runs · Stock · Routes · Cash'),
-                el('div', 'access-shop-detail', 'Access is issued by the owner'),
-            );
             layout.append(aside);
 
             const card = el('form', 'access-card');

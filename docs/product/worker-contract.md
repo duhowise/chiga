@@ -2748,9 +2748,13 @@ header and tables are unchanged and the compact pieces are not rendered.
 - `/login` and `/setup` stretch their cards to the phone width
   (`align-items: stretch` overrides the desktop grid's `align-items: start`):
   `/login` shows the sign-in card first and the shop card second; `/setup`
-  shows the four steps (`setup-progress`, the only part of the aside the
-  compact shell keeps) as a card above the full-width step form, with the
+  shows the four steps as a card above the full-width step form, with the
   step chip and the 44px fields (CHIGA-D-127);
+- the two asides do not share content: the sign-in card carries the wordmark,
+  the shop name and lines (“Runs · Stock · Routes · Cash”, “Access is issued
+  by the owner”) and the New shop button; the Setup aside holds only
+  `setup-progress` — the “Steps” caption and the four-step list — at every
+  width (CHIGA-D-128);
 - `/setup` is not a tenant surface: `navigateTo('/setup')` appends no
   `?tenant=`, a tenant query that arrives on `/setup` is replaced out of the
   URL and the route reads no shop's branding. After “Open the shop” the

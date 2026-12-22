@@ -5478,3 +5478,32 @@ remaining CLI/API until those routes are auth-gated.
   `Access` → `/login?tenant=ashaiman`. jsdom 26/26 (new
   `tests/ui/screens-setup.test.mjs`: steps block, step 1 fields, Continue to
   Owner, Back, Access → `/login`); contract PASS.
+
+## CHIGA-D-128 · The shop card belongs to sign-in only; Setup keeps just the steps
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator quoted the sign-in card's lines — `NsuoSika`,
+  `nsuo · sika`, `Shop`, `Ashaiman`, `Ashaiman · sachet water`,
+  `Runs · Stock · Routes · Cash`, `Access is issued by the owner` — and said
+  they "should be for login area not sign up". The Setup wizard's aside was
+  a near copy of the sign-in card (wordmark, "Setup · New shop" lines, the
+  same "Runs · Stock · Routes · Cash" and "Access is issued by the owner"
+  footers), which D-127 only hid on compact; on desktop and in the DOM it was
+  still there.
+- **Decision:** `renderSetup` no longer builds the wordmark, the shop lines
+  or the "Access is issued by the owner" footers into its aside — the Setup
+  aside is `setup-progress` (the "Steps" caption and the four-step list)
+  and nothing else, at every width. `renderLogin` keeps the full shop card
+  unchanged (wordmark, Shop, shop name, tenant · sachet water, "Runs ·
+  Stock · Routes · Cash", "Access is issued by the owner", New shop button).
+  The compact CSS no longer needs the `:not(.setup-progress)` hide rule.
+- **Evidence:** local preview: `/setup` at 312 CSS px — aside text `Steps 1
+  Shop 2 Owner 3 Sachet line 4 Money`, one child (`setup-progress`), no
+  `.wordmark`; at 1024 px the aside (436 wide) sits beside the form (436)
+  with the same steps-only text; `/login?tenant=ashaiman` at 1024 px still
+  shows `NsuoSika nsuo · sika Shop Ashaiman Ashaiman · sachet water Runs ·
+  Stock · Routes · Cash Access is issued by the owner New shop · Set up`.
+  jsdom 27/27 (new assertion: the Setup aside has one child and no wordmark
+  or shop lines; new sign-in card test keeps the shop lines and posts
+  `/setup`); contract PASS.

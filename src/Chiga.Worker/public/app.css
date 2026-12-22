@@ -2203,8 +2203,7 @@ textarea:focus-visible {
     }
 
     /* Setup (CHIGA-D-127): the four steps as a card above the form, then the
-     * form card full width. The wordmark and shop lines belong to the
-     * sign-in card only. */
+     * form card full width. The aside holds only the steps at every width. */
     .setup-shell .access-layout {
         gap: 12px;
     }
@@ -2213,10 +2212,6 @@ textarea:focus-visible {
         order: 0;
         padding: 12px 12px 8px;
         gap: 0;
-    }
-
-    .setup-shell .access-shop > :not(.setup-progress) {
-        display: none;
     }
 
     .setup-shell .setup-progress {

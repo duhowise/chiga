@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUi, text, settle } from './harness.mjs';
 
-// The Setup wizard (CHIGA-D-127): the four steps live in one .setup-progress
-// block of the aside, which the compact shell lifts above the form; the
-// wordmark and shop lines stay in the aside for the sign-in card.
+// The Setup wizard (CHIGA-D-127 · CHIGA-D-128): the four steps live in one
+// .setup-progress block — the only content of the wizard's aside, lifted above
+// the form by the compact shell. The wordmark and the shop lines ("Runs ·
+// Stock · Routes · Cash", "Access is issued by the owner") belong to the
+// sign-in card.
 
 function mount(ui) {
     const root = ui.document.getElementById('root');
@@ -47,10 +49,13 @@ test('setup renders the four steps as one progress block and the shop form', () 
         ['1 Shop', '2 Owner', '3 Sachet line', '4 Money'],
     );
     assert.equal(text(progress.querySelector('[aria-current="step"]')), '1 Shop');
-    // Only .setup-progress survives the compact aside rule; the wordmark and
-    // the shop lines remain for the sign-in card.
-    assert.ok(root.querySelector('.access-shop > .wordmark'), 'wordmark kept in the aside');
     assert.equal(progress.querySelectorAll('.setup-step[aria-current="step"]').length, 1);
+    // The sign-up aside is only the steps: no wordmark, no shop card lines.
+    assert.equal(root.querySelector('.access-shop').children.length, 1);
+    assert.equal(root.querySelector('.access-shop > .setup-progress'), progress);
+    assert.equal(root.querySelector('.access-shop .wordmark'), null);
+    assert.doesNotMatch(text(root.querySelector('.access-shop')), /Runs · Stock · Routes · Cash/);
+    assert.doesNotMatch(text(root.querySelector('.access-shop')), /Access is issued by the owner/);
 
     const card = root.querySelector('form.access-card');
     assert.equal(text(card.querySelector('.access-title')), 'Shop');
@@ -84,4 +89,28 @@ test('setup moves through the steps and back, and Access goes to the sign-in pag
 
     press(root, 'Access');
     assert.deepEqual(navigated, ['/login']);
+});
+
+test('the sign-in card keeps the wordmark, the shop lines and the new-shop button', () => {
+    const ui = createUi();
+    const root = ui.document.getElementById('root');
+    const navigated = [];
+    ui.window.ChigaScreens.renderLogin(root, {
+        tenant: 'ashaiman',
+        tenantLabel: 'Ashaiman',
+        shopName: 'Ashaiman Pure Water',
+        ownerLogin: 'owner@nsuosika.local',
+        notice: '',
+        onSignedIn: () => {},
+        onNavigate: (path) => navigated.push(path),
+    });
+
+    const shop = root.querySelector('.access-shop');
+    assert.match(text(shop), /NsuoSika nsuo · sika Shop Ashaiman Pure Water Ashaiman · sachet water/);
+    assert.match(text(shop), /Runs · Stock · Routes · Cash/);
+    assert.match(text(shop), /Access is issued by the owner/);
+    assert.equal(text(shop.querySelector('.setup-progress')), '', 'no wizard steps on the sign-in card');
+
+    press(root, 'New shop · Set up');
+    assert.deepEqual(navigated, ['/setup']);
 });
