@@ -1378,7 +1378,7 @@ public sealed class RiderHandsetStore
     {
         var rows = _db.Exec("SELECT value FROM tenant_meta WHERE key = 'name'").Rows;
         var value = rows.Count == 0 ? null : rows[0].GetNullableString("value");
-        return string.IsNullOrWhiteSpace(value) ? "NsuoSika" : value!;
+        return string.IsNullOrWhiteSpace(value) ? "Chiga" : value!;
     }
 
     private static RiderStopEventRow ToEventRow(TenantSqlRow row)

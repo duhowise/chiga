@@ -333,8 +333,8 @@ async function main() {
     return response.body;
   }
 
-  await createUser('Musah Abdulai', 'musah@nsuosika.local', 'musah-pass-1');
-  await createUser('Kofi Ansah', 'kofi@nsuosika.local', 'kofi-pass-1');
+  await createUser('Musah Abdulai', 'musah@chiga.local', 'musah-pass-1');
+  await createUser('Kofi Ansah', 'kofi@chiga.local', 'kofi-pass-1');
   console.log('PASS dispatch auth gates and rider accounts');
 
   // 1. Customers.
@@ -437,12 +437,12 @@ async function main() {
     csrf: session.csrf,
     body: riderBody('R-MUS', 'Musah Abdulai', {
       phone: '0244 000 001',
-      accountLogin: 'musah@nsuosika.local',
+      accountLogin: 'musah@chiga.local',
     }),
   });
   assertEqual(musah.status, 201, 'hire Musah status');
   assertEqual(musah.body.code, 'R-MUS', 'Musah code');
-  assertEqual(musah.body.accountLogin, 'musah@nsuosika.local', 'Musah account');
+  assertEqual(musah.body.accountLogin, 'musah@chiga.local', 'Musah account');
   assertEqual(musah.body.active, true, 'Musah active');
 
   const kofi = await call(base, dispatchRoute('/riders'), {
@@ -465,14 +465,14 @@ async function main() {
     method: 'POST',
     session,
     csrf: session.csrf,
-    body: riderBody('R-BAD', 'No Account', { accountLogin: 'nobody@nsuosika.local' }),
+    body: riderBody('R-BAD', 'No Account', { accountLogin: 'nobody@chiga.local' }),
   });
   assertState(unknownAccount, 404, 'Rider · account not found', 'unknown rider account');
   const takenAccount = await call(base, dispatchRoute('/riders'), {
     method: 'POST',
     session,
     csrf: session.csrf,
-    body: riderBody('R-BAD', 'Taken Account', { accountLogin: 'musah@nsuosika.local' }),
+    body: riderBody('R-BAD', 'Taken Account', { accountLogin: 'musah@chiga.local' }),
   });
   assertState(takenAccount, 409, 'Rider · account taken', 'taken rider account');
 
@@ -496,7 +496,7 @@ async function main() {
       method: 'PUT',
       session,
       csrf: session.csrf,
-      body: { accountLogin: 'musah@nsuosika.local' },
+      body: { accountLogin: 'musah@chiga.local' },
     },
   );
   assertState(takenLink, 409, 'Rider · account taken', 'link taken rider account');
@@ -507,11 +507,11 @@ async function main() {
       method: 'PUT',
       session,
       csrf: session.csrf,
-      body: { accountLogin: 'kofi@nsuosika.local' },
+      body: { accountLogin: 'kofi@chiga.local' },
     },
   );
   assertEqual(linked.status, 200, 'link Kofi account status');
-  assertEqual(linked.body.accountLogin, 'kofi@nsuosika.local', 'Kofi linked account');
+  assertEqual(linked.body.accountLogin, 'kofi@chiga.local', 'Kofi linked account');
 
   const reasonless = await call(
     base,
@@ -546,7 +546,7 @@ async function main() {
       method: 'PUT',
       session,
       csrf: session.csrf,
-      body: { accountLogin: 'kofi@nsuosika.local' },
+      body: { accountLogin: 'kofi@chiga.local' },
     },
   );
   assertState(inactiveLink, 422, 'Rider · inactive', 'link while inactive');
@@ -570,7 +570,7 @@ async function main() {
       method: 'PUT',
       session,
       csrf: session.csrf,
-      body: { accountLogin: 'kofi@nsuosika.local' },
+      body: { accountLogin: 'kofi@chiga.local' },
     },
   );
   assertEqual(relinked.status, 200, 'relink Kofi account status');

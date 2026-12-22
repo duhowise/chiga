@@ -21,7 +21,7 @@ const CSRF_HEADER = 'x-csrf-token';
 const SHOP_CODE = 'adom-nsuo';
 const OWNER_LOGIN = 'owner@adomnsuo.gh';
 const OWNER_PASSWORD = 'Str0ng!Pass2026';
-const SUPERVISOR_LOGIN = 'supervisor@nsuosika.local';
+const SUPERVISOR_LOGIN = 'supervisor@chiga.local';
 const SUPERVISOR_PASSWORD = 'supervisor-pass-1';
 
 function assert(condition, message) {

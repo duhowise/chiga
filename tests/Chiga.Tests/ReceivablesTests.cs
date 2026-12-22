@@ -115,7 +115,7 @@ public class ReceivablesTests
         Assert.Equal("MTN MoMo · merchant 0244000001", statement.PaymentTitle);
         Assert.Equal("Quote the invoice number", statement.PaymentHint);
         Assert.Equal("Comfort Boateng · 13 Dec 2026", statement.PreparedBy);
-        Assert.Equal("NsuoSika · Ashaiman Pure Water", statement.FooterLeft);
+        Assert.Equal("Chiga · Ashaiman Pure Water", statement.FooterLeft);
         Assert.Equal("Statement · C-001 · page 1 of 1", statement.FooterRight);
         Assert.All(statement.Checks, check => Assert.True(check.Holds, check.Label));
     }

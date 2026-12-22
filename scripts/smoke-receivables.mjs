@@ -22,9 +22,9 @@ const SHOP_CODE = 'adom-nsuo';
 const OWNER_LOGIN = 'owner@adomnsuo.gh';
 const OWNER_PASSWORD = 'Str0ng!Pass2026';
 const OWNER_NAME = 'Ama Mensah';
-const SUPERVISOR_LOGIN = 'supervisor@nsuosika.local';
+const SUPERVISOR_LOGIN = 'supervisor@chiga.local';
 const SUPERVISOR_PASSWORD = 'supervisor-pass-1';
-const ACCOUNTANT_LOGIN = 'accountant@nsuosika.local';
+const ACCOUNTANT_LOGIN = 'accountant@chiga.local';
 const ACCOUNTANT_PASSWORD = 'accountant-pass-1';
 
 function assert(condition, message) {
@@ -474,7 +474,7 @@ async function main() {
   assertEqual(statement.body.paymentTitle, 'MTN MoMo · merchant 0244000001', 'statement payment title');
   assertEqual(statement.body.paymentHint, 'Quote the invoice number', 'statement payment hint');
   assertEqual(statement.body.preparedBy, 'Comfort Boateng · 13 Dec 2026', 'statement prepared by');
-  assertEqual(statement.body.footerLeft, 'NsuoSika · Adom Nsuo Pure Water', 'statement footer left');
+  assertEqual(statement.body.footerLeft, 'Chiga · Adom Nsuo Pure Water', 'statement footer left');
   assertEqual(statement.body.footerRight, 'Statement · C-001 · page 1 of 1', 'statement footer right');
   assert(statement.body.checks.every((check) => check.holds), 'statement checks hold');
   console.log('PASS customer statement frame 68');

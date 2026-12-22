@@ -99,14 +99,14 @@ test('the sign-in card keeps the wordmark, the shop lines and the new-shop butto
         tenant: 'ashaiman',
         tenantLabel: 'Ashaiman',
         shopName: 'Ashaiman Pure Water',
-        ownerLogin: 'owner@nsuosika.local',
+        ownerLogin: 'owner@chiga.local',
         notice: '',
         onSignedIn: () => {},
         onNavigate: (path) => navigated.push(path),
     });
 
     const shop = root.querySelector('.access-shop');
-    assert.match(text(shop), /NsuoSika nsuo · sika Shop Ashaiman Pure Water Ashaiman · sachet water/);
+    assert.match(text(shop), /Chiga Shop Ashaiman Pure Water Ashaiman · sachet water/);
     assert.match(text(shop), /Runs · Stock · Routes · Cash/);
     assert.match(text(shop), /Access is issued by the owner/);
     assert.equal(text(shop.querySelector('.setup-progress')), '', 'no wizard steps on the sign-in card');

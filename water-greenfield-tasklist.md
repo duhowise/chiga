@@ -1,4 +1,4 @@
-# Project 1 — Water: NsuoSika Edge
+# Project 1 — Water: Chiga
 
 Assumption: both greenfield projects are the SharpFlare-native architectures we discussed — C# Worker/WASM + per-tenant Durable Object (SQLite) + R2/Queues/Cron/WebSockets + an installable PWA; PDF/prepress/CMYK work stays in an external renderer.
 

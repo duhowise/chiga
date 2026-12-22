@@ -2062,7 +2062,7 @@ public sealed class CloseStore
         var rows = _db.Exec("SELECT value FROM tenant_meta WHERE key = 'name'").Rows;
         return rows.Count > 0 && !string.IsNullOrWhiteSpace(rows[0].GetString("value"))
             ? rows[0].GetString("value")
-            : "NsuoSika";
+            : "Chiga";
     }
 
     private static CloseCheckRowResponse Row(string code, string label, string value, bool clear)

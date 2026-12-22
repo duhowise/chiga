@@ -85,7 +85,7 @@ async function main() {
     '--port', String(port),
     '--log-level', 'error',
     '--show-interactive-dev-session=false',
-    '--var', 'PLATFORM_OPERATOR_LOGIN:platform@nsuosika.local',
+    '--var', 'PLATFORM_OPERATOR_LOGIN:platform@chiga.local',
     '--var', 'PLATFORM_OPERATOR_PASSWORD:platform-local-2026',
     '--var', 'PLATFORM_OPERATOR_NAME:Platform Operator',
     '--persist-to', persistDir,

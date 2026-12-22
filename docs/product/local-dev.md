@@ -77,16 +77,20 @@ start:
 
 | Account | Login | Password | Role |
 | --- | --- | --- | --- |
-| Owner | `owner@nsuosika.local` | `NsuoSika2026!` | Owner |
-| Accountant | `accountant@nsuosika.local` | `NsuoSika2026!` | Accountant |
-| Supervisor | `supervisor@nsuosika.local` | `NsuoSika2026!` | Supervisor |
-| QA | `qa@nsuosika.local` | `NsuoSika2026!` | QA |
-| Platform operator | `platform@nsuosika.local` | `platform-local-2026` | Platform (`/platform`) |
+| Owner | `owner@chiga.local` | `Chiga2026!` | Owner |
+| Accountant | `accountant@chiga.local` | `Chiga2026!` | Accountant |
+| Supervisor | `supervisor@chiga.local` | `Chiga2026!` | Supervisor |
+| QA | `qa@chiga.local` | `Chiga2026!` | QA |
+| Platform operator | `platform@chiga.local` | `platform-local-2026` | Platform (`/platform`) |
 
 Open <http://127.0.0.1:8787/>. The seeded fixture day is **1 December 2026**;
 the UI reads it from the tenant `business_date` meta. The design-review shell
 previews remain at `/?role=owner`, `/?role=supervisor`, `/?role=qa`,
 `/?role=accountant`, `/?role=platform`, and `/?role=rider&tenant=ashaiman`.
+
+An existing `CHIGA_STATE_DIR` created before CHIGA-D-133 keeps the accounts
+seeded then (bootstrap runs once); remove the state directory and restart to
+seed the accounts above.
 
 ## Configuration
 
@@ -97,9 +101,9 @@ previews remain at `/?role=owner`, `/?role=supervisor`, `/?role=qa`,
 | `CHIGA_LOAD_FIXTURE` | `1` | `0` disables the startup seed |
 | `CHIGA_TENANT` | `ashaiman` | Tenant the seed targets |
 | `CHIGA_STATE_DIR` | `src/Chiga.Worker/.wrangler/state` | Local Durable Object/KV/R2/queue state directory |
-| `CHIGA_OWNER_LOGIN` / `CHIGA_OWNER_PASSWORD` | `owner@nsuosika.local` / `NsuoSika2026!` | Owner seeded by bootstrap |
-| `CHIGA_DEMO_PASSWORD` | `NsuoSika2026!` | Password for the seeded supervisor/QA/accountant users |
-| `PLATFORM_OPERATOR_LOGIN` | `platform@nsuosika.local` | Platform operator sign-in for `/platform` and `/api/v1/ops/*` |
+| `CHIGA_OWNER_LOGIN` / `CHIGA_OWNER_PASSWORD` | `owner@chiga.local` / `Chiga2026!` | Owner seeded by bootstrap |
+| `CHIGA_DEMO_PASSWORD` | `Chiga2026!` | Password for the seeded supervisor/QA/accountant users |
+| `PLATFORM_OPERATOR_LOGIN` | `platform@chiga.local` | Platform operator sign-in for `/platform` and `/api/v1/ops/*` |
 | `PLATFORM_OPERATOR_PASSWORD` | `platform-local-2026` | Platform operator password (override in production) |
 | `PLATFORM_OPERATOR_NAME` | `Platform Operator` | Display name on the platform session |
 | `CHIGA_FIXTURE` | repo fixture path | Fixture JSON override |

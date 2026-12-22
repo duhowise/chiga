@@ -19,7 +19,7 @@ internal static class Mailer
     public const string MailFromVar = "MAIL_FROM";
     public const string SinkVar = "CHIGA_MAIL_SINK";
     public const string SinkPrefix = "mail:sink:";
-    public const string DefaultFrom = "NsuoSika <onboarding@resend.dev>";
+    public const string DefaultFrom = "Chiga <onboarding@resend.dev>";
     private const string OpsBinding = "OPS";
     private const string ResendEndpoint = "https://api.resend.com/emails";
 

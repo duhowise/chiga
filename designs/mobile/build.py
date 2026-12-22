@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds designs/mobile/nsuosika-mobile.figcraft — the mobile-first design
-frames for the NsuoSika PWA (CHIGA-D-122).
+"""Builds designs/mobile/chiga-mobile.figcraft — the mobile-first design
+frames for the Chiga PWA (CHIGA-D-122).
 
 Five 390 x 844 phone frames, laid out left to right on one page:
 
@@ -13,8 +13,8 @@ Five 390 x 844 phone frames, laid out left to right on one page:
 
 Run:
     python3 designs/mobile/build.py
-    figcraft-cli run /tmp/nsuosika-mobile.script.json --out designs/mobile/nsuosika-mobile.figcraft
-    figcraft-cli export --out designs/mobile/renders designs/mobile/nsuosika-mobile.figcraft
+    figcraft-cli run /tmp/chiga-mobile.script.json --out designs/mobile/chiga-mobile.figcraft
+    figcraft-cli export --out designs/mobile/renders designs/mobile/chiga-mobile.figcraft
 
 Colours are the app.css tokens: --bg #ffffff, --fg #0a0a0a, --muted #f5f5f5,
 --border #e4e4e7, --muted-fg #52525b, --primary #18181b, --primary-fg #fafafa.
@@ -101,7 +101,7 @@ def chip(parent: int, x: int, y: int, w: int, h: int, label: str,
 def phone_topbar(parent: int) -> None:
     rect(parent, 0, 0, W, 44, BG, name="top bar")
     rect(parent, 0, 43, W, 1, BORDER, name="top bar border")
-    text(parent, 16, 13, "NsuoSika", 17, 600)
+    text(parent, 16, 13, "Chiga", 17, 600)
 
 
 def bottom_tabs(parent: int, active: str, tabs: list[str]) -> None:
@@ -266,7 +266,7 @@ text(access, 32, 114, "Access", 22, 600)
 text(access, 32, 144, "Ashaiman Pure Water", 12, 400, MUTED_FG)
 text(access, 32, 174, "PHONE OR EMAIL", 10, 600, MUTED_FG)
 rect(access, 32, 190, W - 64, 46, BG, 4, BORDER, name="login input")
-text(access, 44, 204, "owner@nsuosika.local", 14, 400, MUTED_FG)
+text(access, 44, 204, "owner@chiga.local", 14, 400, MUTED_FG)
 text(access, 32, 250, "PASSWORD", 10, 600, MUTED_FG)
 rect(access, 32, 266, W - 64, 46, BG, 4, BORDER, name="password input")
 rect(access, W - 32 - 58, 266, 58, 46, BG, 4, name="show button")
@@ -274,13 +274,12 @@ centred(access, W - 32 - 58, 282, 58, "Show", 13, 500, FG)
 text(access, 32, 324, "Session · signed out", 11, 400, MUTED_FG)
 button(access, 32, 346, W - 64, 48, "Sign in", PRIMARY, PRIMARY_FG, 14, 4)
 text(access, 32, 406, "Reset · ask the owner", 11, 400, MUTED_FG)
-text(access, 32, 430, "NsuoSika · v1.4.0", 10, 400, MUTED_FG)
+text(access, 32, 430, "Chiga · v1.4.0", 10, 400, MUTED_FG)
 
 rect(access, 16, 492, W - 32, 168, MUTED, 8, name="shop card")
-text(access, 32, 504, "NsuoSika", 16, 600)
-text(access, 32, 526, "nsuo · sika", 11, 400, MUTED_FG)
-text(access, 32, 548, "Ashaiman · sachet water", 12, 400, MUTED_FG)
-text(access, 32, 566, "Runs · Stock · Routes · Cash", 12, 400, MUTED_FG)
+text(access, 32, 504, "Chiga", 16, 600)
+text(access, 32, 528, "Ashaiman · sachet water", 12, 400, MUTED_FG)
+text(access, 32, 548, "Runs · Stock · Routes · Cash", 12, 400, MUTED_FG)
 button(access, 32, 592, W - 64, 44, "New shop · Set up", BG, FG, 13, 4, BORDER)
 
 # --------------------------------------------------------------------------- 5
@@ -319,7 +318,7 @@ for index, (label, placeholder) in enumerate(setup_fields):
 button(setup, 32, 676, 96, 44, "Access", BG, FG, 13, 4, BORDER)
 button(setup, 138, 676, W - 64 - 106, 44, "Continue", PRIMARY, PRIMARY_FG, 14, 4)
 
-path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/nsuosika-mobile.script.json"
+path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/chiga-mobile.script.json"
 with open(path, "w", encoding="utf-8") as handle:
     json.dump(script, handle, indent=1)
 print(f"wrote {path} · {len(script)} steps · {_next_id - 2} nodes")

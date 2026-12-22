@@ -223,14 +223,14 @@ async function main() {
   }
 
   const tenant = 'ashaiman';
-  const ownerLogin = 'owner@nsuosika.local';
+  const ownerLogin = 'owner@chiga.local';
   const ownerPassword = 'owner-pass-1';
   const tenantRoute = (suffix) => tenantPath(tenant, suffix);
 
-  // 1. Branding read is anonymous and falls back to NsuoSika without a name.
+  // 1. Branding read is anonymous and falls back to Chiga without a name.
   const defaultBranding = await call(base, tenantPath('tema', '/branding'));
   assertEqual(defaultBranding.status, 200, 'default branding status');
-  assertEqual(defaultBranding.body.name, 'NsuoSika', 'default branding name');
+  assertEqual(defaultBranding.body.name, 'Chiga', 'default branding name');
   await call(base, tenantPath(tenant, '/meta/name'), { method: 'PUT', body: 'Ashaiman Pure Water' });
   const branding = await call(base, tenantRoute('/branding'));
   assertEqual(branding.status, 200, 'branding status');
@@ -251,7 +251,7 @@ async function main() {
 
   const secondBootstrap = await call(base, tenantRoute('/access/bootstrap'), {
     method: 'POST',
-    body: { name: 'Second Owner', login: 'second@nsuosika.local', password: 'second-pass-1' },
+    body: { name: 'Second Owner', login: 'second@chiga.local', password: 'second-pass-1' },
   });
   assertState(secondBootstrap, 409, 'Access · already set up', 'second bootstrap');
   console.log('PASS bootstrap first owner');
@@ -261,7 +261,7 @@ async function main() {
   assertState(wrongPassword, 401, 'Credentials · invalid', 'wrong password');
   assertEqual(wrongPassword.setCookies.length, 0, 'wrong password set-cookie');
 
-  const unknownLogin = await signIn(base, tenant, 'nobody@nsuosika.local', ownerPassword);
+  const unknownLogin = await signIn(base, tenant, 'nobody@chiga.local', ownerPassword);
   assertState(unknownLogin, 401, 'Credentials · invalid', 'unknown login');
   assertEqual(unknownLogin.setCookies.length, 0, 'unknown login set-cookie');
   console.log('PASS invalid credentials refusal');
@@ -319,17 +319,17 @@ async function main() {
     return response.body;
   }
 
-  const supervisorUser = await createUser('Yaw Mensah', 'supervisor@nsuosika.local', 'supervisor-pass-1');
-  const qaUser = await createUser('Ama Owusu', 'qa@nsuosika.local', 'qa-pass-1');
-  const accountantUser = await createUser('Comfort Boateng', 'accountant@nsuosika.local', 'accountant-pass-1');
-  const riderUser = await createUser('Musah Ibrahim', 'rider@nsuosika.local', 'rider-pass-1');
-  const batchUser = await createUser('Kofi Batch', 'batch@nsuosika.local', 'batch-pass-1');
+  const supervisorUser = await createUser('Yaw Mensah', 'supervisor@chiga.local', 'supervisor-pass-1');
+  const qaUser = await createUser('Ama Owusu', 'qa@chiga.local', 'qa-pass-1');
+  const accountantUser = await createUser('Comfort Boateng', 'accountant@chiga.local', 'accountant-pass-1');
+  const riderUser = await createUser('Musah Ibrahim', 'rider@chiga.local', 'rider-pass-1');
+  const batchUser = await createUser('Kofi Batch', 'batch@chiga.local', 'batch-pass-1');
 
   const duplicateUser = await call(base, tenantRoute('/access/users'), {
     method: 'POST',
     session: owner,
     csrf: owner.csrf,
-    body: { name: 'Duplicate', login: 'SUPERVISOR@nsuosika.local', password: 'duplicate-pass-1' },
+    body: { name: 'Duplicate', login: 'SUPERVISOR@chiga.local', password: 'duplicate-pass-1' },
   });
   assertState(duplicateUser, 409, 'User · exists', 'duplicate user');
 
@@ -384,16 +384,22 @@ async function main() {
 
   // 5b. Prehash credential: a browser-stretched secret (PBKDF2-SHA256, 600,000
   // iterations, salt = normalized login) signs in with no server-side KDF; a
-  // legacy PBKDF2 row upgrades when the sign-in carries both credentials.
-  const stretch = (login, password) => pbkdf2Sync(
+  // legacy PBKDF2 row upgrades when the sign-in carries both credentials, and a
+  // row stored under the retired browser salt upgrades when the sign-in carries
+  // the retired prehash beside the current one.
+  const PREHASH_SALT = 'chiga-prehash:v2:';
+  const RETIRED_PREHASH_SALT = 'nsuosika-prehash:v1:';
+  const stretchWith = (salt, login, password) => pbkdf2Sync(
     password,
-    `nsuosika-prehash:v1:${login.trim().toLowerCase()}`,
+    `${salt}${login.trim().toLowerCase()}`,
     600000,
     32,
     'sha256',
   ).toString('hex');
+  const stretch = (login, password) => stretchWith(PREHASH_SALT, login, password);
+  const stretchLegacy = (login, password) => stretchWith(RETIRED_PREHASH_SALT, login, password);
 
-  const prehashLogin = 'prehash@nsuosika.local';
+  const prehashLogin = 'prehash@chiga.local';
   const prehashSecret = stretch(prehashLogin, 'prehash-pass-1');
   const prehashUser = await call(base, tenantRoute('/access/users'), {
     method: 'POST',
@@ -418,21 +424,62 @@ async function main() {
   const plainOnPrehash = await signIn(base, tenant, prehashLogin, 'prehash-pass-1');
   assertState(plainOnPrehash, 401, 'Credentials · invalid', 'plain password on a prehash row');
 
-  await createUser('Kojo Legacy', 'legacy@nsuosika.local', 'legacy-pass-1');
-  const legacySecret = stretch('legacy@nsuosika.local', 'legacy-pass-1');
+  await createUser('Kojo Legacy', 'legacy@chiga.local', 'legacy-pass-1');
+  const legacySecret = stretch('legacy@chiga.local', 'legacy-pass-1');
   const upgradeSignIn = await call(base, tenantRoute('/access/sessions'), {
     method: 'POST',
-    body: { login: 'legacy@nsuosika.local', password: 'legacy-pass-1', prehash: legacySecret },
+    body: { login: 'legacy@chiga.local', password: 'legacy-pass-1', prehash: legacySecret },
   });
   assertEqual(upgradeSignIn.status, 200, 'legacy sign-in with prehash status');
   const afterUpgrade = await call(base, tenantRoute('/access/sessions'), {
     method: 'POST',
-    body: { login: 'legacy@nsuosika.local', prehash: legacySecret },
+    body: { login: 'legacy@chiga.local', prehash: legacySecret },
   });
   assertEqual(afterUpgrade.status, 200, 'upgraded user prehash-only sign-in status');
-  const plainAfterUpgrade = await signIn(base, tenant, 'legacy@nsuosika.local', 'legacy-pass-1');
+  const plainAfterUpgrade = await signIn(base, tenant, 'legacy@chiga.local', 'legacy-pass-1');
   assertState(plainAfterUpgrade, 401, 'Credentials · invalid', 'plain password after upgrade');
-  console.log('PASS prehash credential and legacy upgrade');
+
+  const oldSaltLogin = 'oldsalt@chiga.local';
+  const oldSaltSecret = stretchLegacy(oldSaltLogin, 'oldsalt-pass-1');
+  const newSaltSecret = stretch(oldSaltLogin, 'oldsalt-pass-1');
+  const oldSaltUser = await call(base, tenantRoute('/access/users'), {
+    method: 'POST',
+    session: owner,
+    csrf: owner.csrf,
+    body: { name: 'Ama Old Salt', login: oldSaltLogin, prehash: oldSaltSecret },
+  });
+  assertEqual(oldSaltUser.status, 201, 'create old-salt prehash user status');
+  const oldSaltClient = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: oldSaltLogin, prehash: oldSaltSecret },
+  });
+  assertEqual(oldSaltClient.status, 200, 'old-salt prehash sign-in status');
+  const newSaltOnly = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: oldSaltLogin, prehash: newSaltSecret },
+  });
+  assertState(newSaltOnly, 401, 'Credentials · invalid', 'new-salt prehash on an old-salt row');
+  const oldSaltMigrate = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: {
+      login: oldSaltLogin,
+      password: 'oldsalt-pass-1',
+      prehash: newSaltSecret,
+      legacyPrehash: oldSaltSecret,
+    },
+  });
+  assertEqual(oldSaltMigrate.status, 200, 'old-salt prehash migration sign-in status');
+  const oldSaltRetired = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: oldSaltLogin, prehash: oldSaltSecret },
+  });
+  assertState(oldSaltRetired, 401, 'Credentials · invalid', 'retired prehash after migration');
+  const newSaltAfter = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: oldSaltLogin, prehash: newSaltSecret },
+  });
+  assertEqual(newSaltAfter.status, 200, 'new-salt prehash after migration status');
+  console.log('PASS prehash credential, legacy upgrade and retired-salt migration');
 
   // 6. Custom role, grant refusal and member assignment.
   const createRole = await call(base, tenantRoute('/access/roles'), {
@@ -525,7 +572,7 @@ async function main() {
   console.log('PASS custom role, grant refusal and member assignment');
 
   // 7. Sign in each role and prove the 401/403 permission matrix.
-  const supervisorSignIn = await signIn(base, tenant, 'supervisor@nsuosika.local', 'supervisor-pass-1');
+  const supervisorSignIn = await signIn(base, tenant, 'supervisor@chiga.local', 'supervisor-pass-1');
   assertEqual(supervisorSignIn.status, 200, 'supervisor sign-in');
   const supervisor = toSession(supervisorSignIn, 'supervisor');
   assertEqual(supervisor.body.user.roles[0], 'supervisor', 'supervisor role');
@@ -533,21 +580,21 @@ async function main() {
   assert(supervisor.body.permissions.includes('Production.Runs.Write'), 'supervisor runs write');
   assert(!supervisor.body.permissions.includes('Reporting.Ledger.Read'), 'supervisor no ledger');
 
-  const qaSignIn = await signIn(base, tenant, 'qa@nsuosika.local', 'qa-pass-1');
+  const qaSignIn = await signIn(base, tenant, 'qa@chiga.local', 'qa-pass-1');
   assertEqual(qaSignIn.status, 200, 'qa sign-in');
   const qa = toSession(qaSignIn, 'qa');
   assertEqual(qa.body.user.roles[0], 'qa', 'qa role');
   assertEqual(qa.body.permissions.length, 3, 'qa permission count');
   assert(qa.body.permissions.includes('Production.Releases.Manage'), 'qa release manage');
 
-  const accountantSignIn = await signIn(base, tenant, 'accountant@nsuosika.local', 'accountant-pass-1');
+  const accountantSignIn = await signIn(base, tenant, 'accountant@chiga.local', 'accountant-pass-1');
   assertEqual(accountantSignIn.status, 200, 'accountant sign-in');
   const accountant = toSession(accountantSignIn, 'accountant');
   assertEqual(accountant.body.user.roles[0], 'accountant', 'accountant role');
   assertEqual(accountant.body.permissions.length, 12, 'accountant permission count');
   assert(accountant.body.permissions.includes('Reporting.Ledger.Read'), 'accountant ledger read');
 
-  const riderSignIn = await signIn(base, tenant, 'rider@nsuosika.local', 'rider-pass-1', { role: 'owner' });
+  const riderSignIn = await signIn(base, tenant, 'rider@chiga.local', 'rider-pass-1', { role: 'owner' });
   assertEqual(riderSignIn.status, 200, 'rider sign-in');
   const rider = toSession(riderSignIn, 'rider');
   assertEqual(rider.body.user.roles[0], 'rider', 'rider role ignores role picker field');
@@ -557,7 +604,7 @@ async function main() {
   assert(!rider.body.permissions.includes('Settlement.Trips.Write'), 'rider no settlement write');
   assert(!rider.body.permissions.includes('Production.Runs.Write'), 'rider cannot select owner bundle');
 
-  const batchSignIn = await signIn(base, tenant, 'batch@nsuosika.local', 'batch-pass-1');
+  const batchSignIn = await signIn(base, tenant, 'batch@chiga.local', 'batch-pass-1');
   assertEqual(batchSignIn.status, 200, 'batch sign-in');
   const batch = toSession(batchSignIn, 'batch');
   assertEqual(batch.body.user.roles[0], 'batch-reader', 'batch role');
@@ -612,7 +659,7 @@ async function main() {
     method: 'POST',
     session: accountant,
     csrf: accountant.csrf,
-    body: { name: 'Not Allowed', login: 'nope@nsuosika.local', password: 'nope-pass-1' },
+    body: { name: 'Not Allowed', login: 'nope@chiga.local', password: 'nope-pass-1' },
   });
   assertState(accountantCreateUser, 403, 'Access · not permitted', 'accountant cannot create user');
 
@@ -621,7 +668,7 @@ async function main() {
 
   const anonymousCreate = await call(base, tenantRoute('/access/users'), {
     method: 'POST',
-    body: { name: 'Anonymous', login: 'anon@nsuosika.local', password: 'anon-pass-1' },
+    body: { name: 'Anonymous', login: 'anon@chiga.local', password: 'anon-pass-1' },
   });
   assertState(anonymousCreate, 401, 'Session · signed out', 'anonymous mutation');
   console.log('PASS 401/403 permission matrix and no role picker');
@@ -630,7 +677,7 @@ async function main() {
   const noCsrf = await call(base, tenantRoute('/access/users'), {
     method: 'POST',
     session: owner,
-    body: { name: 'No CSRF', login: 'nocsrf@nsuosika.local', password: 'nocsrf-pass-1' },
+    body: { name: 'No CSRF', login: 'nocsrf@chiga.local', password: 'nocsrf-pass-1' },
   });
   assertState(noCsrf, 403, 'Access · not permitted', 'mutation without csrf');
 
@@ -638,7 +685,7 @@ async function main() {
     method: 'POST',
     session: owner,
     csrf: '0'.repeat(64),
-    body: { name: 'Wrong CSRF', login: 'wrongcsrf@nsuosika.local', password: 'wrongcsrf-pass-1' },
+    body: { name: 'Wrong CSRF', login: 'wrongcsrf@chiga.local', password: 'wrongcsrf-pass-1' },
   });
   assertState(wrongCsrf, 403, 'Access · not permitted', 'mutation with wrong csrf');
 
@@ -646,13 +693,13 @@ async function main() {
     method: 'POST',
     session: owner,
     csrf: owner.csrf,
-    body: { name: 'Extra User', login: 'extra@nsuosika.local', password: 'extra-pass-1' },
+    body: { name: 'Extra User', login: 'extra@chiga.local', password: 'extra-pass-1' },
   });
   assertEqual(withCsrf.status, 201, 'mutation with csrf');
 
   const readWithoutCsrf = await call(base, tenantRoute('/access/users'), { session: owner });
   assertEqual(readWithoutCsrf.status, 200, 'GET does not require csrf');
-  assertEqual(readWithoutCsrf.body.users.length, 9, 'users count after csrf test');
+  assertEqual(readWithoutCsrf.body.users.length, 10, 'users count after csrf test');
 
   const signOutNoCsrf = await call(base, tenantRoute('/access/sign-out'), {
     method: 'POST',
@@ -703,7 +750,7 @@ async function main() {
   assertEqual(revokeAgain.status, 200, 'second revoke status');
   assertEqual(revokeAgain.body.revoked, 0, 'second revoke count');
 
-  const supervisorAgainSignIn = await signIn(base, tenant, 'supervisor@nsuosika.local', 'supervisor-pass-1');
+  const supervisorAgainSignIn = await signIn(base, tenant, 'supervisor@chiga.local', 'supervisor-pass-1');
   assertEqual(supervisorAgainSignIn.status, 200, 'supervisor signs in again');
   const supervisorAgain = toSession(supervisorAgainSignIn, 'supervisor again');
   const supervisorAgainRead = await call(base, tenantRoute('/access/session'), { session: supervisorAgain });
@@ -765,7 +812,7 @@ async function main() {
   assertEqual(asked.body.notice, 'Code sent', 'code sent notice');
 
   const verifyMail = (await readMailSink(base))
-    .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'NsuoSika · Verify email');
+    .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'Chiga · Verify email');
   assert(verifyMail, 'verify mail in the sink');
   assert(verifyMail.text.includes('Ashaiman Pure Water'), 'verify mail names the shop');
 
@@ -811,7 +858,7 @@ async function main() {
   assertEqual(forgot.status, 200, 'forgot status');
   assertEqual(forgot.body.accepted, true, 'forgot accepted');
   const resetMail = (await readMailSink(base))
-    .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'NsuoSika · Reset password');
+    .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'Chiga · Reset password');
   assert(resetMail, 'reset mail in the sink');
   assert(resetMail.text.includes(ownerLogin), 'reset mail names the login');
   const resetCode = sixDigitCode(resetMail);

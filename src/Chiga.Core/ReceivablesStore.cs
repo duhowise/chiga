@@ -359,7 +359,7 @@ public sealed class ReceivablesStore
         }
         if (string.IsNullOrWhiteSpace(shopName))
         {
-            shopName = "NsuoSika";
+            shopName = "Chiga";
         }
         var checks = new List<ReceivablesCheckResponse>
         {
@@ -413,7 +413,7 @@ public sealed class ReceivablesStore
             "Quote the invoice number",
             $"{preparer} · {ShortDate(toDate)}",
             "Prepared by",
-            $"NsuoSika · {shopName}",
+            $"Chiga · {shopName}",
             $"Statement · {code.ToUpperInvariant()} · page 1 of 1",
             string.Concat("Current = not yet due", " · ", "other columns = days past due"),
             "Aging from due date · reprints from posted documents",

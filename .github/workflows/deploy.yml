@@ -22,7 +22,7 @@ name: Deploy
 #   RESEND_API_KEY              turns on email verification and password reset
 #                               mail via Resend; unset keeps them at 503
 #                               Mail · not available in production
-#   MAIL_FROM                   verified sender, e.g. NsuoSika <no-reply@nsuosika.app>
+#   MAIL_FROM                   verified sender, e.g. Chiga <no-reply@chiga.app>
 #
 # Provisioning is part of the release: the first step calls
 # scripts/ensure-cloudflare-resources.py, which creates the KV namespaces

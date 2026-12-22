@@ -83,7 +83,7 @@ async function main() {
     '--port', String(port),
     '--log-level', 'error',
     '--show-interactive-dev-session=false',
-    '--var', 'PLATFORM_OPERATOR_LOGIN:platform@nsuosika.local',
+    '--var', 'PLATFORM_OPERATOR_LOGIN:platform@chiga.local',
     '--var', 'PLATFORM_OPERATOR_PASSWORD:platform-local-2026',
     '--var', 'PLATFORM_OPERATOR_NAME:Platform Operator',
     '--persist-to', persistDir,
@@ -489,7 +489,7 @@ async function main() {
   assertEqual(locked.body.error, 'Credentials · locked', 'lockout state');
 
   const platformSignIn = await call(base, '/api/v1/ops/sessions', {
-    method: 'POST', body: { login: 'platform@nsuosika.local', password: 'platform-local-2026' },
+    method: 'POST', body: { login: 'platform@chiga.local', password: 'platform-local-2026' },
   });
   assertEqual(platformSignIn.status, 200, 'platform sign-in');
   const platformCookie = platformSignIn.cookies.find((cookie) => cookie.startsWith('__Host-chiga_platform_session='));

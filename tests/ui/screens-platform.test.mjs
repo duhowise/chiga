@@ -22,7 +22,7 @@ const TEMA = {
     suspended: true,
     suspendedReason: 'non-payment',
     suspendedAt: '2026-12-20T09:00:00+00:00',
-    suspendedBy: 'platform@nsuosika.local',
+    suspendedBy: 'platform@chiga.local',
     updatedAt: '2026-12-20T09:00:00+00:00',
 };
 
@@ -86,7 +86,7 @@ test('platform tenants opens the detail, suspends with a reason and reactivates'
             'POST /api/v1/ops/tenants/ashaiman/suspend': (call) => {
                 suspended = true;
                 reason = call.body.reason;
-                by = 'platform@nsuosika.local';
+                by = 'platform@chiga.local';
                 at = '2026-12-20T09:00:00+00:00';
                 return current();
             },
@@ -94,7 +94,7 @@ test('platform tenants opens the detail, suspends with a reason and reactivates'
                 suspended = false;
                 reason = '';
                 at = '';
-                by = 'platform@nsuosika.local';
+                by = 'platform@chiga.local';
                 return current();
             },
         },
@@ -130,7 +130,7 @@ test('platform tenants opens the detail, suspends with a reason and reactivates'
     assert.match(text(detail), /Suspended · plan standard/);
     assert.match(text(detail), /State Suspended/);
     suspension = panel(node, 'Suspension');
-    assert.match(text(suspension), /Suspended reason non-payment Suspended at 20 Dec 2026 Suspended by platform@nsuosika.local/);
+    assert.match(text(suspension), /Suspended reason non-payment Suspended at 20 Dec 2026 Suspended by platform@chiga.local/);
     assert.match(text(suspension), /Suspended tenant · every shop request is refused until reactivated/);
     assert.equal(panel(node, 'Suspend tenant'), undefined);
 

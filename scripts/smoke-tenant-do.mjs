@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
-const PLATFORM_LOGIN = 'platform@nsuosika.local';
+const PLATFORM_LOGIN = 'platform@chiga.local';
 const PLATFORM_PASSWORD = 'platform-local-2026';
 const PLATFORM_COOKIE = '__Host-chiga_platform_session';
 

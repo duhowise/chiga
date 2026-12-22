@@ -7,7 +7,7 @@ namespace Chiga.Tests;
 public class PrehashAuthTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 18, 8, 0, 0, TimeSpan.Zero);
-    private const string OwnerLogin = "owner@nsuosika.local";
+    private const string OwnerLogin = "owner@chiga.local";
     private const string OwnerPassword = "correct-horse-battery";
     private static readonly string Prehash = string.Concat(Enumerable.Repeat("9f", 32));
     private static readonly string OtherPrehash = string.Concat(Enumerable.Repeat("4a", 32));
@@ -40,7 +40,7 @@ public class PrehashAuthTests
         using var db = new SqliteTenantDatabase();
         var store = new AccessStore(db, "ashaiman", () => FixedNow);
 
-        var owner = store.BootstrapOwner("Auntie Akos", "Owner@NsuoSika.Local", null, Prehash);
+        var owner = store.BootstrapOwner("Auntie Akos", "Owner@Chiga.Local", null, Prehash);
         Assert.Equal(OwnerLogin, owner.Login);
         var storedOwner = db.Exec("SELECT password_hash FROM access_users").Rows.Single().GetString("password_hash");
         Assert.StartsWith("prehash-sha256$", storedOwner);
@@ -53,19 +53,19 @@ public class PrehashAuthTests
         Assert.Equal("Auntie Akos", session!.User.Name);
         Assert.Equal(53, session.Permissions.Count);
 
-        var reader = store.CreateUser("Yaw Mensah", "yaw@nsuosika.local", null, OtherPrehash);
-        Assert.Equal("yaw@nsuosika.local", reader.Login);
-        var readerSession = store.SignIn("yaw@nsuosika.local", null, "reader-device", OtherPrehash);
+        var reader = store.CreateUser("Yaw Mensah", "yaw@chiga.local", null, OtherPrehash);
+        Assert.Equal("yaw@chiga.local", reader.Login);
+        var readerSession = store.SignIn("yaw@chiga.local", null, "reader-device", OtherPrehash);
         Assert.NotNull(readerSession);
-        Assert.Null(store.SignIn("yaw@nsuosika.local", null, "reader-device", Prehash));
+        Assert.Null(store.SignIn("yaw@chiga.local", null, "reader-device", Prehash));
 
         var malformed = Assert.Throws<AccessRefusalException>(
-            () => store.CreateUser("Bad", "bad@nsuosika.local", "password", "plain-password"));
+            () => store.CreateUser("Bad", "bad@chiga.local", "password", "plain-password"));
         Assert.Equal(400, malformed.Status);
         Assert.Equal("User · refused", malformed.State);
 
         var empty = Assert.Throws<AccessRefusalException>(
-            () => store.CreateUser("Empty", "empty@nsuosika.local", null, null));
+            () => store.CreateUser("Empty", "empty@chiga.local", null, null));
         Assert.Equal(400, empty.Status);
     }
 
@@ -97,6 +97,40 @@ public class PrehashAuthTests
     }
 
     [Fact]
+    public void Retired_Salt_Prehash_Row_Upgrades_When_SignIn_Carries_Both()
+    {
+        using var db = new SqliteTenantDatabase();
+        var store = new AccessStore(db, "ashaiman", () => FixedNow);
+        store.BootstrapOwner("Auntie Akos", OwnerLogin, null, Prehash);
+        var retired = db.Exec("SELECT password_hash FROM access_users").Rows.Single().GetString("password_hash");
+
+        // A shell built before the rename still sends only the retired prehash.
+        Assert.NotNull(store.SignIn(OwnerLogin, null, "old-shell", Prehash));
+
+        // The current prehash alone does not match a row derived with the retired salt.
+        Assert.Null(store.SignIn(OwnerLogin, null, "browser", OtherPrehash));
+        var unchanged = db.Exec("SELECT password_hash FROM access_users").Rows.Single().GetString("password_hash");
+        Assert.Equal(retired, unchanged);
+
+        // A wrong retired prehash beside the current one is refused and changes nothing.
+        var wrongLegacy = string.Concat(Enumerable.Repeat("1b", 32));
+        Assert.Null(store.SignIn(OwnerLogin, null, "browser", OtherPrehash, wrongLegacy));
+        var stillRetired = db.Exec("SELECT password_hash FROM access_users").Rows.Single().GetString("password_hash");
+        Assert.Equal(retired, stillRetired);
+
+        // With the retired prehash beside the current one the row moves to the current salt.
+        var migrated = store.SignIn(OwnerLogin, null, "browser", OtherPrehash, Prehash);
+        Assert.NotNull(migrated);
+        var after = db.Exec("SELECT password_hash FROM access_users").Rows.Single().GetString("password_hash");
+        Assert.NotEqual(retired, after);
+        Assert.StartsWith("prehash-sha256$", after);
+        Assert.True(AccessCrypto.VerifyPrehash(OtherPrehash, after));
+
+        Assert.Null(store.SignIn(OwnerLogin, null, "browser", Prehash));
+        Assert.NotNull(store.SignIn(OwnerLogin, null, "browser", OtherPrehash));
+    }
+
+    [Fact]
     public void SignIn_Request_Accepts_Either_Credential_Shape()
     {
         var byPrehash = JsonSerializer.Deserialize(
@@ -106,6 +140,14 @@ public class PrehashAuthTests
         Assert.Equal(OwnerLogin, byPrehash!.Login);
         Assert.Null(byPrehash.Password);
         Assert.Equal(Prehash, byPrehash.Prehash);
+        Assert.Null(byPrehash.LegacyPrehash);
+
+        var byMigration = JsonSerializer.Deserialize(
+            $"{{\"login\":\"{OwnerLogin}\",\"prehash\":\"{Prehash}\",\"legacyPrehash\":\"{OtherPrehash}\"}}",
+            AccessJsonContext.Default.AccessSignInRequest);
+        Assert.NotNull(byMigration);
+        Assert.Equal(Prehash, byMigration!.Prehash);
+        Assert.Equal(OtherPrehash, byMigration.LegacyPrehash);
 
         var byPassword = JsonSerializer.Deserialize(
             $"{{\"login\":\"{OwnerLogin}\",\"password\":\"{OwnerPassword}\"}}",
@@ -114,6 +156,7 @@ public class PrehashAuthTests
         Assert.Equal(OwnerLogin, byPassword!.Login);
         Assert.Equal(OwnerPassword, byPassword.Password);
         Assert.Null(byPassword.Prehash);
+        Assert.Null(byPassword.LegacyPrehash);
     }
 
     [Fact]

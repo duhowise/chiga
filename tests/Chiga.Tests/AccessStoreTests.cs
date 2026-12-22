@@ -7,7 +7,7 @@ namespace Chiga.Tests;
 public class AccessStoreTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 16, 8, 0, 0, TimeSpan.Zero);
-    private const string OwnerLogin = "owner@nsuosika.local";
+    private const string OwnerLogin = "owner@chiga.local";
     private const string OwnerPassword = "correct-horse-battery";
 
     [Fact]
@@ -66,14 +66,14 @@ public class AccessStoreTests
         using var db = new SqliteTenantDatabase();
         var store = new AccessStore(db, "ashaiman", () => FixedNow);
 
-        var owner = store.BootstrapOwner("Auntie Akos", "Owner@NsuoSika.Local", OwnerPassword);
+        var owner = store.BootstrapOwner("Auntie Akos", "Owner@Chiga.Local", OwnerPassword);
         Assert.Equal("Auntie Akos", owner.Name);
         Assert.Equal(OwnerLogin, owner.Login);
         Assert.True(owner.Active);
         Assert.Equal(new[] { "owner" }, owner.Roles);
 
         var refused = Assert.Throws<AccessRefusalException>(
-            () => store.BootstrapOwner("Second", "second@nsuosika.local", "another-pass"));
+            () => store.BootstrapOwner("Second", "second@chiga.local", "another-pass"));
         Assert.Equal(409, refused.Status);
         Assert.Equal("Access · already set up", refused.State);
 
@@ -116,7 +116,7 @@ public class AccessStoreTests
         store.BootstrapOwner("Auntie Akos", OwnerLogin, OwnerPassword);
 
         Assert.Null(store.SignIn(OwnerLogin, "wrong-password", "browser"));
-        Assert.Null(store.SignIn("nobody@nsuosika.local", OwnerPassword, "browser"));
+        Assert.Null(store.SignIn("nobody@chiga.local", OwnerPassword, "browser"));
         Assert.Null(store.SignIn("", OwnerPassword, "browser"));
 
         var result = store.SignIn(OwnerLogin, OwnerPassword, "Chiga test");
@@ -185,7 +185,7 @@ public class AccessStoreTests
         using var db = new SqliteTenantDatabase();
         var store = new AccessStore(db, "ashaiman", () => now);
         var owner = store.BootstrapOwner("Auntie Akos", OwnerLogin, OwnerPassword);
-        var readerUser = store.CreateUser("Yaw Mensah", "yaw@nsuosika.local", "yaw-password");
+        var readerUser = store.CreateUser("Yaw Mensah", "yaw@chiga.local", "yaw-password");
 
         var refusedRole = Assert.Throws<AccessRefusalException>(
             () => store.CreateRole("bad role!", "not valid"));
@@ -220,7 +220,7 @@ public class AccessStoreTests
         Assert.Equal(readerUser.Id, assigned.Members[0].Id);
         Assert.Empty(readerUser.Roles);
 
-        var signedIn = store.SignIn("yaw@nsuosika.local", "yaw-password", "reader-device");
+        var signedIn = store.SignIn("yaw@chiga.local", "yaw-password", "reader-device");
         Assert.NotNull(signedIn);
         Assert.Equal(new[] { "batch-reader" }, signedIn!.User.Roles);
         Assert.Equal(new[] { "Production.Batches.Read" }, signedIn.Permissions);

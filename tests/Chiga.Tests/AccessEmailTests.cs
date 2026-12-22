@@ -7,7 +7,7 @@ namespace Chiga.Tests;
 public class AccessEmailTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 22, 9, 0, 0, TimeSpan.Zero);
-    private const string OwnerLogin = "owner@nsuosika.local";
+    private const string OwnerLogin = "owner@chiga.local";
     private const string OwnerPassword = "correct-horse-battery";
     private const string OwnerEmail = "Owner@AdomOps.GH";
     private const string NormalizedEmail = "owner@adomops.gh";
@@ -135,9 +135,9 @@ public class AccessEmailTests
         var asked = store.RequestEmailCode(owner.Id, OwnerEmail)!;
         store.VerifyEmailCode(owner.Id, asked.Code);
 
-        Assert.Null(store.RequestPasswordReset("nobody@nsuosika.local"));
-        store.CreateUser("Yaw Mensah", "yaw@nsuosika.local", "yaw-pass-1");
-        Assert.Null(store.RequestPasswordReset("yaw@nsuosika.local"));
+        Assert.Null(store.RequestPasswordReset("nobody@chiga.local"));
+        store.CreateUser("Yaw Mensah", "yaw@chiga.local", "yaw-pass-1");
+        Assert.Null(store.RequestPasswordReset("yaw@chiga.local"));
 
         var issued = store.RequestPasswordReset(OwnerLogin);
         Assert.NotNull(issued);
@@ -149,7 +149,7 @@ public class AccessEmailTests
         Assert.Equal(422, wrong.Status);
         Assert.Equal("Reset code · invalid", wrong.State);
 
-        store.ResetPassword(" Owner@NsuoSika.Local ", issued.Code, "new-owner-pass", null);
+        store.ResetPassword(" Owner@Chiga.Local ", issued.Code, "new-owner-pass", null);
 
         Assert.Null(store.SignIn(OwnerLogin, OwnerPassword, "browser"));
         var next = store.SignIn(OwnerLogin, "new-owner-pass", "browser");
@@ -224,14 +224,14 @@ public class AccessEmailTests
 
         var verify = AccessMail.Verify("Adom Nsuo Pure Water", NormalizedEmail, "123456");
         Assert.Equal(NormalizedEmail, verify.To);
-        Assert.Equal("NsuoSika · Verify email", verify.Subject);
+        Assert.Equal("Chiga · Verify email", verify.Subject);
         Assert.Contains("123456", verify.Text);
         Assert.Contains("Adom Nsuo Pure Water", verify.Text);
         Assert.Contains("15 minutes", verify.Text);
 
         var reset = AccessMail.Reset("Adom Nsuo Pure Water", NormalizedEmail, OwnerLogin, "654321");
         Assert.Equal(NormalizedEmail, reset.To);
-        Assert.Equal("NsuoSika · Reset password", reset.Subject);
+        Assert.Equal("Chiga · Reset password", reset.Subject);
         Assert.Contains("654321", reset.Text);
         Assert.Contains(OwnerLogin, reset.Text);
         Assert.Contains("15 minutes", reset.Text);
@@ -272,7 +272,7 @@ public class AccessEmailTests
         Assert.Contains("\"mails\":[", sink);
         var sinkBack = JsonSerializer.Deserialize(sink, AccessJsonContext.Default.MailSinkResponse);
         Assert.NotNull(sinkBack);
-        Assert.Equal("NsuoSika · Verify email", sinkBack!.Mails.Single().Subject);
+        Assert.Equal("Chiga · Verify email", sinkBack!.Mails.Single().Subject);
         Assert.Equal(verify.Text, sinkBack.Mails.Single().Text);
     }
 }

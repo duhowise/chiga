@@ -545,7 +545,7 @@ public sealed class TenantDurableObject : DurableObjectBase
             return CfResponse.Json(
                 new TenantBrandingResponse(
                     TenantId,
-                    string.IsNullOrWhiteSpace(configured) ? "NsuoSika" : configured),
+                    string.IsNullOrWhiteSpace(configured) ? "Chiga" : configured),
                 AccessJsonContext.Default.TenantBrandingResponse);
         }
 
@@ -1312,7 +1312,8 @@ public sealed class TenantDurableObject : DurableObjectBase
             body.Login,
             body.Password,
             request.Headers.Get("User-Agent"),
-            body.Prehash);
+            body.Prehash,
+            body.LegacyPrehash);
         if (result is null)
         {
             return Refuse(401, "Credentials · invalid");

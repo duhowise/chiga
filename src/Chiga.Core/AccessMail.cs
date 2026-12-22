@@ -8,8 +8,8 @@ namespace Chiga.Core;
 /// </summary>
 public static class AccessMail
 {
-    public const string VerifySubject = "NsuoSika · Verify email";
-    public const string ResetSubject = "NsuoSika · Reset password";
+    public const string VerifySubject = "Chiga · Verify email";
+    public const string ResetSubject = "Chiga · Reset password";
 
     public static AccessMailMessage Verify(string shopName, string email, string code)
         => new(
@@ -36,5 +36,5 @@ public static class AccessMail
     private static int Minutes => (int)AccessStore.CodeLifetime.TotalMinutes;
 
     private static string Body(string shopName)
-        => string.IsNullOrWhiteSpace(shopName) ? "NsuoSika" : shopName.Trim();
+        => string.IsNullOrWhiteSpace(shopName) ? "Chiga" : shopName.Trim();
 }

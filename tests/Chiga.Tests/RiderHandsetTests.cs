@@ -67,7 +67,7 @@ public class RiderHandsetTests
         }, "Auntie Akos");
         db.Exec(
             "UPDATE dispatch_riders SET account_login = ? WHERE code = 'R-001'",
-            "musah@nsuosika.local");
+            "musah@chiga.local");
         var customers = new CustomerStore(db, () => FixedNow);
         foreach (var stop in FrameStops)
         {
@@ -134,7 +134,7 @@ public class RiderHandsetTests
         SeedLoadedTrip(db);
         var store = new RiderHandsetStore(db, () => FixedNow);
 
-        var today = store.GetToday("musah@nsuosika.local", "2026-12-01");
+        var today = store.GetToday("musah@chiga.local", "2026-12-01");
         Assert.Equal("2026-12-01", today.BusinessDate);
         Assert.Equal("ASH-01 · T-1201-A", today.HeaderLabel);
         Assert.Equal("ASH-01", today.RouteCode);
@@ -169,7 +169,7 @@ public class RiderHandsetTests
         var store = new RiderHandsetStore(db, () => FixedNow);
 
         var pending = store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:1",
             new RiderStopCaptureRequest(
@@ -201,7 +201,7 @@ public class RiderHandsetTests
         Assert.Equal("rider_offline", credit.GetString("source"));
 
         var duplicate = store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:1",
             new RiderStopCaptureRequest(
@@ -214,7 +214,7 @@ public class RiderHandsetTests
         Assert.Equal(1, requestCount);
 
         var cash = store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:2",
             new RiderStopCaptureRequest(
@@ -233,7 +233,7 @@ public class RiderHandsetTests
         Assert.True(cashStop.CountedAsServed);
 
         var refusedReason = Assert.Throws<ConfigurationRefusalException>(() => store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:3",
             new RiderStopCaptureRequest(
@@ -243,7 +243,7 @@ public class RiderHandsetTests
         Assert.Equal("Stop · reason invalid", refusedReason.State);
 
         var refusedBags = Assert.Throws<ConfigurationRefusalException>(() => store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:3",
             new RiderStopCaptureRequest(
@@ -253,7 +253,7 @@ public class RiderHandsetTests
         Assert.Equal("Stop · bags invalid", refusedBags.State);
 
         var skip = store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:3",
             new RiderStopCaptureRequest(
@@ -269,7 +269,7 @@ public class RiderHandsetTests
             skip.Today.Stops.Single(stop => stop.Sequence == 3).StatusLabel);
 
         var refusedRepeat = Assert.Throws<ConfigurationRefusalException>(() => store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:2",
             new RiderStopCaptureRequest(
@@ -286,12 +286,12 @@ public class RiderHandsetTests
         SeedLoadedTrip(db);
         var store = new RiderHandsetStore(db, () => FixedNow);
         var unlinked = Assert.Throws<ConfigurationRefusalException>(() =>
-            store.GetToday("nobody@nsuosika.local", "2026-12-01"));
+            store.GetToday("nobody@chiga.local", "2026-12-01"));
         Assert.Equal(422, unlinked.Status);
         Assert.Equal("Rider · not linked", unlinked.State);
 
         var unknownStop = Assert.Throws<ConfigurationRefusalException>(() => store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:99",
             new RiderStopCaptureRequest(
@@ -301,7 +301,7 @@ public class RiderHandsetTests
         Assert.Equal("Stop · not found", unknownStop.State);
 
         var missingEvent = Assert.Throws<ConfigurationRefusalException>(() => store.RecordStop(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             "T-1201-A:1",
             new RiderStopCaptureRequest(

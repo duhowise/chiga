@@ -8,18 +8,18 @@ One entry per gate or architectural decision. Status: **proposed**, **accepted**
 **Status:** accepted · **Date:** 2026-12-16 · **Owner:** product owner
 
 The greenfield project in this workspace is called **Chiga**. The product it
-builds is **NsuoSika Edge** (the sachet-water bookkeeping system) on the
+builds is **Chiga Edge** (the sachet-water bookkeeping system) on the
 SharpFlare-native stack: C# Worker/WASM, one Durable Object per tenant with
 SQLite, R2/Queues/Cron/WebSockets and an installable PWA. The existing
 `water-greenfield-tasklist.md` keeps the product title; project documents,
 gates and parity records use `Chiga`.
 
-## CHIGA-D-002 — Design baseline carried from the approved NsuoSika set
+## CHIGA-D-002 — Design baseline carried from the approved Chiga set
 
 **Status:** accepted for W0-01 · **Date:** 2026-12-16 · **Owner:** orchestrator
 
 W0-01 creates the greenfield `designs/build.py` plus the FigCraft
-generate/audit pipeline, with no app code yet. The approved NsuoSika design
+generate/audit pipeline, with no app code yet. The approved Chiga design
 specification already defines the named W0-01 frames (`00 Roles and navigation`
 on page `00 Map`, `09 States`, `59 Shell states · install · update · offline`,
 `111`–`113`), uses the same frame numbering the greenfield tasklist references,
@@ -41,7 +41,7 @@ approved frame set.
 **Status:** accepted · **Date:** 2026-12-16 · **Owner:** orchestrator
 
 W0-01 design slice passes. The toolchain is `figcraft-cli 0.20.0`, Python 3.11,
-`designs/build.py` → `build.json` → `designs/nsuosika.figcraft`. Per-frame
+`designs/build.py` → `build.json` → `designs/chiga.figcraft`. Per-frame
 evidence and rendered PNGs are recorded in
 `docs/product/parity/00-map.md`, `09-states.md`, `59-shell-states.md`,
 `111-shell-rail-setup-collapsed.md`, `112-shell-rail-pinned-action.md` and
@@ -155,7 +155,7 @@ roles. W0-05 remains the first project-wide go/no-go gate.
 commands); 118 frames audited per frame with `design.assert --failOn high`, 0
 findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
 pages with no painted overlaps. Renders inspected: `58.png`, `57.png`, `09.png`,
-`ops-tenant-health.png` (scale 2). `designs/nsuosika.figcraft` has 13,603 nodes.
+`ops-tenant-health.png` (scale 2). `designs/chiga.figcraft` has 13,603 nodes.
 
 **Build verification:** `dotnet build Chiga.slnx` succeeded with 0 warnings/0
 errors. `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed 10 tests
@@ -192,7 +192,7 @@ it passes.
   unknown owned paths are 404, never shell HTML.
 - **Shell asset set:** `public/index.html`, `app.css`, `app.js`,
   `manifest.webmanifest`, `sw.js`, and the approved 192/512/Apple icons. The
-  manifest names `NsuoSika` / `NsuoSika`, description `Factory management and
+  manifest names `Chiga` / `Chiga`, description `Factory management and
   bookkeeping`, `display: standalone`, start/scope `/`, theme/background
   `#ffffff`, 192 and 512 icons (512 `any maskable`). The shell holds no ledger
   data and performs no API read while booting.
@@ -246,7 +246,7 @@ commands); 118 frames audited per frame with `design.assert --failOn high`, 0
 findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
 pages with no painted overlaps. Re-exported and inspected scale-2 renders:
 `59.png` (2432 × 1744), `111.png`, `112.png`, `113.png` (each 2896 × 2136)
-for frame ids 491, 606, 765, 946; `designs/nsuosika.figcraft` has 13,603 nodes.
+for frame ids 491, 606, 765, 946; `designs/chiga.figcraft` has 13,603 nodes.
 
 **Build verification:** `dotnet build Chiga.slnx` succeeded with 0 warnings/0
 errors. `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` passed 33 tests: 10
@@ -423,7 +423,7 @@ W1-01; no feature task was started during W0-05.
 **Design gate:** `DESIGN GATE PASS` — 292 identities hold (14,614 generator
 commands); 118 frames audited per frame with `design.assert --failOn high`, 0
 findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
-pages with no painted overlaps. `designs/nsuosika.figcraft` has 13,603 nodes,
+pages with no painted overlaps. `designs/chiga.figcraft` has 13,603 nodes,
 11 bound colour variables and 10 text styles. Scale-2 renders re-exported and
 inspected: `71.png` (2432 × 1208), `72.png` (2432 × 1208), `73.png` (2432 ×
 1424), `74.png` (2432 × 1336), `65.png` (2896 × 2608), `60.png` (2896 × 2608)
@@ -513,7 +513,7 @@ forms; no W1-02 work started before this verification.
 **Design gate:** `DESIGN GATE PASS` — 311 identities hold (14,614 generator
 commands); 118 frames audited per frame with `design.assert --failOn high`, 0
 findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
-pages with no painted overlaps. `designs/nsuosika.figcraft` has 13,603 nodes,
+pages with no painted overlaps. `designs/chiga.figcraft` has 13,603 nodes,
 11 bound colour variables and 10 text styles. Scale-2 renders re-exported and
 inspected: `31.png` (2896 × 2608, frame 1707), `96.png` (2432 × 1312, frame
 12963), `97.png` (2432 × 1368, frame 13010) and `98.png` (2432 × 1312, frame
@@ -616,7 +616,7 @@ and credit terms; no W1-03 work started before this verification.
 **Design gate:** `DESIGN GATE PASS` — 336 identities hold (14,614 generator
 commands); 118 frames audited per frame with `design.assert --failOn high`, 0
 findings; 118 screens measured with `heights.json` in sync; 118 frames on 8
-pages with no painted overlaps. `designs/nsuosika.figcraft` has 13,603 nodes,
+pages with no painted overlaps. `designs/chiga.figcraft` has 13,603 nodes,
 11 bound colour variables and 10 text styles. Scale-2 renders re-exported and
 inspected: `32.png` (2896 × 2608, frame 1875), `33.png` (2896 × 2608, frame
 2077), `34.png` (2432 × 1384, frame 9085), `43.png` (2432 × 1776, frame 9240),
@@ -2190,7 +2190,7 @@ customer statements; no W4-02 work started before this verification.
     invoices, debtors 240.00 / 2 customers with owner tie and filters, 13 Dec
     overdue 1–30 240.00, statement frame 68 exact facts (144.00, `INV-0891`,
     1–30 aging, `MTN MoMo · merchant 0244000001`, `Comfort Boateng · 13 Dec
-    2026`, `NsuoSika · Adom Nsuo Pure Water`), `PAY-0001` 200.00 MoMo
+    2026`, `Chiga · Adom Nsuo Pure Water`), `PAY-0001` 200.00 MoMo
     applying 144.00 + 56.00 unapplied (cash effect 200.00, receivable 144.00,
     register 96.00 owed / 56.00 credit never netted, cash-book momo +200.00
     and movement balance 1,495.00 → 1,695.00), `CN-0001` 12.00, owner-only
@@ -3014,7 +3014,7 @@ passport; no W6-01 work started before this verification.
   `FindBatchCodeForRun`; `ShellPolicyTests` adds `/passport`. New
   `scripts/smoke-passport.mjs` and `passport` gate in `scripts/ci.sh` (34
   gates).
-- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+- **Files:** `designs/build.py`, `designs/chiga.figcraft`, `heights.json`,
   `designs/renders/public-batch-passport.png`, `src/Chiga.Core/PassportDtos.cs`,
   `src/Chiga.Core/BatchStore.cs`, `src/Chiga.Core/ShellPolicy.cs`,
   `src/Chiga.Worker/Worker.cs`, `src/Chiga.Worker/TenantDurableObject.cs`,
@@ -3130,7 +3130,7 @@ external watchdog; no W6-02 work started before this verification.
   ledger table; empty list check holds; watchdog healthy, stale/failing/expiring,
   expired/unknown SSL, never-run cron and unreadable tenant registry cases. New `scripts/smoke-ops.mjs`
   (`OPS SMOKE PASS`) and the `ops` gate in `scripts/ci.sh` (35 gates).
-- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+- **Files:** `designs/build.py`, `designs/chiga.figcraft`, `heights.json`,
   `designs/renders/ops-alerts.png`, `ops-alerts-empty.png`, `ops-health.png`,
   `ops-health-degraded.png`, `09.png`, `106.png`, `ops-tenant-health.png`,
   `src/Chiga.Core/TenantMigrations.cs`, `src/Chiga.Core/OpsDtos.cs`,
@@ -3247,7 +3247,7 @@ intake; no W6-03 work started before this verification.
   validation refusals; append-only triggers on both telemetry tables. New
   `scripts/smoke-telemetry.mjs` (`TELEMETRY SMOKE PASS`) and the `telemetry`
   gate in `scripts/ci.sh` (36 gates).
-- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+- **Files:** `designs/build.py`, `designs/chiga.figcraft`, `heights.json`,
   `designs/renders/ops-telemetry.png`, `ops-tenant-health.png`, `106.png`,
   `src/Chiga.Core/TenantMigrations.cs`, `src/Chiga.Core/TelemetryDtos.cs`,
   `src/Chiga.Core/TelemetryStore.cs`, `src/Chiga.Worker/Worker.cs`,
@@ -3380,7 +3380,7 @@ retention admin; no W6-04 work started before this verification.
   `scripts/smoke-backup-admin.mjs` (`BACKUP ADMIN SMOKE PASS`) runs two
   sequential `workerd` instances (export from A, import into fresh empty DO B)
   and the `backup-admin` gate in `scripts/ci.sh` (37 gates).
-- **Files:** `designs/build.py`, `designs/nsuosika.figcraft`, `heights.json`,
+- **Files:** `designs/build.py`, `designs/chiga.figcraft`, `heights.json`,
   renders `ops-backup.png`, `ops-telemetry.png`, `ops-alerts.png`,
   `ops-alerts-empty.png`, `ops-health.png`, `ops-health-degraded.png`,
   `ops-tenant-health.png`, `106.png`, `60.png`;
@@ -3471,7 +3471,7 @@ frame parity gate; no W6-05 work started before this verification.
   `python3 scripts/copy-audit.py` still reports 1,011 state words · 96 refusal
   literals · 0 findings.
 - **Gates and tests.** `scripts/parity-audit.py` is the new `parity` gate: it
-  reads `designs/nsuosika.figcraft` through `figcraft-cli info --json`, checks
+  reads `designs/chiga.figcraft` through `figcraft-cli info --json`, checks
   current frame id/name/render for every `**Frames:**` entry, coverage of all
   126 frames, existing render references, a `## Verdict` table with no
   missing/invented row, and explicit Missing/Invented notes. `axe-core` 4.14.1
@@ -3556,7 +3556,7 @@ empty; no feature task remains.
   `./scripts/podman-up.sh` started `chiga-local` healthy, seeded the fixture
   (`container seed loaded · tenant ashaiman`, `bagsBalanced:true`,
   `moneyBalanced:true`), `GET /health` returned 200, `GET /` returned the
-  `NsuoSika` shell, `GET /app.js` 200, and
+  `Chiga` shell, `GET /app.js` 200, and
   `python3 scripts/assert-day.py --acceptance --base-url http://127.0.0.1:8787`
   passed `35 checked · 0 failed · 0 not evaluable`. `podman compose down`
   followed by `./scripts/podman-up.sh` resumed the persisted state and stayed
@@ -3988,7 +3988,7 @@ remaining CLI/API until those routes are auth-gated.
   `tests/e2e/specs/product-ui-actions.spec.mjs`, the platform/backup smokes,
   `scripts/dev.sh`, `scripts/run-pwa-tests.mjs`,
   `scripts/container-entrypoint.sh`, `compose.yaml`, `designs/build.py`,
-  `designs/nsuosika.figcraft`, `heights.json`,
+  `designs/chiga.figcraft`, `heights.json`,
   `designs/renders/ops-backup.png`, `designs/renders/platform-sign-in.png`,
   `docs/product/worker-contract.md`, `docs/product/build-plan.md`,
   `docs/product/parity/ops-backup.md`,
@@ -4974,7 +4974,8 @@ remaining CLI/API until those routes are auth-gated.
 - **Decision:**
   - The PWA stretches the password in the browser: WebCrypto PBKDF2-HMAC-SHA256,
     **600,000 iterations** (OWASP PBKDF2-SHA256 guidance), 256-bit output, salt
-    `nsuosika-prehash:v1:<trimmed lower-case login>`. The 64-character
+    `chiga-prehash:v2:<trimmed lower-case login>` (the retired
+    `nsuosika-prehash:v1` derivation is accepted once for upgrade, CHIGA-D-133). The 64-character
     lowercase-hex result (`prehash`) is the only credential on the wire —
     `screens.js` `passwordPrehash()`. When `crypto.subtle` is absent (insecure
     context) it returns null and the caller sends the plain password as before.
@@ -5107,7 +5108,7 @@ remaining CLI/API until those routes are auth-gated.
     `scripts/container-seed.mjs` is renamed `scripts/seed-local.mjs` (the
     host dev stack `scripts/dev.sh` still uses it).
   - Removed the FigCraft design pipeline: `designs/` (`build.py`,
-    `measure.py`, `overlap.py`, `nsuosika.figcraft`, `renders/`),
+    `measure.py`, `overlap.py`, `chiga.figcraft`, `renders/`),
     `heights.json`, `scripts/design-gate.py`, `scripts/parity-audit.py`,
     `docs/product/parity/`, `docs/product/design-pipeline.md`, and the
     `design` and `parity` gates in `scripts/ci.sh` (39 gates remain; CI no
@@ -5239,7 +5240,7 @@ remaining CLI/API until those routes are auth-gated.
   navigation before the screen, tables crush into unreadable columns, stat
   cards run one per row, and sign-in opens on the shop card instead of the
   form.
-- **Design:** `designs/mobile/nsuosika-mobile.figcraft` (built by
+- **Design:** `designs/mobile/chiga-mobile.figcraft` (built by
   `designs/mobile/build.py`, rendered to `designs/mobile/renders/`) — four
   390 × 844 frames: 01 Overview · phone, 02 Menu · drawer, 03 Day close ·
   cards, 04 Access · phone.
@@ -5441,7 +5442,7 @@ remaining CLI/API until those routes are auth-gated.
 - **Status:** accepted
 - **Context:** the operator sent a phone screenshot of the live `/setup`
   wizard: the Shop card sat at ~65 % of the screen with dead space to its
-  right and the NsuoSika/steps aside stacked below it. They also asked why the
+  right and the Chiga/steps aside stacked below it. They also asked why the
   setup flow's URL read `/login?tenant=ashaiman` (the shop being left behind)
   while a new shop was being set up. The compact `.access-layout` rule set
   `display: flex; flex-direction: column` but kept the desktop grid's
@@ -5483,8 +5484,8 @@ remaining CLI/API until those routes are auth-gated.
 
 - **Date:** 2026-12-22
 - **Status:** accepted
-- **Context:** the operator quoted the sign-in card's lines — `NsuoSika`,
-  `nsuo · sika`, `Shop`, `Ashaiman`, `Ashaiman · sachet water`,
+- **Context:** the operator quoted the sign-in card's lines — `Chiga`,
+  `Shop`, `Ashaiman`, `Ashaiman · sachet water`,
   `Runs · Stock · Routes · Cash`, `Access is issued by the owner` — and said
   they "should be for login area not sign up". The Setup wizard's aside was
   a near copy of the sign-in card (wordmark, "Setup · New shop" lines, the
@@ -5502,7 +5503,7 @@ remaining CLI/API until those routes are auth-gated.
   Shop 2 Owner 3 Sachet line 4 Money`, one child (`setup-progress`), no
   `.wordmark`; at 1024 px the aside (436 wide) sits beside the form (436)
   with the same steps-only text; `/login?tenant=ashaiman` at 1024 px still
-  shows `NsuoSika nsuo · sika Shop Ashaiman Ashaiman · sachet water Runs ·
+  shows `Chiga Shop Ashaiman Ashaiman · sachet water Runs ·
   Stock · Routes · Cash Access is issued by the owner New shop · Set up`.
   jsdom 27/27 (new assertion: the Setup aside has one child and no wordmark
   or shop lines; new sign-in card test keeps the shop lines and posts
@@ -5669,3 +5670,52 @@ remaining CLI/API until those routes are auth-gated.
   state words · 143 refusal literals · 0 findings; `scripts/smoke-access.mjs`
   extended to verify the address and reset the password through the dev mail
   sink.
+
+## CHIGA-D-133 · Brand, logins, password, salts and design files are Chiga; the old name is retired
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator asked that every piece of copy that says
+  `NsuoSika` become `Chiga`; told which items had been kept deliberately
+  (demo credentials, browser prehash salt, tagline, design file name,
+  historical log rows), the operator said "migrate everything".
+- **Decision:**
+  - Every operator-facing string changes: PWA title, manifest name and short
+    name, wordmark (rail, phone header, phone topbar, sign-in and platform
+    sign-in cards), platform subtitle (`Chiga · platform operators`), sign-in
+    version line (`Chiga · v1.4.0`), the rider handset's default shop label,
+    default branding when `tenant_meta.name` is unset, report/statement/
+    day-close pack headers and statement footers, the default shop-name
+    fallbacks in `CloseStore`, `ReceivablesStore`, `ReportingStore` and
+    `RiderHandsetStore`, both access mail subjects (`Chiga · Verify email`,
+    `Chiga · Reset password`), the mail body default and the sender default
+    (`Chiga <onboarding@resend.dev>`).
+  - Demo credentials move: logins `@chiga.local` (`owner@`, `accountant@`,
+    `supervisor@`, `qa@`, `platform@`, `rider@` and every smoke user), demo
+    password `Chiga2026!` (`scripts/seed-local.mjs`, `scripts/dev.sh`,
+    `docs/product/local-dev.md`), fixture org id `org-chiga-demo`.
+  - The browser prehash salt becomes `chiga-prehash:v2:<normalized login>`
+    (`screens.js` `PREHASH_SALT`). Stored prehash credentials survive: on a
+    401 the shell derives the retired `nsuosika-prehash:v1:` prehash once and
+    retries with it as `legacyPrehash` beside the current `prehash`; the
+    worker verifies the retired value and re-stores the row under the
+    current prehash (`AccessStore.SignIn`, `AccessSignInRequest.LegacyPrehash`).
+    A shell built before this change that sends only the retired prehash
+    still signs in until its row migrates; afterwards it must reload to pick
+    up the renamed shell (`sw.js` cache `chiga-shell-v10`). The retired salt
+    string remains only in the migration shim, the smoke and the contract.
+  - The tagline `nsuo · sika` is removed: rail, sign-in card, platform
+    sign-in card and the Access design frame no longer render it; the
+    `.wordmark-sub` CSS rules are gone.
+  - The design file is `designs/mobile/chiga-mobile.figcraft`; the builder
+    writes `/tmp/chiga-mobile.script.json`; the `.figcraft` and its renders
+    were regenerated.
+  - Historical rows of this log, the fixture and `docs/product/local-dev.md`
+    were rewritten to the current name; no row retains the old name.
+  - Tests and smokes expect the same copy, credentials and salt.
+- **Evidence:** `git grep -i nsuosika` matches only the retired-salt shim
+  (`screens.js`, `smoke-access.mjs`, `worker-contract.md`, this log); copy
+  audit 0 findings; xUnit 191, jsdom 31; UI contract PASS; smoke-access
+  (sign-in, prehash, retired-salt upgrade) and smoke-receivables PASS
+  against the rebuilt bundle; the regenerated Access frame render shows the
+  `Chiga` wordmark, no tagline, and the version line.

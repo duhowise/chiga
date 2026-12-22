@@ -8,7 +8,12 @@ public sealed record TenantBrandingResponse(string Tenant, string Name);
 
 public sealed record AccessBootstrapRequest(string Name, string Login, string? Password, string? Prehash);
 
-public sealed record AccessSignInRequest(string? Login, string? Password, string? Prehash);
+public sealed record AccessSignInRequest(string? Login, string? Password, string? Prehash)
+{
+    // The retired browser salt's prehash, sent beside the current one so a
+    // stored prehash row can move to the current derivation (CHIGA-D-133).
+    public string? LegacyPrehash { get; init; }
+}
 
 public sealed record AccessCreateUserRequest(string Name, string Login, string? Password, string? Prehash);
 

@@ -67,7 +67,7 @@ public class RiderSyncTests
         }, "Auntie Akos");
         db.Exec(
             "UPDATE dispatch_riders SET account_login = ? WHERE code = 'R-001'",
-            "musah@nsuosika.local");
+            "musah@chiga.local");
         var customers = new CustomerStore(db, () => FixedNow);
         foreach (var stop in FrameStops)
         {
@@ -159,7 +159,7 @@ public class RiderSyncTests
         var store = new RiderHandsetStore(db, () => FixedNow);
 
         var unsupported = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-01",
@@ -174,12 +174,12 @@ public class RiderSyncTests
         Assert.Equal(0, unsupported.Accepted);
         Assert.Empty(unsupported.Results);
         Assert.Equal(0, store.ListDevices().Total);
-        var unchanged = store.GetToday("musah@nsuosika.local", "2026-12-01");
+        var unchanged = store.GetToday("musah@chiga.local", "2026-12-01");
         Assert.Equal("to_record", unchanged.Stops.Single(stop => stop.Sequence == 2).Status);
         Assert.Equal(0, unchanged.RecordedCount);
 
         var previous = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest("dev-01", "1.3.0"));
         Assert.True(previous.ClientVersionSupported);
@@ -196,7 +196,7 @@ public class RiderSyncTests
         var store = new RiderHandsetStore(db, () => FixedNow);
 
         var first = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-01",
@@ -244,7 +244,7 @@ public class RiderSyncTests
         Assert.NotEqual("—", device.LastSeenLabel);
 
         var replay = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-01",
@@ -269,7 +269,7 @@ public class RiderSyncTests
         Assert.Equal(2, eventCount);
 
         var pending = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-01",
@@ -292,7 +292,7 @@ public class RiderSyncTests
         var store = new RiderHandsetStore(db, () => FixedNow);
 
         var winner = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-01",
@@ -301,7 +301,7 @@ public class RiderSyncTests
         Assert.Equal(1, winner.Accepted);
 
         var losing = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-02",
@@ -335,7 +335,7 @@ public class RiderSyncTests
         Assert.Equal(1, losing.Today.RecordedCount);
 
         var replay = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-02",
@@ -371,7 +371,7 @@ public class RiderSyncTests
         var store = new RiderHandsetStore(db, () => FixedNow);
 
         var registered = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest("dev-01", "1.4.0"));
         Assert.Equal("active", registered.DeviceState);
@@ -386,7 +386,7 @@ public class RiderSyncTests
         Assert.Equal(0, listed.Active);
 
         var next = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-01",
@@ -409,21 +409,21 @@ public class RiderSyncTests
         Assert.Equal("Device · revoked", refused.ResultLabel);
         Assert.Equal("T-1201-A:2", refused.StopId);
         Assert.Null(next.Today);
-        var today = store.GetToday("musah@nsuosika.local", "2026-12-01");
+        var today = store.GetToday("musah@chiga.local", "2026-12-01");
         Assert.Equal("to_record", today.Stops.Single(stop => stop.Sequence == 2).Status);
         Assert.Equal(0, today.RecordedCount);
         Assert.Equal(0, db.Exec("SELECT COUNT(*) AS n FROM dispatch_rider_stop_events")
             .Rows[0].GetInt64("n"));
 
-        var wiped = store.AcknowledgeWipe("musah@nsuosika.local", "dev-01");
+        var wiped = store.AcknowledgeWipe("musah@chiga.local", "dev-01");
         Assert.Equal("wiped", wiped.Status);
         Assert.Equal("Wiped", wiped.StateLabel);
         Assert.NotNull(wiped.WipedAt);
-        Assert.Equal("wiped", store.AcknowledgeWipe("musah@nsuosika.local", "dev-01").Status);
+        Assert.Equal("wiped", store.AcknowledgeWipe("musah@chiga.local", "dev-01").Status);
         Assert.Equal(1, store.ListDevices().Wiped);
 
         var afterWipe = store.Sync(
-            "musah@nsuosika.local",
+            "musah@chiga.local",
             "Musah Ibrahim",
             SyncRequest(
                 "dev-01",
@@ -435,7 +435,7 @@ public class RiderSyncTests
         Assert.Equal(0, afterWipe.Accepted);
 
         var reRegister = Assert.Throws<ConfigurationRefusalException>(() =>
-            store.RegisterDevice("musah@nsuosika.local", new RiderDeviceRegisterRequest
+            store.RegisterDevice("musah@chiga.local", new RiderDeviceRegisterRequest
             {
                 DeviceId = "dev-01",
                 Label = "Musah handset",
@@ -451,7 +451,7 @@ public class RiderSyncTests
         SeedLoadedTrip(db);
         var store = new RiderHandsetStore(db, () => FixedNow);
 
-        var created = store.RegisterDevice("musah@nsuosika.local", new RiderDeviceRegisterRequest
+        var created = store.RegisterDevice("musah@chiga.local", new RiderDeviceRegisterRequest
         {
             DeviceId = "dev-01",
             Label = "Musah handset",
@@ -461,7 +461,7 @@ public class RiderSyncTests
         Assert.Equal("active", created.Status);
         Assert.Equal("Active", created.StateLabel);
         Assert.Equal("dev-01", created.DeviceId);
-        var updated = store.RegisterDevice("musah@nsuosika.local", new RiderDeviceRegisterRequest
+        var updated = store.RegisterDevice("musah@chiga.local", new RiderDeviceRegisterRequest
         {
             DeviceId = "dev-01",
             Label = "Musah phone",
@@ -471,7 +471,7 @@ public class RiderSyncTests
         Assert.Equal(1, store.ListDevices().Total);
 
         var activeWipe = Assert.Throws<ConfigurationRefusalException>(() =>
-            store.AcknowledgeWipe("musah@nsuosika.local", "dev-01"));
+            store.AcknowledgeWipe("musah@chiga.local", "dev-01"));
         Assert.Equal(409, activeWipe.Status);
         Assert.Equal("Device · not revoked", activeWipe.State);
         var unknownRevoke = Assert.Throws<ConfigurationRefusalException>(() =>
@@ -479,11 +479,11 @@ public class RiderSyncTests
         Assert.Equal(404, unknownRevoke.Status);
         Assert.Equal("Device · not found", unknownRevoke.State);
         var missingId = Assert.Throws<ConfigurationRefusalException>(() =>
-            store.RegisterDevice("musah@nsuosika.local", new RiderDeviceRegisterRequest()));
+            store.RegisterDevice("musah@chiga.local", new RiderDeviceRegisterRequest()));
         Assert.Equal(422, missingId.Status);
         Assert.Equal("Device · id required", missingId.State);
         var tooLong = Assert.Throws<ConfigurationRefusalException>(() =>
-            store.RegisterDevice("musah@nsuosika.local", new RiderDeviceRegisterRequest
+            store.RegisterDevice("musah@chiga.local", new RiderDeviceRegisterRequest
             {
                 DeviceId = "dev-02",
                 Label = new string('x', 121),
@@ -498,7 +498,7 @@ public class RiderSyncTests
         var wipeNow = store.RevokeDevice("dev-01", true, "Yaw Mensah");
         Assert.True(wipeNow.WipeRequested);
         Assert.Equal("Revoked · wipe on next connection", wipeNow.StateLabel);
-        var wiped = store.AcknowledgeWipe("musah@nsuosika.local", "dev-01");
+        var wiped = store.AcknowledgeWipe("musah@chiga.local", "dev-01");
         var alreadyWiped = Assert.Throws<ConfigurationRefusalException>(() =>
             store.RevokeDevice("dev-01", true, "Yaw Mensah"));
         Assert.Equal(409, alreadyWiped.Status);

@@ -265,9 +265,9 @@ public class DispatchMastersTests
     {
         using var db = new SqliteTenantDatabase();
         var access = new AccessStore(db, "ashaiman", () => FixedNow, 1000);
-        access.BootstrapOwner("Auntie Akos", "owner@nsuosika.local", "owner-password");
-        access.CreateUser("Musah Abdulai", "musah@nsuosika.local", "musah-password");
-        access.CreateUser("Kofi Ansah", "kofi@nsuosika.local", "kofi-password");
+        access.BootstrapOwner("Auntie Akos", "owner@chiga.local", "owner-password");
+        access.CreateUser("Musah Abdulai", "musah@chiga.local", "musah-password");
+        access.CreateUser("Kofi Ansah", "kofi@chiga.local", "kofi-password");
 
         var riders = new RiderStore(db, () => FixedNow);
         var musah = riders.Create(
@@ -276,11 +276,11 @@ public class DispatchMastersTests
                 Code = " r-mus ",
                 Name = "Musah Abdulai",
                 Phone = "0244 000 001",
-                AccountLogin = "musah@nsuosika.local",
+                AccountLogin = "musah@chiga.local",
             },
             "Auntie Akos");
         Assert.Equal("R-MUS", musah.Code);
-        Assert.Equal("musah@nsuosika.local", musah.AccountLogin);
+        Assert.Equal("musah@chiga.local", musah.AccountLogin);
         Assert.True(musah.Active);
         Assert.Equal(0, musah.Trips);
         Assert.Equal(0, musah.OpenVarianceMinor);
@@ -298,7 +298,7 @@ public class DispatchMastersTests
                 {
                     Code = "R-BAD",
                     Name = "Unknown Account",
-                    AccountLogin = "nobody@nsuosika.local",
+                    AccountLogin = "nobody@chiga.local",
                 },
                 "Auntie Akos"),
             404,
@@ -309,7 +309,7 @@ public class DispatchMastersTests
                 {
                     Code = "R-BAD",
                     Name = "Taken Account",
-                    AccountLogin = "musah@nsuosika.local",
+                    AccountLogin = "musah@chiga.local",
                 },
                 "Auntie Akos"),
             409,
@@ -331,18 +331,18 @@ public class DispatchMastersTests
 
         var linked = riders.LinkAccount(
             "R-KOF",
-            new RiderAccountRequest { AccountLogin = "kofi@nsuosika.local" });
-        Assert.Equal("kofi@nsuosika.local", linked.AccountLogin);
+            new RiderAccountRequest { AccountLogin = "kofi@chiga.local" });
+        Assert.Equal("kofi@chiga.local", linked.AccountLogin);
         ThrowsRefusal(
             () => riders.LinkAccount(
                 "R-KOF",
-                new RiderAccountRequest { AccountLogin = "musah@nsuosika.local" }),
+                new RiderAccountRequest { AccountLogin = "musah@chiga.local" }),
             409,
             "Rider · account taken");
         ThrowsRefusal(
             () => riders.LinkAccount(
                 "R-KOF",
-                new RiderAccountRequest { AccountLogin = "nobody@nsuosika.local" }),
+                new RiderAccountRequest { AccountLogin = "nobody@chiga.local" }),
             404,
             "Rider · account not found");
 
@@ -359,7 +359,7 @@ public class DispatchMastersTests
         ThrowsRefusal(
             () => riders.LinkAccount(
                 "R-KOF",
-                new RiderAccountRequest { AccountLogin = "kofi@nsuosika.local" }),
+                new RiderAccountRequest { AccountLogin = "kofi@chiga.local" }),
             422,
             "Rider · inactive");
         ThrowsRefusal(
@@ -375,10 +375,10 @@ public class DispatchMastersTests
             422,
             "Rider · already active");
         Assert.Equal(
-            "kofi@nsuosika.local",
+            "kofi@chiga.local",
             riders.LinkAccount(
                 "R-KOF",
-                new RiderAccountRequest { AccountLogin = "kofi@nsuosika.local" }).AccountLogin);
+                new RiderAccountRequest { AccountLogin = "kofi@chiga.local" }).AccountLogin);
 
         var all = riders.List();
         Assert.Equal(2, all.Total);

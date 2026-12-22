@@ -22,9 +22,9 @@ const CSRF_HEADER = 'x-csrf-token';
 const SHOP_CODE = 'adom-reporting';
 const OWNER_LOGIN = 'owner@adomreport.gh';
 const OWNER_PASSWORD = 'Str0ng!Pass2026';
-const ACCOUNTANT_LOGIN = 'accountant@nsuosika.local';
+const ACCOUNTANT_LOGIN = 'accountant@chiga.local';
 const ACCOUNTANT_PASSWORD = 'accountant-pass-1';
-const SUPERVISOR_LOGIN = 'supervisor@nsuosika.local';
+const SUPERVISOR_LOGIN = 'supervisor@chiga.local';
 const SUPERVISOR_PASSWORD = 'supervisor-pass-1';
 
 function assert(condition, message) {

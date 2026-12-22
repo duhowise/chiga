@@ -73,12 +73,6 @@ textarea:focus-visible {
     line-height: 1.2;
 }
 
-.wordmark-sub {
-    font-size: 11px;
-    color: var(--muted-fg);
-    margin-top: 2px;
-}
-
 .role-badge {
     margin-top: 16px;
     border: 1px solid var(--border);
@@ -820,11 +814,6 @@ textarea:focus-visible {
 
 .access-shop .wordmark {
     font-size: 22px;
-}
-
-.access-shop .wordmark-sub {
-    font-size: 14px;
-    margin-top: 4px;
 }
 
 .access-shop-rule {
@@ -1660,7 +1649,7 @@ button.access-reset {
 
 /* Mobile-first shell and phone layout (CHIGA-D-122 · CHIGA-D-124 · CHIGA-D-126) ----------
  *
- * The design frames are designs/mobile/nsuosika-mobile.figcraft (390 x 844):
+ * The design frames are designs/mobile/chiga-mobile.figcraft (390 x 844):
  * 01 Overview, 02 More sheet, 03 Day close cards, 04 Access. Below 1024px the
  * compact shell renders instead of the rail: a sticky wordmark bar, a floating
  * tab bar with icons (four role tabs + the three-dot More), and a More

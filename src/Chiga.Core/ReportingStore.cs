@@ -1165,7 +1165,7 @@ public sealed class ReportingStore
                 bagsSection, moneySection, positions, dispatch, accepted,
             },
             signOff,
-            string.Concat("NsuoSika · ", close.ShopName ?? ShopName()),
+            string.Concat("Chiga · ", close.ShopName ?? ShopName()),
             string.Concat("Day-close pack · ", ShortDate(businessDate), " · page 1 of 1"),
             string.Concat("day-close-", businessDate, ".pdf"));
     }
@@ -1226,7 +1226,7 @@ public sealed class ReportingStore
             null,
             sections,
             signOff,
-            string.Concat("NsuoSika · ", ShopName()),
+            string.Concat("Chiga · ", ShopName()),
             string.Concat("Trial balance · ", period.Label, " · page 1 of 1"),
             string.Concat("trial-balance-", period.To, ".pdf"));
     }
@@ -1428,7 +1428,7 @@ public sealed class ReportingStore
             null,
             sections,
             new List<ReportDocumentSignOffResponse>(),
-            string.Concat("NsuoSika · ", ShopName()),
+            string.Concat("Chiga · ", ShopName()),
             string.Concat("Profit and loss · ", period.Label, " · page 1 of 1"),
             string.Concat("profit-and-loss-", period.To, ".pdf"));
     }
@@ -1469,7 +1469,7 @@ public sealed class ReportingStore
             statements.BalanceSheetStateLabel,
             sections,
             new List<ReportDocumentSignOffResponse>(),
-            string.Concat("NsuoSika · ", ShopName()),
+            string.Concat("Chiga · ", ShopName()),
             string.Concat("Balance sheet · ", period.Label, " · page 1 of 1"),
             string.Concat("balance-sheet-", period.To, ".pdf"));
     }
@@ -1503,7 +1503,7 @@ public sealed class ReportingStore
             statements.CashFlowStateLabel,
             sections,
             new List<ReportDocumentSignOffResponse>(),
-            string.Concat("NsuoSika · ", ShopName()),
+            string.Concat("Chiga · ", ShopName()),
             string.Concat("Cash flow · ", period.Label, " · page 1 of 1"),
             string.Concat("cash-flow-", period.To, ".pdf"));
     }
@@ -2728,7 +2728,7 @@ public sealed class ReportingStore
     {
         var row = _db.Exec("SELECT value FROM tenant_meta WHERE key = 'name'").Rows.FirstOrDefault();
         var value = row?.GetNullableString("value");
-        return string.IsNullOrWhiteSpace(value) ? "NsuoSika" : value!;
+        return string.IsNullOrWhiteSpace(value) ? "Chiga" : value!;
     }
 
     private string CurrencyCode()

@@ -1,4 +1,4 @@
-/* NsuoSika product screens.
+/* Chiga product screens.
  *
  * Renders the rail destinations against the tenant API. Every figure, state
  * word and empty state comes from the worker contract; no ledger balance is
@@ -59,16 +59,23 @@
     /* The sign-in credential: the browser stretches the password with WebCrypto
      * PBKDF2 (600,000 iterations, SHA-256) and only the 32-byte result leaves
      * the device. The worker stores it behind one salted SHA-256, so prehash
-     * rows run no KDF on the server. Returns null when crypto.subtle is absent
-     * (insecure context), and the caller falls back to the plain password. */
-    async function passwordPrehash(login, password) {
+     * rows run no KDF on the server. The salt is versioned: `chiga-prehash:v2`
+     * is current; the retired `nsuosika-prehash:v1` derivation is kept only to
+     * upgrade a row stored before the rename (CHIGA-D-133). Returns null when
+     * crypto.subtle is absent (insecure context), and the caller falls back to
+     * the plain password. */
+    const PREHASH_SALT = 'chiga-prehash:v2';
+    const LEGACY_PREHASH_SALT = 'nsuosika-prehash:v1';
+
+    async function passwordPrehash(login, password, legacy = false) {
         try {
             const subtle = globalThis.crypto && globalThis.crypto.subtle;
             if (!subtle || typeof subtle.deriveBits !== 'function') {
                 return null;
             }
             const encoder = new TextEncoder();
-            const salt = encoder.encode(`nsuosika-prehash:v1:${String(login ?? '').trim().toLowerCase()}`);
+            const prefix = legacy ? LEGACY_PREHASH_SALT : PREHASH_SALT;
+            const salt = encoder.encode(`${prefix}:${String(login ?? '').trim().toLowerCase()}`);
             const material = await subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
             const bits = await subtle.deriveBits(
                 { name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' },
@@ -539,7 +546,7 @@
         const titles = el('div');
         titles.append(
             el('h1', 'header-title', 'Platform access'),
-            el('p', 'header-subtitle', 'NsuoSika · platform operators'),
+            el('p', 'header-subtitle', 'Chiga · platform operators'),
         );
         header.append(titles, el('span', 'access-status', 'Session · signed out'));
         shell.append(header);
@@ -547,8 +554,7 @@
         const shop = el('aside', 'access-shop');
         add(
             shop,
-            el('div', 'wordmark', 'NsuoSika'),
-            el('div', 'wordmark-sub', 'nsuo · sika'),
+            el('div', 'wordmark', 'Chiga'),
             el('div', 'access-shop-rule'),
             el('div', 'access-caption', 'Platform'),
             el('div', 'access-shop-name', 'Operators'),
@@ -646,8 +652,7 @@
         const shop = el('aside', 'access-shop');
         add(
             shop,
-            el('div', 'wordmark', 'NsuoSika'),
-            el('div', 'wordmark-sub', 'nsuo · sika'),
+            el('div', 'wordmark', 'Chiga'),
             el('div', 'access-shop-rule'),
             el('div', 'access-caption', 'Shop'),
             el('div', 'access-shop-name', options.shopName),
@@ -724,7 +729,7 @@
             loginInput.type = 'text';
             loginInput.name = 'login';
             loginInput.autocomplete = 'username';
-            loginInput.placeholder = options.ownerLogin || 'owner@nsuosika.local';
+            loginInput.placeholder = options.ownerLogin || 'owner@chiga.local';
             loginInput.required = true;
             loginField.append(loginInput);
             card.append(loginField);
@@ -745,7 +750,7 @@
                 showForgot(loginInput.value.trim(), 'request', '');
             });
             card.append(forgot);
-            card.append(el('div', 'access-version', 'NsuoSika · v1.4.0'));
+            card.append(el('div', 'access-version', 'Chiga · v1.4.0'));
             layout.replaceChildren(shop, card);
 
             card.addEventListener('submit', async (event) => {
@@ -766,9 +771,16 @@
                     if (prehash) {
                         response = await postAccess('/access/sessions', { login, prehash });
                         if (response.status === 401) {
-                            // Legacy row (server-side PBKDF2 hash): retry once with
-                            // the plain password and the prehash so the row upgrades.
-                            response = await postAccess('/access/sessions', { login, password: secret, prehash });
+                            // Older credential row: a server-side PBKDF2 hash or a
+                            // prehash derived with the retired salt. Retry once with
+                            // the password and both prehashes so the row upgrades.
+                            const legacyPrehash = await passwordPrehash(login, secret, true);
+                            response = await postAccess('/access/sessions', {
+                                login,
+                                password: secret,
+                                prehash,
+                                ...(legacyPrehash ? { legacyPrehash } : {}),
+                            });
                         }
                     } else {
                         response = await postAccess('/access/sessions', { login, password: secret });
@@ -809,7 +821,7 @@
                 loginInput.type = 'text';
                 loginInput.name = 'login';
                 loginInput.autocomplete = 'username';
-                loginInput.placeholder = options.ownerLogin || 'owner@nsuosika.local';
+                loginInput.placeholder = options.ownerLogin || 'owner@chiga.local';
                 loginInput.value = loginValue || '';
                 loginInput.required = true;
                 loginField.append(loginInput);

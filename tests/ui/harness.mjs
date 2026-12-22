@@ -1,4 +1,4 @@
-// jsdom harness for the NsuoSika product screens.
+// jsdom harness for the Chiga product screens.
 //
 // Loads the real `public/screens.js` into a jsdom window, stubs `fetch` with a
 // route table shaped like the worker contract, and offers small helpers to

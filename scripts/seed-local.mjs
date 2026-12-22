@@ -13,14 +13,14 @@ const base = (process.env.CHIGA_BASE_URL ?? 'http://127.0.0.1:8787').replace(/\/
 const tenant = process.env.CHIGA_TENANT ?? 'ashaiman';
 const fixturePath = process.env.CHIGA_FIXTURE
     ?? fileURLToPath(new URL('../docs/product/fixtures/ashaiman-tuesday.json', import.meta.url));
-const ownerLogin = process.env.CHIGA_OWNER_LOGIN ?? 'owner@nsuosika.local';
-const ownerPassword = process.env.CHIGA_OWNER_PASSWORD ?? 'NsuoSika2026!';
+const ownerLogin = process.env.CHIGA_OWNER_LOGIN ?? 'owner@chiga.local';
+const ownerPassword = process.env.CHIGA_OWNER_PASSWORD ?? 'Chiga2026!';
 const ownerName = process.env.CHIGA_OWNER_NAME ?? 'Auntie Akos';
-const demoPassword = process.env.CHIGA_DEMO_PASSWORD ?? 'NsuoSika2026!';
+const demoPassword = process.env.CHIGA_DEMO_PASSWORD ?? 'Chiga2026!';
 const demoUsers = [
-    { name: 'Yaw Mensah', login: 'supervisor@nsuosika.local', role: 'supervisor' },
-    { name: 'Auntie Akos', login: 'qa@nsuosika.local', role: 'qa' },
-    { name: 'Comfort Boateng', login: 'accountant@nsuosika.local', role: 'accountant' },
+    { name: 'Yaw Mensah', login: 'supervisor@chiga.local', role: 'supervisor' },
+    { name: 'Auntie Akos', login: 'qa@chiga.local', role: 'qa' },
+    { name: 'Comfort Boateng', login: 'accountant@chiga.local', role: 'accountant' },
 ];
 
 const tenantBase = `${base}/api/v1/tenants/${encodeURIComponent(tenant)}`;

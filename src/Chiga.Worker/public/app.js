@@ -1,4 +1,4 @@
-/* NsuoSika PWA shell.
+/* Chiga PWA shell.
  *
  * Frame sources: `59 Shell states · install · update · offline`,
  * `111 Shell · rail · Setup collapsed`, `112 Shell · rail · pinned action`,
@@ -289,10 +289,7 @@
         const rail = el('aside', 'rail');
         rail.setAttribute('aria-label', 'Rail');
 
-        rail.append(
-            el('div', 'wordmark', 'NsuoSika'),
-            el('div', 'wordmark-sub', 'nsuo · sika'),
-        );
+        rail.append(el('div', 'wordmark', 'Chiga'));
 
         const badge = el('div', 'role-badge');
         badge.append(
@@ -430,7 +427,7 @@
         const top = el('div', 'header-top');
         const titles = el('div', 'header-titles');
         titles.append(
-            el('h1', 'wordmark', 'NsuoSika'),
+            el('h1', 'wordmark', 'Chiga'),
             el('p', 'header-subtitle', headerSubtitle()),
         );
         top.append(titles);
@@ -506,7 +503,7 @@
 
     function renderPhoneTopbar() {
         const bar = el('header', 'phone-topbar');
-        bar.append(el('div', 'phone-topbar-wordmark', 'NsuoSika'));
+        bar.append(el('div', 'phone-topbar-wordmark', 'Chiga'));
         return bar;
     }
 
@@ -728,7 +725,7 @@
                 tenant: state.tenant,
                 tenantLabel: titleCase(state.tenant),
                 shopName: state.shopName || state.branding?.name || titleCase(state.tenant),
-                ownerLogin: state.tenant === 'ashaiman' ? 'owner@nsuosika.local' : '',
+                ownerLogin: state.tenant === 'ashaiman' ? 'owner@chiga.local' : '',
                 notice: state.loginNotice,
                 onSignedIn: (session) => {
                     void acceptSession(session);
@@ -1274,7 +1271,7 @@
         activeTab: 'Today',
         overlay: null,
         lastSynced: null,
-        shopLabel: 'NsuoSika',
+        shopLabel: 'Chiga',
         riderLabel: '',
         unlocking: false,
         pause: null,
@@ -1427,7 +1424,7 @@
                 wrapped: riderToBase64(new Uint8Array(wrapped)),
                 failures: 0,
                 label: riderState.riderLabel || 'Rider',
-                shopLabel: riderState.shopLabel || 'NsuoSika',
+                shopLabel: riderState.shopLabel || 'Chiga',
                 riderLabel: riderState.riderLabel || 'Rider',
             },
             dek,
@@ -1633,7 +1630,7 @@
         riderState.queueCount = riderState.events.length;
         riderState.deviceId = (await riderIdbGet('meta', 'deviceId')) || '';
         riderState.pause = null;
-        riderState.shopLabel = trip.shopName || 'NsuoSika';
+        riderState.shopLabel = trip.shopName || 'Chiga';
         riderState.riderLabel = `${trip.riderName || ''} · ${trip.vehiclePlate || ''}`;
         riderState.view = 'handset';
         riderState.activeTab = 'Today';
@@ -1654,7 +1651,7 @@
             riderState.lastSynced = (await riderIdbGet('meta', 'lastSynced')) || null;
             if (meta) {
                 riderState.meta = meta;
-                riderState.shopLabel = meta.shopLabel || 'NsuoSika';
+                riderState.shopLabel = meta.shopLabel || 'Chiga';
                 riderState.riderLabel = meta.riderLabel || meta.label || '';
                 riderState.attemptsLeft = Math.max(
                     0,
@@ -1673,7 +1670,7 @@
                 if (response.ok) {
                     const trip = await response.json();
                     riderState.pendingTrip = trip;
-                    riderState.shopLabel = trip.shopName || 'NsuoSika';
+                    riderState.shopLabel = trip.shopName || 'Chiga';
                     riderState.riderLabel = `${trip.riderName || ''} · ${trip.vehiclePlate || ''}`;
                     riderState.view = 'setup';
                     render();

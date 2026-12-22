@@ -140,12 +140,14 @@ public sealed class AccessStore
         string? login,
         string? password,
         string? device,
-        string? prehash = null)
+        string? prehash = null,
+        string? legacyPrehash = null)
     {
         EnsureReady();
         var suppliedPrehash = AccessCrypto.IsPrehashShaped(prehash) ? prehash : null;
+        var legacy = AccessCrypto.IsPrehashShaped(legacyPrehash) ? legacyPrehash : null;
         if (string.IsNullOrWhiteSpace(login)
-            || (string.IsNullOrEmpty(password) && suppliedPrehash is null))
+            || (string.IsNullOrEmpty(password) && suppliedPrehash is null && legacy is null))
         {
             return null;
         }
@@ -161,12 +163,24 @@ public sealed class AccessStore
         var user = FindUserByLogin(login);
         var verified = false;
         var upgrade = false;
+        var migratePrehash = false;
         if (user is not null && user.Active)
         {
             if (AccessCrypto.IsPrehash(user.PasswordHash))
             {
                 verified = suppliedPrehash is not null
                     && AccessCrypto.VerifyPrehash(suppliedPrehash, user.PasswordHash);
+                if (!verified
+                    && suppliedPrehash is not null
+                    && legacy is not null
+                    && AccessCrypto.VerifyPrehash(legacy, user.PasswordHash))
+                {
+                    // The row was derived with the retired browser salt: the
+                    // sign-in carried that prehash beside the current one, so
+                    // verify it and move the row to the current salt.
+                    verified = true;
+                    migratePrehash = true;
+                }
             }
             else if (!string.IsNullOrEmpty(password))
             {
@@ -181,10 +195,11 @@ public sealed class AccessStore
             return null;
         }
 
-        if (upgrade)
+        if (upgrade || migratePrehash)
         {
             // Rehash on sign-in: the browser stretched the password, so the row
-            // moves off server-side PBKDF2 and the next sign-in runs no KDF here.
+            // moves off server-side PBKDF2 or the retired prehash salt and the
+            // next sign-in runs no KDF here.
             _db.Exec(
                 "UPDATE access_users SET password_hash = ? WHERE id = ?",
                 AccessCrypto.HashPrehash(suppliedPrehash!),

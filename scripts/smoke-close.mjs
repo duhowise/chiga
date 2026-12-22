@@ -23,9 +23,9 @@ const SHOP_CODE = 'adom-nsuo';
 const BLOCKED_SHOP = 'adom-blocked';
 const OWNER_LOGIN = 'owner@adomnsuo.gh';
 const OWNER_PASSWORD = 'Str0ng!Pass2026';
-const ACCOUNTANT_LOGIN = 'accountant@nsuosika.local';
+const ACCOUNTANT_LOGIN = 'accountant@chiga.local';
 const ACCOUNTANT_PASSWORD = 'accountant-pass-1';
-const PLATFORM_LOGIN = 'platform@nsuosika.local';
+const PLATFORM_LOGIN = 'platform@chiga.local';
 const PLATFORM_PASSWORD = 'platform-local-2026';
 const PLATFORM_COOKIE = '__Host-chiga_platform_session';
 

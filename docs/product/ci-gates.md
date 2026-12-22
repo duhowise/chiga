@@ -52,12 +52,12 @@ to read a wall of output to find the one line that matters.
 | --- | --- | --- |
 | build | `dotnet build Chiga.slnx -c Release` | 0 warnings, 0 errors (the worker's Debug profile exceeds the NetWasm 2 GiB buffer — CHIGA-D-096) |
 | format | `dotnet format Chiga.slnx --verify-no-changes --no-restore` | no diff (after build/restore) |
-| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 190 tests, 0 failed |
+| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 191 tests, 0 failed |
 | copy (manual — not in `all`) | `python3 scripts/copy-audit.py` | 1292 state words, 143 refusal literals, 0 findings |
 | acceptance (manual — not in `all`) | `node scripts/run-acceptance.mjs` | fresh `workerd` temp tenant: fixture loads, 35 checked · 0 failed · 0 not evaluable, live unreadable/untied refusals leave the day intact |
 | backup | `node scripts/smoke-backup.mjs` | fresh `workerd`: fixture day loaded, R2 backup schema 29, metadata + fixture readable after restore, schema 29/0 · 97 tables, second tenant isolated |
 | tenant | `node scripts/smoke-tenant-do.mjs` | health, migrations, isolation, R2 backup/restore, queue delivery, WebSocket echo, cron trigger |
-| access | `node scripts/smoke-access.mjs` | bootstrap once, credential refusal, cookie flags, 401/403 matrix, CSRF, prehash sign-in and legacy upgrade, sign-out, revocation, email verification through the dev mail sink, forgot password and reset (old password refused, sessions revoked, code single-use) |
+| access | `node scripts/smoke-access.mjs` | bootstrap once, credential refusal, cookie flags, 401/403 matrix, CSRF, prehash sign-in, legacy PBKDF2 upgrade and retired-salt migration, sign-out, revocation, email verification through the dev mail sink, forgot password and reset (old password refused, sessions revoked, code single-use) |
 | configuration | `node scripts/smoke-configuration.mjs` | fresh `workerd`: public onboarding validation/duplicate refusals, owner grants, effective-dated shop settings, blank retention register with import block, statutory floor and shortening refusals |
 | products | `node scripts/smoke-products.mjs` | fresh `workerd`: product-line grammar/create/change and refusals, product CRUD with volume/SKU/shelf-life/tax-code refusals, 25 form controls across `96`–`98`, line state/tax-rate resolution |
 | pricing | `node scripts/smoke-pricing.mjs` | fresh `workerd`: price-list tiers/effective dating/overlap, tax-rate ordered parts/sum check/overlap/close, credit-terms append-only history/correction reason/in-force read |
@@ -442,7 +442,7 @@ checks holding); 13 Dec overdue filter moving both to 1–30 (`240.00` current
 (`1 Dec – 13 Dec 2026`, `As of 13 Dec 2026 · page 1 of 1`, opening 0 / invoiced
 144.00 / paid 0 / credited 0 / credit 0 / closing 144.00, `INV-0891` due 8 Dec,
 aging 1–30 144.00, `MTN MoMo · merchant 0244000001`, `Quote the invoice
-number`, `Comfort Boateng · 13 Dec 2026`, footer `NsuoSika · Adom Nsuo Pure
+number`, `Comfort Boateng · 13 Dec 2026`, footer `Chiga · Adom Nsuo Pure
 Water`, all checks holding); accountant payment `PAY-0001` 200.00 MoMo
 `MM-4502` applying 144.00 to `INV-0891` with 56.00 unapplied, cash effect
 200.00, debtors 2 / 240.00 → 1 / 96.00; after payment the debtors register
@@ -573,7 +573,7 @@ prints `REPORTING SMOKE PASS`.
 
 `scripts/smoke-rider.mjs` starts fresh `workerd`, onboards `Adom Nsuo Pure
 Water`, creates supervisor, QA and rider accounts, and links `R-001` to
-`musah@nsuosika.local`. It proves anonymous `401 Session · signed out` on today
+`musah@chiga.local`. It proves anonymous `401 Session · signed out` on today
 and stop capture; owner today `403 Access · not permitted`; unlinked rider
 `422 Rider · not linked`; rider permissions `Rider.Today.Read`,
 `Rider.Stops.Write` and no load-out read; no-CSRF stop `403`, malformed body

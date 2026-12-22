@@ -37,7 +37,7 @@ if [ "${CHIGA_LOAD_FIXTURE:-1}" != "0" ]; then
     CHIGA_BASE_URL="http://$HOST:$PORT" node "$ROOT/scripts/seed-local.mjs" &
 fi
 
-PLATFORM_LOGIN=${PLATFORM_OPERATOR_LOGIN:-platform@nsuosika.local}
+PLATFORM_LOGIN=${PLATFORM_OPERATOR_LOGIN:-platform@chiga.local}
 PLATFORM_PASSWORD=${PLATFORM_OPERATOR_PASSWORD:-platform-local-2026}
 PLATFORM_NAME=${PLATFORM_OPERATOR_NAME:-Platform Operator}
 

@@ -185,7 +185,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `POST /api/v1/tenants/:tenant/events` | enqueues a `TenantEventEnvelope` to `EVENTS`; returns `202` |
 | `GET /api/v1/tenants/:tenant/events` | lists the tenant's `audit_events` (the queue consumer writes them) |
 | `GET /api/v1/tenants/:tenant/connect` | WebSocket upgrade handled by the tenant DO; text frames echo as `tenant:<tenant>:<text>` |
-| `GET /api/v1/tenants/:tenant/branding` | anonymous branding `{tenant, name}`; `name` is `tenant_meta.name` or `NsuoSika` when unset |
+| `GET /api/v1/tenants/:tenant/branding` | anonymous branding `{tenant, name}`; `name` is `tenant_meta.name` or `Chiga` when unset |
 | `POST /api/v1/tenants/:tenant/fixture/load` | loads the canonical Ashaiman Tuesday fixture body into the tenant DO; validates both day identities, debtors tie, cost denominators and dispatch sums before writing; `200 FixtureLoadResponse`; `400 Fixture · unreadable` / `Fixture · not recognised`; `422 Fixture · does not tie`; gated at the Worker by `CHIGA_FIXTURE_LOAD=true` (`404 Fixture · not available`); idempotent per business date; sets `tenant_meta.name` from the fixture organisation and appends a `fixture` audit event |
 | `GET /api/v1/tenants/:tenant/close/day-close/:date` | Legacy fixture day-close read (`404 Fixture · not loaded` without fixture); the strict live route is `GET /api/v1/tenants/:tenant/close/day/:date` |
 | `GET /api/v1/tenants/:tenant/dispatch/summary?date=` | `DispatchSummaryResponse` — trips, vehiclesActive, stops planned/served/skipped, bags loaded/delivered/returned, per-trip rows; `404 Fixture · not loaded` |
@@ -339,7 +339,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `POST /api/v1/tenants/:tenant/dispatch/devices/:deviceId/revoke` | write bridge `Dispatch.Riders.Write` / `Dispatch.LoadOut.Write` + CSRF (owner or supervisor); body `{ wipe?: boolean }` (default `true`); sets `status:'revoked'`, `revokedAt`, `revokedBy` and `wipeRequested`/`wipeRequestedAt`/`wipeRequestedBy`; revoking an already revoked device with `wipe:true` sets the pending wipe request; wiped device `409 Device · already wiped`; unknown `404 Device · not found`; malformed `400 Device · unreadable` |
 | `POST /api/v1/tenants/:tenant/dispatch/routes/:name/versions` | `Dispatch.Routes.Write` + CSRF; body `{ riderCode, vehiclePlate, effectiveFrom, effectiveTo, stops }`; appends the next version, closing an open prior version the day before; `201 RouteResponse` |
 | `POST /api/v1/tenants/:tenant/access/bootstrap` | creates the first owner `{name, login, password}` or `{name, login, prehash}`; `201`; a second call is `409 Access · already set up` |
-| `POST /api/v1/tenants/:tenant/access/sessions` | sign-in `{login, password}` or `{login, prehash}`; `200 AccessSessionResponse` + `__Host-chiga_session` cookie; wrong credentials `401 Credentials · invalid`; unknown body fields (including `role`) are ignored. `prehash` is the browser-stretched secret (PBKDF2-SHA256, 600,000 iterations, salt `nsuosika-prehash:v1:<normalized login>`, 64 lowercase hex); a `prehash-sha256$salt$hash` row verifies with one salted SHA-256 and no KDF, and a legacy `pbkdf2-sha256$…` row verifies with the password and upgrades to a prehash row when the sign-in carries both |
+| `POST /api/v1/tenants/:tenant/access/sessions` | sign-in `{login, password}` or `{login, prehash}` (a shell built before CHIGA-D-133 may also send `legacyPrehash` beside `prehash`); `200 AccessSessionResponse` + `__Host-chiga_session` cookie; wrong credentials `401 Credentials · invalid`; unknown body fields (including `role`) are ignored. `prehash` is the browser-stretched secret (PBKDF2-SHA256, 600,000 iterations, salt `chiga-prehash:v2:<normalized login>`, 64 lowercase hex); a `prehash-sha256$salt$hash` row verifies with one salted SHA-256 and no KDF. The retired salt `nsuosika-prehash:v1:<normalized login>` is accepted only as `legacyPrehash` beside a current `prehash`: a row stored under it verifies and re-stores under the current prehash on that sign-in. A legacy `pbkdf2-sha256$…` row verifies with the password and upgrades to a prehash row when the sign-in carries both |
 | `GET /api/v1/tenants/:tenant/access/session` | current session (user, roles, permissions, csrfToken, expiresAt); `401 Session · signed out` / `Session · expired` |
 | `POST /api/v1/tenants/:tenant/access/sign-out` | authenticated + CSRF; revokes session, `204`, clears cookie |
 | `GET /api/v1/tenants/:tenant/access/catalog` | `RolesRead`; 75-permission catalog with labels/groups |
@@ -414,7 +414,7 @@ four access routes with an internal delivery envelope (`AccessEmailDelivery` /
 `AccessPasswordForgotDelivery`) carrying the public state plus the mail; the
 Worker sends the mail and returns only the state, so a code never reaches a
 client response. `Mailer.Mode` picks `resend` (`RESEND_API_KEY` secret;
-`MAIL_FROM` optional, defaults to `NsuoSika <onboarding@resend.dev>`), `sink`
+`MAIL_FROM` optional, defaults to `Chiga <onboarding@resend.dev>`), `sink`
 (`CHIGA_MAIL_SINK=true` in local `wrangler.jsonc` only; messages land in
 `OPS` KV under `mail:sink:<ms>:<id>` for `GET /api/v1/public/mail-sink`), or
 `off`. With mail off, `GET .../access/email` still answers with
@@ -443,7 +443,7 @@ operator session (`__Host-chiga_platform_session`, OPS KV records
 `403 Platform · not permitted`, wrong credentials is
 `401 Platform · credentials invalid` and an unconfigured worker is
 `503 Platform · not configured`. Local dev, tests and the container pass
-`PLATFORM_OPERATOR_LOGIN=platform@nsuosika.local`,
+`PLATFORM_OPERATOR_LOGIN=platform@chiga.local`,
 `PLATFORM_OPERATOR_PASSWORD=platform-local-2026`,
 `PLATFORM_OPERATOR_NAME=Platform Operator`; production must override them.
 Production may additionally set `RESEND_API_KEY` and `MAIL_FROM` (Worker
@@ -2771,7 +2771,7 @@ embedded in the shell.
 
 Below 1024px (CSS `max-width: 1023px`) every non-rider role runs the compact
 shell instead of the rail, built from the FigCraft frames in
-`designs/mobile/nsuosika-mobile.figcraft` (390 × 844: Overview, More sheet,
+`designs/mobile/chiga-mobile.figcraft` (390 × 844: Overview, More sheet,
 Day close cards, Access, Setup). `render()` chooses it from `compactShell()` and the
 breakpoint listener re-renders on resize; on desktop (≥ 1024px) the rail,
 header and tables are unchanged and the compact pieces are not rendered.
@@ -3169,7 +3169,7 @@ customers, 240.00 owed in `Current`, limits 200.00/150.00, available
 13 Dec overdue filter moving both to 1–30; statement frame 68 (opening 0,
 invoiced 144.00, paid/credited/credit balance 0, closing 144.00, `INV-0891` due
 8 Dec, aging 1–30 144.00, `MTN MoMo · merchant 0244000001`, prepared by `Comfort
-Boateng · 13 Dec 2026`, footer `NsuoSika · Adom Nsuo Pure Water`); accountant
+Boateng · 13 Dec 2026`, footer `Chiga · Adom Nsuo Pure Water`); accountant
 payment `PAY-0001` 200.00 MoMo `MM-4502` applying 144.00 with 56.00 unapplied
 (cash effect 200.00, receivable effect 144.00, debtors 2 / 240.00 → 1 /
 96.00), after which the register keeps C-001 listed at balance 0 / credit 56.00
@@ -3289,7 +3289,7 @@ period`, and health schema `25/0 · 91 tables · SQLite 1096 KB`. It prints
 
 The rider smoke starts fresh `workerd`, onboards `Adom Nsuo Pure Water`, creates
 supervisor, QA and rider accounts, and links `R-001` to
-`musah@nsuosika.local`. It proves anonymous today/stop `401`, owner today
+`musah@chiga.local`. It proves anonymous today/stop `401`, owner today
 `403`, unlinked rider `422 Rider · not linked`, rider permissions, no-CSRF
 `403`, malformed `400 Stop · unreadable` and validation refusals; today returns
 `ASH-01 · T-1201-A`, 12 stops, `0 of 12 stops recorded`, the three skip reasons
