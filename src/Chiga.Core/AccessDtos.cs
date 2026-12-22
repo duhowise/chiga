@@ -53,6 +53,65 @@ public sealed record AccessUsersResponse(List<AccessUserSummary> Users);
 
 public sealed record AccessRevokeResponse(int Revoked);
 
+// Email verification and password reset (CHIGA-D-132): the address on the
+// signed-in user's account, the code sent to it, and the reset that code
+// unlocks. Codes are never returned to a session — only the dev mail sink
+// sees them.
+public sealed record AccessEmailRequest(string? Email);
+
+public sealed record AccessEmailVerifyRequest(string? Code);
+
+public sealed record AccessEmailStateResponse(
+    string? Email,
+    string? Masked,
+    bool Verified,
+    string? VerifiedAt,
+    bool MailReady,
+    string? Notice);
+
+public sealed record AccessPasswordForgotRequest(string? Login);
+
+public sealed record AccessPasswordForgotResponse(bool Accepted);
+
+public sealed record AccessPasswordResetRequest(
+    string? Login,
+    string? Code,
+    string? Password,
+    string? Prehash);
+
+public sealed record AccessPasswordResetResponse(bool Reset);
+
+// The store's snapshot of an address; the code itself never travels in a
+// state response, only in the mail the Worker sends.
+public sealed record AccessEmailSnapshot(
+    string? Email,
+    string? Masked,
+    bool Verified,
+    string? VerifiedAt,
+    bool Pending);
+
+public sealed record AccessEmailCodeIssued(
+    AccessEmailSnapshot Snapshot,
+    string Email,
+    string Code);
+
+public sealed record AccessResetIssued(
+    string Email,
+    string Login,
+    string Code);
+
+// Worker ↔ Durable Object boundary only: the state a client may see plus the
+// message the Worker must send. Never returned to a client as-is.
+public sealed record AccessMailMessage(string To, string Subject, string Text);
+
+public sealed record AccessEmailDelivery(AccessEmailStateResponse State, AccessMailMessage? Mail);
+
+public sealed record AccessPasswordForgotDelivery(
+    AccessPasswordForgotResponse State,
+    AccessMailMessage? Mail);
+
+public sealed record MailSinkResponse(List<AccessMailMessage> Mails);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ApiError))]
 [JsonSerializable(typeof(TenantBrandingResponse))]
@@ -69,6 +128,18 @@ public sealed record AccessRevokeResponse(int Revoked);
 [JsonSerializable(typeof(AccessCatalogResponse))]
 [JsonSerializable(typeof(AccessUsersResponse))]
 [JsonSerializable(typeof(AccessRevokeResponse))]
+[JsonSerializable(typeof(AccessEmailRequest))]
+[JsonSerializable(typeof(AccessEmailVerifyRequest))]
+[JsonSerializable(typeof(AccessEmailStateResponse))]
+[JsonSerializable(typeof(AccessPasswordForgotRequest))]
+[JsonSerializable(typeof(AccessPasswordForgotResponse))]
+[JsonSerializable(typeof(AccessPasswordResetRequest))]
+[JsonSerializable(typeof(AccessPasswordResetResponse))]
+[JsonSerializable(typeof(AccessMailMessage))]
+[JsonSerializable(typeof(AccessEmailDelivery))]
+[JsonSerializable(typeof(AccessPasswordForgotDelivery))]
+[JsonSerializable(typeof(MailSinkResponse))]
+[JsonSerializable(typeof(List<AccessMailMessage>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(List<AccessPermissionView>))]
 [JsonSerializable(typeof(List<AccessMemberView>))]

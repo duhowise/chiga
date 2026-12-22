@@ -1046,6 +1046,26 @@ public sealed class TenantDurableObject : DurableObjectBase
                 return await SignInAsync(request);
             }
 
+            // Signed-out recovery (CHIGA-D-132): the forgot call never says
+            // whether a login exists; the reset call spends the emailed code.
+            if (subPath == "/password/forgot" && method == "POST")
+            {
+                return await ForgotPasswordAsync(request);
+            }
+
+            if (subPath == "/password/reset" && method == "POST")
+            {
+                var body = await request.JsonAsync(AccessJsonContext.Default.AccessPasswordResetRequest);
+                if (body is null)
+                {
+                    return Refuse(400, "Access · unreadable");
+                }
+                Access.ResetPassword(body.Login, body.Code, body.Password, body.Prehash);
+                return CfResponse.Json(
+                    new AccessPasswordResetResponse(true),
+                    AccessJsonContext.Default.AccessPasswordResetResponse);
+            }
+
             var lookup = Access.LookupSession(request.GetCookie(SessionCookieName));
             if (lookup.State != AccessSessionState.Valid || lookup.Session is null)
             {
@@ -1085,6 +1105,58 @@ public sealed class TenantDurableObject : DurableObjectBase
                 var response = CfResponse.Empty(204);
                 response.DeleteCookie(SessionCookieName);
                 return response;
+            }
+
+            // The signed-in user's own email (CHIGA-D-132): set it, send a
+            // code, verify the code. Any role manages its own address.
+            if (subPath == "/email")
+            {
+                if (method == "GET")
+                {
+                    var snapshot = Access.GetEmailState(session.User.Id);
+                    var notice = snapshot.Pending ? "Code sent" : null;
+                    return CfResponse.Json(
+                        new AccessEmailDelivery(EmailState(snapshot, notice), null),
+                        AccessJsonContext.Default.AccessEmailDelivery);
+                }
+
+                if (method == "POST")
+                {
+                    var body = await request.JsonAsync(AccessJsonContext.Default.AccessEmailRequest);
+                    if (body is null)
+                    {
+                        return Refuse(400, "Access · unreadable");
+                    }
+                    var issued = Access.RequestEmailCode(session.User.Id, body.Email);
+                    if (issued is null)
+                    {
+                        // Same address already verified: no second mail.
+                        return CfResponse.Json(
+                            new AccessEmailDelivery(
+                                EmailState(Access.GetEmailState(session.User.Id), "Email verified"),
+                                null),
+                            AccessJsonContext.Default.AccessEmailDelivery);
+                    }
+                    var mail = AccessMail.Verify(ShopName(), issued.Email, issued.Code);
+                    return CfResponse.Json(
+                        new AccessEmailDelivery(EmailState(issued.Snapshot, "Code sent"), mail),
+                        AccessJsonContext.Default.AccessEmailDelivery);
+                }
+
+                return Refuse(405, "Method · not available");
+            }
+
+            if (subPath == "/email/verify" && method == "POST")
+            {
+                var body = await request.JsonAsync(AccessJsonContext.Default.AccessEmailVerifyRequest);
+                if (body is null)
+                {
+                    return Refuse(400, "Access · unreadable");
+                }
+                var snapshot = Access.VerifyEmailCode(session.User.Id, body.Code);
+                return CfResponse.Json(
+                    new AccessEmailDelivery(EmailState(snapshot, "Email verified"), null),
+                    AccessJsonContext.Default.AccessEmailDelivery);
             }
 
             if (subPath == "/catalog" && method == "GET")
@@ -1262,6 +1334,37 @@ public sealed class TenantDurableObject : DurableObjectBase
             MaxAge = AccessStore.SessionLifetime,
         });
         return response;
+    }
+
+    private async Task<CfResponse> ForgotPasswordAsync(CfRequest request)
+    {
+        var body = await request.JsonAsync(AccessJsonContext.Default.AccessPasswordForgotRequest);
+        if (body is null)
+        {
+            return Refuse(400, "Access · unreadable");
+        }
+        var issued = Access.RequestPasswordReset(body.Login);
+        AccessMailMessage? mail = issued is null
+            ? null
+            : AccessMail.Reset(ShopName(), issued.Email, issued.Login, issued.Code);
+        return CfResponse.Json(
+            new AccessPasswordForgotDelivery(new AccessPasswordForgotResponse(true), mail),
+            AccessJsonContext.Default.AccessPasswordForgotDelivery);
+    }
+
+    private static AccessEmailStateResponse EmailState(AccessEmailSnapshot snapshot, string? notice)
+        => new(
+            snapshot.Email,
+            snapshot.Masked,
+            snapshot.Verified,
+            snapshot.VerifiedAt,
+            false,
+            notice);
+
+    private string ShopName()
+    {
+        var configured = Store.GetMeta("name");
+        return string.IsNullOrWhiteSpace(configured) ? TenantId : configured!;
     }
 
     private static CfResponse Refuse(int status, string state)

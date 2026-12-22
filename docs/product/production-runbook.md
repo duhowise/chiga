@@ -236,6 +236,31 @@ by the cron.
   and wrong passwords (`429 Credentials · locked` once locked).
 - Rotate the platform operator credential by updating the secret, redeploying
   and signing out existing platform sessions (`POST /api/v1/ops/sign-out`).
+- Access mail (CHIGA-D-132): set optional repository secrets `RESEND_API_KEY`
+  and `MAIL_FROM` (a sender on a domain verified in Resend). The deploy script
+  adds them to the Worker secrets file when present. Without `RESEND_API_KEY`
+  the send routes answer `503 Mail · not available` and the dev sink stays
+  off; local `wrangler.jsonc` sets `CHIGA_MAIL_SINK=true` so
+  `GET /api/v1/public/mail-sink` returns recent mails for smoke runs — the
+  route is `404` in production. Codes live hashed in `tenant_meta`
+  (`access.email.<userId>`, `access.reset.<sha256(login)>`), 6 digits,
+  15 minutes, 5 attempts, 3 sends an hour.
+
+## Account recovery
+
+1. The owner (or any user) opens **Roles → Email**, enters the address and
+   clicks **Send code**; the code from the email verifies it. Only a verified
+   address receives reset codes.
+2. On the sign-in card, **Forgot password?** → enter the login → **Send code**.
+   The forgot route always answers accepted, so it never confirms a login.
+   Enter the emailed code with the new password on the next step: the password
+   changes through the same hashing path as sign-in, every session for that
+   user is signed out, the login lockout clears and an `access_reset` audit row
+   is written.
+3. If the owner has no verified email or the mailbox is unreachable, there is
+   no platform-side password override; the shop's remaining route is a
+   restore into an empty tenant from the last verified backup or a user
+   re-created by another signed-in owner.
 
 ## Rollback
 

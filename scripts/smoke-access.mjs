@@ -124,6 +124,19 @@ async function signIn(base, tenant, login, password, extra = {}) {
   });
 }
 
+async function readMailSink(base) {
+  const response = await call(base, '/api/v1/public/mail-sink');
+  assertEqual(response.status, 200, 'mail sink status');
+  assert(Array.isArray(response.body.mails), 'mail sink carries mails');
+  return response.body.mails;
+}
+
+function sixDigitCode(mail) {
+  const match = /(\d{6})/.exec(mail?.text ?? '');
+  assert(match, `no six-digit code in mail: ${JSON.stringify(mail)}`);
+  return match[1];
+}
+
 async function waitForHealth(base, child, logs, timeoutMs = 240000) {
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
@@ -714,7 +727,126 @@ async function main() {
   assertState(forbiddenRevoke, 403, 'Access · not permitted', 'supervisor cannot revoke users');
   console.log('PASS user session revocation');
 
-  console.log('SMOKE PASS — bootstrap, cookie session, CSRF, 401/403 matrix, roles, grants, members, logout and revoke');
+  // 11. Email verification: the owner sets an address, reads the code from the
+  // dev mail sink and verifies it.
+  const signedOutEmail = await call(base, tenantRoute('/access/email'));
+  assertState(signedOutEmail, 401, 'Session · signed out', 'anonymous email state');
+  const emailState = await call(base, tenantRoute('/access/email'), { session: ownerAgain });
+  assertEqual(emailState.status, 200, 'email state status');
+  assertEqual(emailState.body.email, null, 'email starts empty');
+  assertEqual(emailState.body.verified, false, 'email starts unverified');
+  assertEqual(emailState.body.mailReady, true, 'dev mail sink is ready');
+
+  const noCsrfEmail = await call(base, tenantRoute('/access/email'), {
+    method: 'POST',
+    session: ownerAgain,
+    body: { email: 'owner@ashaiman.water' },
+  });
+  assertState(noCsrfEmail, 403, 'Access · not permitted', 'email without csrf');
+
+  const badEmail = await call(base, tenantRoute('/access/email'), {
+    method: 'POST',
+    session: ownerAgain,
+    csrf: ownerAgain.csrf,
+    body: { email: 'not-an-email' },
+  });
+  assertState(badEmail, 400, 'Email · invalid', 'invalid email');
+
+  const asked = await call(base, tenantRoute('/access/email'), {
+    method: 'POST',
+    session: ownerAgain,
+    csrf: ownerAgain.csrf,
+    body: { email: 'Owner@Ashaiman.Water' },
+  });
+  assertEqual(asked.status, 200, 'email code status');
+  assertEqual(asked.body.email, 'owner@ashaiman.water', 'email normalized');
+  assertEqual(asked.body.masked, 'o***@ashaiman.water', 'email masked');
+  assertEqual(asked.body.verified, false, 'email not yet verified');
+  assertEqual(asked.body.notice, 'Code sent', 'code sent notice');
+
+  const verifyMail = (await readMailSink(base))
+    .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'NsuoSika · Verify email');
+  assert(verifyMail, 'verify mail in the sink');
+  assert(verifyMail.text.includes('Ashaiman Pure Water'), 'verify mail names the shop');
+
+  const verifyCode = sixDigitCode(verifyMail);
+  const wrongVerify = await call(base, tenantRoute('/access/email/verify'), {
+    method: 'POST',
+    session: ownerAgain,
+    csrf: ownerAgain.csrf,
+    body: { code: verifyCode === '000000' ? '111111' : '000000' },
+  });
+  assertState(wrongVerify, 422, 'Email code · invalid', 'wrong email code');
+
+  const verified = await call(base, tenantRoute('/access/email/verify'), {
+    method: 'POST',
+    session: ownerAgain,
+    csrf: ownerAgain.csrf,
+    body: { code: verifyCode },
+  });
+  assertEqual(verified.status, 200, 'verify email status');
+  assertEqual(verified.body.verified, true, 'email verified');
+  assertEqual(verified.body.notice, 'Email verified', 'email verified notice');
+  const afterVerify = await call(base, tenantRoute('/access/email'), { session: ownerAgain });
+  assertEqual(afterVerify.body.verified, true, 'email state verified');
+  assertEqual(afterVerify.body.masked, 'o***@ashaiman.water', 'masked email stays');
+  console.log('PASS email verification through the mail sink');
+
+  // 12. Forgot password: an unknown login is accepted without a mail; the
+  // owner's verified address receives a code that resets the password, signs
+  // every session out and cannot be spent twice.
+  const beforeForgot = (await readMailSink(base)).length;
+  const unknownForgot = await call(base, tenantRoute('/access/password/forgot'), {
+    method: 'POST',
+    body: { login: 'nobody@ashaiman.water' },
+  });
+  assertEqual(unknownForgot.status, 200, 'unknown forgot status');
+  assertEqual(unknownForgot.body.accepted, true, 'unknown forgot accepted');
+  assertEqual((await readMailSink(base)).length, beforeForgot, 'unknown login sends no mail');
+
+  const forgot = await call(base, tenantRoute('/access/password/forgot'), {
+    method: 'POST',
+    body: { login: ownerLogin },
+  });
+  assertEqual(forgot.status, 200, 'forgot status');
+  assertEqual(forgot.body.accepted, true, 'forgot accepted');
+  const resetMail = (await readMailSink(base))
+    .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'NsuoSika · Reset password');
+  assert(resetMail, 'reset mail in the sink');
+  assert(resetMail.text.includes(ownerLogin), 'reset mail names the login');
+  const resetCode = sixDigitCode(resetMail);
+
+  const wrongReset = await call(base, tenantRoute('/access/password/reset'), {
+    method: 'POST',
+    body: { login: ownerLogin, code: resetCode === '000000' ? '111111' : '000000', password: 'owner-pass-2' },
+  });
+  assertState(wrongReset, 422, 'Reset code · invalid', 'wrong reset code');
+
+  const reset = await call(base, tenantRoute('/access/password/reset'), {
+    method: 'POST',
+    body: { login: ownerLogin, code: resetCode, password: 'owner-pass-2' },
+  });
+  assertEqual(reset.status, 200, 'reset status');
+  assertEqual(reset.body.reset, true, 'reset done');
+
+  const oldPassword = await signIn(base, tenant, ownerLogin, ownerPassword);
+  assertState(oldPassword, 401, 'Credentials · invalid', 'old password refused');
+  const newPassword = await signIn(base, tenant, ownerLogin, 'owner-pass-2');
+  assertEqual(newPassword.status, 200, 'new password sign-in');
+  const resetSession = toSession(newPassword, 'reset sign-in');
+  const resetProbe = await call(base, tenantRoute('/access/session'), { session: resetSession });
+  assertEqual(resetProbe.status, 200, 'new session valid');
+  const oldSessionDead = await call(base, tenantRoute('/access/session'), { session: ownerAgain });
+  assertState(oldSessionDead, 401, 'Session · expired', 'old session after reset');
+
+  const spentReset = await call(base, tenantRoute('/access/password/reset'), {
+    method: 'POST',
+    body: { login: ownerLogin, code: resetCode, password: 'owner-pass-3' },
+  });
+  assertState(spentReset, 422, 'Reset code · invalid', 'spent reset code');
+  console.log('PASS forgot and reset through the mail sink');
+
+  console.log('SMOKE PASS — bootstrap, cookie session, CSRF, 401/403 matrix, roles, grants, members, logout, revoke, email verification and password reset');
   return 0;
 }
 

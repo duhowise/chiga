@@ -350,6 +350,12 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `GET /api/v1/tenants/:tenant/access/users` | `Identity.Users.Read`; lists users with roles |
 | `POST /api/v1/tenants/:tenant/access/users` | `Identity.Users.Manage`; creates a user `{name, login, password}` or `{name, login, prehash}`; `201`; duplicate `409 User · exists` |
 | `POST /api/v1/tenants/:tenant/access/users/:user/revoke` | `Identity.Users.Manage`; revokes all that user's sessions; returns `{revoked}` |
+| `GET /api/v1/tenants/:tenant/access/email` | authenticated; the signed-in user's own address as `{email, masked, verified, verifiedAt, mailReady, notice}`; `notice` is `Code sent` while a code is pending, else null; `mailReady` is true when Resend is configured or the dev sink is on |
+| `POST /api/v1/tenants/:tenant/access/email` | authenticated + CSRF; `{email}` normalizes and stores the address and sends a 6-digit code (15 min, 3 an hour); `200` state; invalid `400 Email · invalid`; over the limit `429 Email · too many codes`; no transport `503 Mail · not available` |
+| `POST /api/v1/tenants/:tenant/access/email/verify` | authenticated + CSRF; `{code}`; `200` state with `verified: true` and an audit row `access_email`; wrong `422 Email code · invalid` (five misses clear the code); expired `422 Email code · expired` |
+| `POST /api/v1/tenants/:tenant/access/password/forgot` | signed out; `{login}`; always `200 {accepted: true}` — for a registered active user with a verified email it mails a 6-digit code (15 min, 3 an hour); no transport `503 Mail · not available` |
+| `POST /api/v1/tenants/:tenant/access/password/reset` | signed out; `{login, code, password}` or `{login, code, prehash}`; sets the new credential, revokes every session for the user, clears sign-in lockout, writes an audit row `access_reset`, `200 {reset: true}`; wrong `422 Reset code · invalid`, expired `422 Reset code · expired`, `400 Access · refused` when no credential is sent |
+| `GET /api/v1/public/mail-sink` | dev only (`CHIGA_MAIL_SINK=true` and no `RESEND_API_KEY`); newest-first `{mails: [{to, subject, text}]}` from the OPS KV sink; `404` otherwise |
 
 `Cron` writes only the R2 heartbeat and no tenant ledger rows. The queue consumer
 appends only the addressed tenant's own `audit_events`; any other tenant is
@@ -398,6 +404,24 @@ checked by `scripts/copy-audit.py`.
 refused once any user exists. In production this endpoint should be gated by
 tenant provisioning; local W0-03 exposes it to prove first-run setup.
 
+**Email verification and reset (CHIGA-D-132):** the address, the pending code
+and the reset code live in `tenant_meta` (`access.email.<userId>`,
+`access.reset.<sha256(login)>`) as pipe-delimited fields; a code is stored as
+the SHA-256 of `email:<userId>:<code>` or `reset:<userId>:<code>`, never in
+clear text. `AccessStore` holds the limits (6-digit code, 15 minutes, 5
+attempts, 3 sends an hour per user or login). The Durable Object answers the
+four access routes with an internal delivery envelope (`AccessEmailDelivery` /
+`AccessPasswordForgotDelivery`) carrying the public state plus the mail; the
+Worker sends the mail and returns only the state, so a code never reaches a
+client response. `Mailer.Mode` picks `resend` (`RESEND_API_KEY` secret;
+`MAIL_FROM` optional, defaults to `NsuoSika <onboarding@resend.dev>`), `sink`
+(`CHIGA_MAIL_SINK=true` in local `wrangler.jsonc` only; messages land in
+`OPS` KV under `mail:sink:<ms>:<id>` for `GET /api/v1/public/mail-sink`), or
+`off`. With mail off, `GET .../access/email` still answers with
+`mailReady: false`; the send routes refuse `503 Mail · not available`.
+`POST .../access/email` for an address already verified sends no second mail;
+a reset revokes every session for the user and clears the sign-in lockout.
+
 **Scope note:** the W0-02 foundation routes (`health`, `backup`, `restore`,
 `meta`, `events`, `connect`) and the W0-05 fixture/acceptance routes
 (`fixture/load`, `close/day-close`, `dispatch/summary`, the fixture fallback on
@@ -422,6 +446,9 @@ operator session (`__Host-chiga_platform_session`, OPS KV records
 `PLATFORM_OPERATOR_LOGIN=platform@nsuosika.local`,
 `PLATFORM_OPERATOR_PASSWORD=platform-local-2026`,
 `PLATFORM_OPERATOR_NAME=Platform Operator`; production must override them.
+Production may additionally set `RESEND_API_KEY` and `MAIL_FROM` (Worker
+secrets) to turn access mail on; without them the send routes answer
+`503 Mail · not available` and the dev sink stays off.
 Platform reads carry no amount, cost, customer or rider name, and import is the
 mutating one (it registers the tenant in `OPS`). Shop access routes above are
 session- and permission-gated now. The W1-01 configuration routes are likewise

@@ -52,7 +52,14 @@ public sealed class AccessStore
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan AttemptWindow = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan LockoutLifetime = TimeSpan.FromMinutes(15);
+    public const int EmailCodeLength = 6;
+    public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(15);
+    public const int MaxCodesPerWindow = 3;
+    public const int MaxCodeAttempts = 5;
+    private static readonly TimeSpan CodeWindow = TimeSpan.FromHours(1);
     private const string LoginAttemptPrefix = "access.login_attempt.";
+    private const string EmailMetaPrefix = "access.email.";
+    private const string ResetMetaPrefix = "access.reset.";
 
     private readonly ITenantSqlDatabase _db;
     private readonly Func<DateTimeOffset> _clock;
@@ -276,6 +283,208 @@ public sealed class AccessStore
         return (int)result.RowsWritten;
     }
 
+    // ----------------------------------------------- email and password reset
+
+    public AccessEmailSnapshot GetEmailState(long userId)
+    {
+        EnsureReady();
+        return ToEmailSnapshot(ReadEmailRecord(userId));
+    }
+
+    public AccessEmailCodeIssued? RequestEmailCode(long userId, string? email)
+    {
+        EnsureReady();
+        var normalized = NormalizeEmail(email)
+            ?? throw new AccessRefusalException(400, "Email · invalid");
+        var now = _clock();
+        var record = ReadEmailRecord(userId);
+        if (record.VerifiedAt is not null
+            && string.Equals(record.Email, normalized, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var windowStart = ParseTimeOrNull(record.WindowStart);
+        var sentCount = record.SentCount;
+        if (windowStart is null || now - windowStart.Value >= CodeWindow)
+        {
+            windowStart = now;
+            sentCount = 0;
+        }
+        if (sentCount >= MaxCodesPerWindow)
+        {
+            throw new AccessRefusalException(429, "Email · too many codes");
+        }
+        sentCount++;
+
+        var code = AccessCrypto.NewNumericCode(EmailCodeLength);
+        var updated = record with
+        {
+            Email = normalized,
+            VerifiedAt = null,
+            PendingHash = HashEmailCode(userId, code),
+            PendingExpiresAt = (now + CodeLifetime).ToString("O"),
+            Attempts = 0,
+            WindowStart = windowStart.Value.ToString("O"),
+            SentCount = sentCount,
+        };
+        WriteEmailRecord(userId, updated);
+        return new AccessEmailCodeIssued(ToEmailSnapshot(updated), normalized, code);
+    }
+
+    public AccessEmailSnapshot VerifyEmailCode(long userId, string? code)
+    {
+        EnsureReady();
+        var now = _clock();
+        var record = ReadEmailRecord(userId);
+        if (record.Email is null || record.PendingHash is null)
+        {
+            throw new AccessRefusalException(422, "Email code · invalid");
+        }
+        var expires = ParseTimeOrNull(record.PendingExpiresAt);
+        if (expires is null || now >= expires.Value)
+        {
+            WriteEmailRecord(userId, record with
+            {
+                PendingHash = null,
+                PendingExpiresAt = null,
+                Attempts = 0,
+            });
+            throw new AccessRefusalException(422, "Email code · expired");
+        }
+        var candidate = (code ?? string.Empty).Trim();
+        if (!AccessCrypto.FixedTimeEquals(HashEmailCode(userId, candidate), record.PendingHash))
+        {
+            var attempts = record.Attempts + 1;
+            WriteEmailRecord(userId, attempts >= MaxCodeAttempts
+                ? record with { PendingHash = null, PendingExpiresAt = null, Attempts = 0 }
+                : record with { Attempts = attempts });
+            throw new AccessRefusalException(422, "Email code · invalid");
+        }
+
+        var verified = record with
+        {
+            VerifiedAt = now.ToString("O"),
+            PendingHash = null,
+            PendingExpiresAt = null,
+            Attempts = 0,
+        };
+        WriteEmailRecord(userId, verified);
+        var user = FindUserById(userId);
+        new AuditTrailStore(_db, _clock).Append(
+            user?.Name ?? "User",
+            "Access",
+            "Email verified",
+            verified.Email ?? string.Empty,
+            null,
+            "access_email");
+        return ToEmailSnapshot(verified);
+    }
+
+    public AccessResetIssued? RequestPasswordReset(string? login)
+    {
+        EnsureReady();
+        var normalized = NormalizeLogin(login ?? string.Empty);
+        if (normalized.Length == 0)
+        {
+            return null;
+        }
+        var now = _clock();
+        var key = ResetKey(normalized);
+        var record = ReadResetRecord(key);
+        var windowStart = ParseTimeOrNull(record?.WindowStart);
+        var sentCount = record?.SentCount ?? 0;
+        if (windowStart is null || now - windowStart.Value >= CodeWindow)
+        {
+            windowStart = now;
+            sentCount = 0;
+        }
+        if (sentCount >= MaxCodesPerWindow)
+        {
+            return null;
+        }
+        var user = FindUserByLogin(normalized);
+        if (user is null || !user.Active)
+        {
+            return null;
+        }
+        var email = ReadEmailRecord(user.Id);
+        if (email.Email is null || email.VerifiedAt is null)
+        {
+            return null;
+        }
+        var code = AccessCrypto.NewNumericCode(EmailCodeLength);
+        WriteResetRecord(key, new ResetRecord(
+            user.Id,
+            HashResetCode(user.Id, code),
+            (now + CodeLifetime).ToString("O"),
+            0,
+            windowStart.Value.ToString("O"),
+            sentCount + 1));
+        return new AccessResetIssued(email.Email, user.Login, code);
+    }
+
+    public void ResetPassword(string? login, string? code, string? password, string? prehash)
+    {
+        EnsureReady();
+        var hasPrehash = prehash is not null && AccessCrypto.IsPrehashShaped(prehash);
+        if ((prehash is not null && !hasPrehash) || (!hasPrehash && string.IsNullOrEmpty(password)))
+        {
+            throw new AccessRefusalException(400, "Access · refused");
+        }
+        var normalized = NormalizeLogin(login ?? string.Empty);
+        var key = ResetKey(normalized);
+        var record = normalized.Length == 0 ? null : ReadResetRecord(key);
+        var now = _clock();
+        if (record is null)
+        {
+            throw new AccessRefusalException(422, "Reset code · invalid");
+        }
+        var expires = ParseTimeOrNull(record.ExpiresAt);
+        if (expires is null || now >= expires.Value)
+        {
+            DeleteResetRecord(key);
+            throw new AccessRefusalException(422, "Reset code · expired");
+        }
+        var candidate = (code ?? string.Empty).Trim();
+        if (!AccessCrypto.FixedTimeEquals(HashResetCode(record.UserId, candidate), record.CodeHash))
+        {
+            var attempts = record.Attempts + 1;
+            if (attempts >= MaxCodeAttempts)
+            {
+                DeleteResetRecord(key);
+            }
+            else
+            {
+                WriteResetRecord(key, record with { Attempts = attempts });
+            }
+            throw new AccessRefusalException(422, "Reset code · invalid");
+        }
+        var user = FindUserById(record.UserId);
+        if (user is null || !user.Active)
+        {
+            DeleteResetRecord(key);
+            throw new AccessRefusalException(422, "Reset code · invalid");
+        }
+        _db.Exec(
+            "UPDATE access_users SET password_hash = ? WHERE id = ?",
+            CredentialHash(password, prehash),
+            user.Id);
+        _db.Exec(
+            "UPDATE access_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+            Now(),
+            user.Id);
+        DeleteResetRecord(key);
+        ClearAttempts(normalized);
+        new AuditTrailStore(_db, _clock).Append(
+            user.Name,
+            "Access",
+            "Password reset",
+            "Email code · sessions signed out",
+            ToEmailSnapshot(ReadEmailRecord(user.Id)).Masked ?? string.Empty,
+            "access_reset");
+    }
+
     public AccessRolesResponse ListRoles()
     {
         EnsureReady();
@@ -456,6 +665,204 @@ public sealed class AccessStore
 
     private static string AttemptKey(string normalizedLogin)
         => LoginAttemptPrefix + AccessCrypto.HashToken(normalizedLogin);
+
+    // ------------------------------------------- email and reset storage
+
+    private static string EmailKey(long userId)
+        => EmailMetaPrefix + userId.ToString(CultureInfo.InvariantCulture);
+
+    private static string ResetKey(string normalizedLogin)
+        => ResetMetaPrefix + AccessCrypto.HashToken(normalizedLogin);
+
+    private static string HashEmailCode(long userId, string code)
+        => AccessCrypto.HashToken(
+            "email:" + userId.ToString(CultureInfo.InvariantCulture) + ":" + code);
+
+    private static string HashResetCode(long userId, string code)
+        => AccessCrypto.HashToken(
+            "reset:" + userId.ToString(CultureInfo.InvariantCulture) + ":" + code);
+
+    private EmailRecord ReadEmailRecord(long userId)
+    {
+        var rows = _db.Exec("SELECT value FROM tenant_meta WHERE key = ?", EmailKey(userId)).Rows;
+        if (rows.Count == 0)
+        {
+            return new EmailRecord(null, null, null, null, 0, null, 0);
+        }
+        var parts = (rows[0].GetNullableString("value") ?? string.Empty).Split('|');
+        if (parts.Length != 7)
+        {
+            return new EmailRecord(null, null, null, null, 0, null, 0);
+        }
+        return new EmailRecord(
+            BlankToNull(parts[0]),
+            BlankToNull(parts[1]),
+            BlankToNull(parts[2]),
+            BlankToNull(parts[3]),
+            ParseCount(parts[4]),
+            BlankToNull(parts[5]),
+            ParseCount(parts[6]));
+    }
+
+    private void WriteEmailRecord(long userId, EmailRecord record)
+        => WriteMeta(
+            EmailKey(userId),
+            string.Join(
+                "|",
+                record.Email ?? string.Empty,
+                record.VerifiedAt ?? string.Empty,
+                record.PendingHash ?? string.Empty,
+                record.PendingExpiresAt ?? string.Empty,
+                record.Attempts.ToString(CultureInfo.InvariantCulture),
+                record.WindowStart ?? string.Empty,
+                record.SentCount.ToString(CultureInfo.InvariantCulture)));
+
+    private ResetRecord? ReadResetRecord(string key)
+    {
+        var rows = _db.Exec("SELECT value FROM tenant_meta WHERE key = ?", key).Rows;
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+        var parts = (rows[0].GetNullableString("value") ?? string.Empty).Split('|');
+        if (parts.Length != 6
+            || !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var userId)
+            || parts[1].Length == 0
+            || parts[2].Length == 0)
+        {
+            return null;
+        }
+        return new ResetRecord(
+            userId,
+            parts[1],
+            parts[2],
+            ParseCount(parts[3]),
+            BlankToNull(parts[4]),
+            ParseCount(parts[5]));
+    }
+
+    private void WriteResetRecord(string key, ResetRecord record)
+        => WriteMeta(
+            key,
+            string.Join(
+                "|",
+                record.UserId.ToString(CultureInfo.InvariantCulture),
+                record.CodeHash,
+                record.ExpiresAt,
+                record.Attempts.ToString(CultureInfo.InvariantCulture),
+                record.WindowStart ?? string.Empty,
+                record.SentCount.ToString(CultureInfo.InvariantCulture)));
+
+    private void DeleteResetRecord(string key)
+        => _db.Exec("DELETE FROM tenant_meta WHERE key = ?", key);
+
+    private void WriteMeta(string key, string value)
+        => _db.Exec(
+            "INSERT INTO tenant_meta(key, value, updated_at) VALUES (?, ?, ?) " +
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            key,
+            value,
+            Now());
+
+    private AccessEmailSnapshot ToEmailSnapshot(EmailRecord record)
+    {
+        var pending = record.PendingHash is not null
+            && ParseTimeOrNull(record.PendingExpiresAt) is { } expires
+            && _clock() < expires;
+        return new AccessEmailSnapshot(
+            record.Email,
+            record.Email is null ? null : MaskEmail(record.Email),
+            record.VerifiedAt is not null,
+            record.VerifiedAt,
+            pending);
+    }
+
+    private static int ParseCount(string? text)
+        => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : 0;
+
+    private static string? BlankToNull(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    private static DateTimeOffset? ParseTimeOrNull(string? text)
+        => text is not null && TryParseTime(text, out var value) ? value : null;
+
+    private static string? NormalizeEmail(string? email)
+    {
+        var value = (email ?? string.Empty).Trim().ToLowerInvariant();
+        if (value.Length < 6 || value.Length > 254)
+        {
+            return null;
+        }
+        var at = value.IndexOf('@');
+        if (at <= 0 || at != value.LastIndexOf('@') || at == value.Length - 1)
+        {
+            return null;
+        }
+        var local = value[..at];
+        var domain = value[(at + 1)..];
+        if (local.Length > 64 || domain.Length > 253 || domain.IndexOf('.') < 0)
+        {
+            return null;
+        }
+        foreach (var c in local)
+        {
+            if (!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '%' or '+' or '-'))
+            {
+                return null;
+            }
+        }
+        foreach (var c in domain)
+        {
+            if (!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '-'))
+            {
+                return null;
+            }
+        }
+        if (local[0] == '.' || local[^1] == '.' || domain[0] == '.' || domain[^1] == '.'
+            || domain[0] == '-' || domain[^1] == '-'
+            || local.Contains("..") || domain.Contains(".."))
+        {
+            return null;
+        }
+        var tld = domain[(domain.LastIndexOf('.') + 1)..];
+        if (tld.Length < 2)
+        {
+            return null;
+        }
+        foreach (var c in tld)
+        {
+            if (!(c is >= 'a' and <= 'z'))
+            {
+                return null;
+            }
+        }
+        return value;
+    }
+
+    private static string MaskEmail(string email)
+    {
+        var at = email.IndexOf('@');
+        return at <= 0 ? "***" : email[..1] + "***" + email[at..];
+    }
+
+    private sealed record EmailRecord(
+        string? Email,
+        string? VerifiedAt,
+        string? PendingHash,
+        string? PendingExpiresAt,
+        int Attempts,
+        string? WindowStart,
+        int SentCount);
+
+    private sealed record ResetRecord(
+        long UserId,
+        string CodeHash,
+        string ExpiresAt,
+        int Attempts,
+        string? WindowStart,
+        int SentCount);
 
     private void EnsureReady()
     {

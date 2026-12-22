@@ -966,6 +966,23 @@ textarea:focus-visible {
     color: var(--muted-fg);
 }
 
+button.access-reset {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.email-line {
+    font-size: 14px;
+    color: var(--muted-fg);
+}
+
 .access-version {
     margin-top: 4px;
 }

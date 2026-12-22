@@ -52,6 +52,12 @@ public sealed class ClientErrorRequest
     public string? Kind { get; set; }
 }
 
+public sealed record ResendMailRequest(
+    string From,
+    List<string> To,
+    string Subject,
+    string Text);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(WorkerHealth))]
 [JsonSerializable(typeof(TenantEventRequest))]
@@ -62,6 +68,7 @@ public sealed class ClientErrorRequest
 [JsonSerializable(typeof(PlatformTenantRow))]
 [JsonSerializable(typeof(PlatformTenantListResponse))]
 [JsonSerializable(typeof(ClientErrorRequest))]
+[JsonSerializable(typeof(ResendMailRequest))]
 [JsonSerializable(typeof(ApiError))]
 internal partial class WorkerJsonContext : JsonSerializerContext;
 
@@ -166,6 +173,7 @@ public sealed class Worker : WorkerEntrypoint
         .Get("/api/v1/tenants/:tenant/branding", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/public/onboarding", ctx => CreateShopAsync(ctx))
         .Post("/api/v1/public/client-errors", ctx => ServeClientErrorAsync(ctx))
+        .Get("/api/v1/public/mail-sink", ctx => ServeMailSinkAsync(ctx))
         .Get("/api/v1/public/tenants/:tenant/batches/:batchCode/passport",
             ctx => ServePassportAsync(ctx, html: false))
         .Get("/passport/:tenant/:batchCode", ctx => ServePassportAsync(ctx, html: true))
@@ -405,7 +413,12 @@ public sealed class Worker : WorkerEntrypoint
         .Delete("/api/v1/tenants/:tenant/access/roles/:role/members/:user", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/access/users", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/access/users", ctx => ForwardToTenantAsync(ctx))
-        .Post("/api/v1/tenants/:tenant/access/users/:user/revoke", ctx => ForwardToTenantAsync(ctx));
+        .Post("/api/v1/tenants/:tenant/access/users/:user/revoke", ctx => ForwardToTenantAsync(ctx))
+        .Get("/api/v1/tenants/:tenant/access/email", ctx => ServeAccessEmailAsync(ctx, "get"))
+        .Post("/api/v1/tenants/:tenant/access/email", ctx => ServeAccessEmailAsync(ctx, "request"))
+        .Post("/api/v1/tenants/:tenant/access/email/verify", ctx => ServeAccessEmailAsync(ctx, "verify"))
+        .Post("/api/v1/tenants/:tenant/access/password/forgot", ctx => ServeAccessPasswordForgotAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/access/password/reset", ctx => ForwardToTenantAsync(ctx));
 
     public override async Task<CfResponse> FetchAsync(CfRequest request, CfEnv env, CfExecutionContext ctx)
     {
@@ -770,6 +783,99 @@ public sealed class Worker : WorkerEntrypoint
             // The beacon is best-effort and answers nothing.
         }
         return CfResponse.Empty(204);
+    }
+
+    // Tenant access mail (CHIGA-D-132): the Durable Object mints the code and
+    // returns it in an internal envelope; the Worker sends the message and
+    // strips the envelope, so a code never reaches a client response.
+    private static CfResponse AccessMailRefuse(int status, string state)
+        => CfResponse.Json(new ApiError(state), WorkerJsonContext.Default.ApiError, status);
+
+    private static async Task<(int Status, string Raw)> ForwardTenantRawAsync(CfRouteContext ctx)
+    {
+        var tenant = ctx.GetRequiredParam("tenant");
+        using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+        using var response = await stub.FetchAsync(ctx.Request);
+        var raw = await response.TextAsync();
+        return (response.Status, raw ?? string.Empty);
+    }
+
+    private static async Task<CfResponse> ServeAccessEmailAsync(CfRouteContext ctx, string action)
+    {
+        var mailReady = Mailer.Ready(ctx.Env);
+        if (action == "request" && !mailReady)
+        {
+            return AccessMailRefuse(503, "Mail · not available");
+        }
+        var (status, raw) = await ForwardTenantRawAsync(ctx);
+        if (status != 200)
+        {
+            return CfResponse.Json(raw, status);
+        }
+        AccessEmailDelivery? delivery;
+        try
+        {
+            delivery = JsonSerializer.Deserialize(raw, AccessJsonContext.Default.AccessEmailDelivery);
+        }
+        catch (JsonException)
+        {
+            return AccessMailRefuse(502, "Mail · not sent");
+        }
+        if (delivery is null)
+        {
+            return AccessMailRefuse(502, "Mail · not sent");
+        }
+        var state = delivery.State with { MailReady = mailReady };
+        if (delivery.Mail is not null)
+        {
+            var sent = await Mailer.SendAsync(ctx.Env, delivery.Mail);
+            if (!sent && action == "request")
+            {
+                return AccessMailRefuse(502, "Mail · not sent");
+            }
+        }
+        return CfResponse.Json(state, AccessJsonContext.Default.AccessEmailStateResponse);
+    }
+
+    private static async Task<CfResponse> ServeAccessPasswordForgotAsync(CfRouteContext ctx)
+    {
+        if (!Mailer.Ready(ctx.Env))
+        {
+            return AccessMailRefuse(503, "Mail · not available");
+        }
+        var (status, raw) = await ForwardTenantRawAsync(ctx);
+        if (status != 200)
+        {
+            return CfResponse.Json(raw, status);
+        }
+        AccessPasswordForgotDelivery? delivery = null;
+        try
+        {
+            delivery = JsonSerializer.Deserialize(raw, AccessJsonContext.Default.AccessPasswordForgotDelivery);
+        }
+        catch (JsonException)
+        {
+            // An unreadable reminder is still accepted: this route never says
+            // whether a login exists.
+        }
+        if (delivery?.Mail is not null)
+        {
+            await Mailer.SendAsync(ctx.Env, delivery.Mail);
+        }
+        var accepted = delivery?.State ?? new AccessPasswordForgotResponse(true);
+        return CfResponse.Json(accepted, AccessJsonContext.Default.AccessPasswordForgotResponse);
+    }
+
+    private static async Task<CfResponse> ServeMailSinkAsync(CfRouteContext ctx)
+    {
+        if (Mailer.Mode(ctx.Env) != "sink")
+        {
+            return CfResponse.NotFound();
+        }
+        var mails = await Mailer.ReadSinkAsync(ctx.Env);
+        return CfResponse.Json(
+            new MailSinkResponse(mails),
+            AccessJsonContext.Default.MailSinkResponse);
     }
 
     private static string NormalizeClientKind(string? kind)

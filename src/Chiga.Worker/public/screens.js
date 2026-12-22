@@ -659,112 +659,248 @@
         const setup = button('New shop · Set up', 'btn access-setup', () => options.onNavigate('/setup'));
         shop.append(setup);
         layout.append(shop);
-
-        const card = el('form', 'access-card');
-        card.noValidate = true;
-        add(
-            card,
-            el('h2', 'access-title', 'Access'),
-            el('div', 'access-card-shop', options.shopName),
-        );
-        if (options.notice) {
-            card.append(el('div', 'access-notice', options.notice));
-        }
-
-        const loginField = el('label', 'access-field');
-        loginField.append(el('span', 'access-label', 'Phone or email'));
-        const loginInput = el('input', 'access-input');
-        loginInput.type = 'text';
-        loginInput.name = 'login';
-        loginInput.autocomplete = 'username';
-        loginInput.placeholder = options.ownerLogin || 'owner@nsuosika.local';
-        loginInput.required = true;
-        loginField.append(loginInput);
-        card.append(loginField);
-
-        const passwordField = el('label', 'access-field');
-        passwordField.append(el('span', 'access-label', 'Password'));
-        const passwordRow = el('div', 'access-password-row');
-        const passwordInput = el('input', 'access-input');
-        passwordInput.type = 'password';
-        passwordInput.name = 'password';
-        passwordInput.autocomplete = 'current-password';
-        passwordInput.required = true;
-        const show = button('Show', 'access-show', () => {
-            const showing = passwordInput.type === 'text';
-            passwordInput.type = showing ? 'password' : 'text';
-            show.textContent = showing ? 'Show' : 'Hide';
-            passwordInput.focus();
-        });
-        show.setAttribute('aria-label', 'Show password');
-        add(passwordRow, passwordInput, show);
-        passwordField.append(passwordRow);
-        card.append(passwordField);
-
-        const line = el('div', 'access-session-line', 'Session · signed out');
-        const feedback = feedbackBox();
-        feedback.classList.add('access-error');
-        const submit = el('button', 'access-submit', 'Sign in');
-        submit.type = 'submit';
-        add(card, line, feedback, submit);
-        card.append(el('div', 'access-reset', 'Reset · ask the owner'));
-        card.append(el('div', 'access-version', 'NsuoSika · v1.4.0'));
-        layout.append(card);
         shell.append(layout);
         root.replaceChildren(shell);
 
-        card.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const login = loginInput.value.trim();
-            const password = passwordInput.value;
-            if (!login || !password) {
-                feedback.hidden = false;
-                feedback.replaceChildren(el('span', 'message-text', 'Access · login and password required'));
-                return;
-            }
-            submit.disabled = true;
-            submit.textContent = 'Signing in';
-            feedback.hidden = true;
-            try {
-                const endpoint = `/api/v1/tenants/${encodeURIComponent(options.tenant)}/access/sessions`;
-                const post = (body) => fetch(endpoint, {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: { accept: 'application/json', 'content-type': 'application/json' },
-                    body: JSON.stringify(body),
-                });
-                const prehash = await passwordPrehash(login, password);
-                let response;
-                if (prehash) {
-                    response = await post({ login, prehash });
-                    if (response.status === 401) {
-                        // Legacy row (server-side PBKDF2 hash): retry once with
-                        // the plain password and the prehash so the row upgrades.
-                        response = await post({ login, password, prehash });
-                    }
-                } else {
-                    response = await post({ login, password });
+        async function postAccess(suffix, body) {
+            return fetch(`/api/v1/tenants/${encodeURIComponent(options.tenant)}${suffix}`, {
+                method: 'POST',
+                credentials: 'include',
+                headers: { accept: 'application/json', 'content-type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+        }
+
+        async function readBody(response) {
+            let data = null;
+            const text = await response.text();
+            if (text) {
+                try {
+                    data = JSON.parse(text);
+                } catch {
+                    data = null;
                 }
-                let data = null;
-                const text = await response.text();
-                if (text) {
+            }
+            return data;
+        }
+
+        function passwordField(label, autocomplete) {
+            const field = el('label', 'access-field');
+            field.append(el('span', 'access-label', label));
+            const row = el('div', 'access-password-row');
+            const input = el('input', 'access-input');
+            input.type = 'password';
+            input.name = 'password';
+            input.autocomplete = autocomplete;
+            input.required = true;
+            const show = button('Show', 'access-show', () => {
+                const showing = input.type === 'text';
+                input.type = showing ? 'password' : 'text';
+                show.textContent = showing ? 'Show' : 'Hide';
+                input.focus();
+            });
+            show.type = 'button';
+            show.setAttribute('aria-label', 'Show password');
+            add(row, input, show);
+            field.append(row);
+            return { field, input };
+        }
+
+        function showSignIn(notice = options.notice) {
+            const card = el('form', 'access-card');
+            card.noValidate = true;
+            add(
+                card,
+                el('h2', 'access-title', 'Access'),
+                el('div', 'access-card-shop', options.shopName),
+            );
+            if (notice) {
+                card.append(el('div', 'access-notice', notice));
+            }
+
+            const loginField = el('label', 'access-field');
+            loginField.append(el('span', 'access-label', 'Phone or email'));
+            const loginInput = el('input', 'access-input');
+            loginInput.type = 'text';
+            loginInput.name = 'login';
+            loginInput.autocomplete = 'username';
+            loginInput.placeholder = options.ownerLogin || 'owner@nsuosika.local';
+            loginInput.required = true;
+            loginField.append(loginInput);
+            card.append(loginField);
+
+            const password = passwordField('Password', 'current-password');
+            card.append(password.field);
+
+            const line = el('div', 'access-session-line', 'Session · signed out');
+            const feedback = feedbackBox();
+            feedback.classList.add('access-error');
+            const submit = el('button', 'access-submit', 'Sign in');
+            submit.type = 'submit';
+            add(card, line, feedback, submit);
+
+            const forgot = el('button', 'access-reset', 'Forgot password?');
+            forgot.type = 'button';
+            forgot.addEventListener('click', () => {
+                showForgot(loginInput.value.trim(), 'request', '');
+            });
+            card.append(forgot);
+            card.append(el('div', 'access-version', 'NsuoSika · v1.4.0'));
+            layout.replaceChildren(shop, card);
+
+            card.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                const login = loginInput.value.trim();
+                const secret = password.input.value;
+                if (!login || !secret) {
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', 'Access · login and password required'));
+                    return;
+                }
+                submit.disabled = true;
+                submit.textContent = 'Signing in';
+                feedback.hidden = true;
+                try {
+                    const prehash = await passwordPrehash(login, secret);
+                    let response;
+                    if (prehash) {
+                        response = await postAccess('/access/sessions', { login, prehash });
+                        if (response.status === 401) {
+                            // Legacy row (server-side PBKDF2 hash): retry once with
+                            // the plain password and the prehash so the row upgrades.
+                            response = await postAccess('/access/sessions', { login, password: secret, prehash });
+                        }
+                    } else {
+                        response = await postAccess('/access/sessions', { login, password: secret });
+                    }
+                    const data = await readBody(response);
+                    if (!response.ok) {
+                        throw new ApiError(response.status, data?.error ?? 'Session · refused');
+                    }
+                    options.onSignedIn(data);
+                } catch (error) {
+                    submit.disabled = false;
+                    submit.textContent = 'Sign in';
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+                }
+            });
+        }
+
+        function showForgot(loginValue, stage, notice) {
+            const card = el('form', 'access-card');
+            card.noValidate = true;
+            add(
+                card,
+                el('h2', 'access-title', 'Reset password'),
+                el('div', 'access-card-shop', options.shopName),
+            );
+            if (notice) {
+                card.append(el('div', 'access-notice', notice));
+            }
+
+            let loginInput = null;
+            let codeInput = null;
+            let password = null;
+            if (stage === 'request') {
+                const loginField = el('label', 'access-field');
+                loginField.append(el('span', 'access-label', 'Phone or email'));
+                loginInput = el('input', 'access-input');
+                loginInput.type = 'text';
+                loginInput.name = 'login';
+                loginInput.autocomplete = 'username';
+                loginInput.placeholder = options.ownerLogin || 'owner@nsuosika.local';
+                loginInput.value = loginValue || '';
+                loginInput.required = true;
+                loginField.append(loginInput);
+                card.append(loginField);
+            } else {
+                const codeField = el('label', 'access-field');
+                codeField.append(el('span', 'access-label', 'Code'));
+                codeInput = el('input', 'access-input');
+                codeInput.type = 'text';
+                codeInput.name = 'code';
+                codeInput.inputMode = 'numeric';
+                codeInput.autocomplete = 'one-time-code';
+                codeInput.required = true;
+                codeField.append(codeInput);
+                card.append(codeField);
+
+                password = passwordField('New password', 'new-password');
+                card.append(password.field);
+            }
+
+            const feedback = feedbackBox();
+            feedback.classList.add('access-error');
+            card.append(feedback);
+
+            const actions = el('div', 'access-actions');
+            const back = button('Back', 'btn', () => showSignIn());
+            back.type = 'button';
+            const submit = el('button', 'btn access-continue', stage === 'request' ? 'Send code' : 'Reset password');
+            submit.type = 'submit';
+            add(actions, back, submit);
+            card.append(actions);
+            layout.replaceChildren(shop, card);
+
+            card.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                const login = (loginInput ? loginInput.value : loginValue).trim();
+                feedback.hidden = true;
+                if (!login) {
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', 'Reset · login required'));
+                    return;
+                }
+                if (stage === 'request') {
+                    submit.disabled = true;
+                    submit.textContent = 'Sending';
                     try {
-                        data = JSON.parse(text);
-                    } catch {
-                        data = null;
+                        const response = await postAccess('/access/password/forgot', { login });
+                        const data = await readBody(response);
+                        if (!response.ok) {
+                            throw new ApiError(response.status, data?.error ?? 'Reset · refused');
+                        }
+                        showForgot(login, 'code', 'If that login has an email on file, a code is on its way.');
+                    } catch (error) {
+                        submit.disabled = false;
+                        submit.textContent = 'Send code';
+                        feedback.hidden = false;
+                        feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
                     }
+                    return;
                 }
-                if (!response.ok) {
-                    throw new ApiError(response.status, data?.error ?? 'Session · refused');
+                const code = codeInput.value.trim();
+                const secret = password.input.value;
+                if (!code || !secret) {
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', 'Reset · code and new password required'));
+                    return;
                 }
-                options.onSignedIn(data);
-            } catch (error) {
-                submit.disabled = false;
-                submit.textContent = 'Sign in';
-                feedback.hidden = false;
-                feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
-            }
-        });
+                submit.disabled = true;
+                submit.textContent = 'Resetting';
+                try {
+                    const prehash = await passwordPrehash(login, secret);
+                    const response = await postAccess('/access/password/reset', {
+                        login,
+                        code,
+                        ...(prehash ? { prehash } : { password: secret }),
+                    });
+                    const data = await readBody(response);
+                    if (!response.ok) {
+                        throw new ApiError(response.status, data?.error ?? 'Reset · refused');
+                    }
+                    showSignIn('Password reset · sign in');
+                } catch (error) {
+                    submit.disabled = false;
+                    submit.textContent = 'Reset password';
+                    feedback.hidden = false;
+                    feedback.replaceChildren(el('span', 'message-text', errorMessage(error)));
+                }
+            });
+        }
+
+        showSignIn();
     }
 
     function renderSetup(root, options) {
@@ -6401,10 +6537,64 @@
         return screen;
     }
 
+    // The signed-in user's own email (CHIGA-D-132): the recovery channel for
+    // the forgot-password flow. Setting an address sends a code; the code
+    // verifies it. Any role manages its own address.
+    function emailPanel(ctx, state, feedback) {
+        const verified = state.verified === true;
+        const address = state.email ?? '';
+        const pending = state.notice === 'Code sent';
+        const canMail = state.mailReady === true;
+        const node = panel('Email', {
+            subtitle: verified ? 'Verified' : address ? 'Not verified' : 'No email on file',
+        });
+        if (address) {
+            node.append(el('div', 'email-line', `${state.masked ?? address} · ${verified ? 'Verified' : 'Not verified'}`));
+        }
+        if (!canMail) {
+            node.append(el('p', 'access-note', 'Email sending is not set up for this shop yet'));
+        }
+        if (pending) {
+            node.append(el('p', 'access-note', 'Code sent · check the inbox'));
+        }
+        if (canMail) {
+            node.append(collapsibleForm(
+                'Email address',
+                [{ key: 'email', label: 'Email address', type: 'email', required: true, value: address }],
+                'Send code',
+                async (controls) => {
+                    await api(ctx, '/access/email', {
+                        method: 'POST',
+                        body: { email: controls.email.value.trim() },
+                    });
+                    ctx.refresh();
+                },
+                feedback,
+            ));
+        }
+        if (pending) {
+            node.append(collapsibleForm(
+                'Verify code',
+                [{ key: 'code', label: 'Code', required: true }],
+                'Verify',
+                async (controls) => {
+                    await api(ctx, '/access/email/verify', {
+                        method: 'POST',
+                        body: { code: controls.code.value.trim() },
+                    });
+                    ctx.refresh();
+                },
+                feedback,
+            ));
+        }
+        return node;
+    }
+
     async function renderRoles(ctx) {
-        const [data, users] = await Promise.all([
+        const [data, users, email] = await Promise.all([
             api(ctx, '/access/roles'),
             api(ctx, '/access/users'),
+            api(ctx, '/access/email'),
         ]);
         const screen = el('div', 'screen');
         screen.append(pageSubtitle('Roles · users · grants'));
@@ -6416,6 +6606,7 @@
         ]));
         const feedback = feedbackBox();
         screen.append(feedback);
+        screen.append(emailPanel(ctx, email, feedback));
 
         const detailHost = el('div', 'statement-host');
         const rolesPanel = panel('Roles');

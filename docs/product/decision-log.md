@@ -5615,3 +5615,57 @@ remaining CLI/API until those routes are auth-gated.
   verification drill (`13 checked · 0 failed · 1 not evaluable`), the
   `x-request-id` header and the error counter for a refused payout and a
   client beacon.
+
+## CHIGA-D-132 · Email verification and password reset for shop access
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the platform-side answer on credential resets proposed a
+  verified channel for recovery, but shop access had no password change or
+  reset route at all: the owner is the only issuer of access, a forgotten
+  password locked the whole shop out, and a recovery code had no way to reach
+  the owner except an operator's phone call.
+- **Decision:**
+  - Each signed-in user manages one email address. `POST .../access/email`
+    normalizes it, stores it unverified and mails a 6-digit code (15 minutes,
+    5 attempts, 3 sends an hour); `POST .../access/email/verify` marks it
+    verified and writes an `access_email` audit row; `GET .../access/email`
+    returns `{email, masked, verified, verifiedAt, mailReady, notice}` with
+    `o***@domain` masking and `mailReady` from the Worker's mail mode.
+  - `POST .../access/password/forgot` always answers `200 {accepted: true}` —
+    no account enumeration; a registered active user with a verified address
+    receives a 6-digit reset code by mail (15 minutes, 3 an hour).
+    `POST .../access/password/reset` spends it once: writes the new credential
+    (plain password or browser prehash through the same path as sign-in),
+    revokes every session for that user, clears the sign-in lockout and writes
+    an `access_reset` audit row. Wrong `422 Reset code · invalid`, expired
+    `422 Reset code · expired`, missing secret `400 Access · refused`.
+  - No migration: address and code state live in `tenant_meta`
+    (`access.email.<userId>`, `access.reset.<sha256(login)>`); codes are
+    stored as SHA-256 of `email:<userId>:<code>` or `reset:<userId>:<code>`.
+  - The Durable Object answers the mail-carrying routes with an internal
+    delivery envelope (`AccessEmailDelivery` / `AccessPasswordForgotDelivery`)
+    holding the public state plus the mail; the Worker sends through Resend
+    when `RESEND_API_KEY` is set, or the dev OPS KV sink when
+    `CHIGA_MAIL_SINK=true` (local `wrangler.jsonc` only), then returns only
+    the state — a code never reaches a client response. With mail off,
+    `GET .../access/email` answers `mailReady: false` and the two send routes
+    answer `503 Mail · not available`.
+  - PWA: the sign-in card's `Reset · ask the owner` becomes a `Forgot
+    password?` flow (login → Send code → Code + New password → Reset → back to
+    sign-in with a notice); the Roles screen carries an `Email` card (masked
+    address, Verified/Not verified, Send code, Verify code, mail-not-set-up
+    note). `sw.js` cache `chiga-shell-v9`.
+  - Deploy: `RESEND_API_KEY` and `MAIL_FROM` are optional GitHub secrets
+    added to the Worker secrets file when set; production never sets
+    `CHIGA_MAIL_SINK`.
+- **Evidence:** xUnit 190/190 (new `AccessEmailTests`: verify + audit row,
+  15-minute expiry, five-miss lock, 3/hour throttle, forgot always accepted,
+  reset changes the password/revokes sessions/spends the code/clears the
+  lockout, prehash reset, mail templates keep the code out of state);
+  jsdom 31/31 (forgot flow posts forgot then reset, Roles email card sends
+  and verifies, send form hidden when mail is not set up); UI contract PASS
+  (296 routes · 135 static + 53 templated · 126 body keys); copy audit 1292
+  state words · 143 refusal literals · 0 findings; `scripts/smoke-access.mjs`
+  extended to verify the address and reset the password through the dev mail
+  sink.

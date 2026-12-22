@@ -10,6 +10,10 @@
   },
   "vars": {
     "CHIGA_FIXTURE_LOAD": "true",
+    // Local dev/test only: the dev mail sink serves the last access mails at
+    // GET /api/v1/public/mail-sink so smoke runs can read a code (CHIGA-D-132).
+    // Production has no vars block and never enables the sink.
+    "CHIGA_MAIL_SINK": "true",
   },
   "build": {
     "command": "dotnet build Chiga.Worker.csproj -c Release",

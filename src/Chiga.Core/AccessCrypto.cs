@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -166,6 +167,37 @@ public static class AccessCrypto
 
     public static string NewToken()
         => Hex(RandomNumberGenerator.GetBytes(TokenBytes));
+
+    /// <summary>
+    /// A short numeric code for an email verification or password reset
+    /// (CHIGA-D-132). Uniform over 0..10^digits-1 by rejection sampling, so
+    /// the modulo cannot bias the leading digits.
+    /// </summary>
+    public static string NewNumericCode(int digits = 6)
+    {
+        if (digits < 1 || digits > 9)
+        {
+            throw new ArgumentOutOfRangeException(nameof(digits));
+        }
+
+        uint limit = 1;
+        for (var index = 0; index < digits; index++)
+        {
+            limit *= 10;
+        }
+
+        var ceiling = uint.MaxValue - (uint.MaxValue % limit);
+        while (true)
+        {
+            var value = BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4), 0);
+            if (value < ceiling)
+            {
+                return (value % limit).ToString(
+                    "D" + digits.ToString(CultureInfo.InvariantCulture),
+                    CultureInfo.InvariantCulture);
+            }
+        }
+    }
 
     public static string HashToken(string token)
     {

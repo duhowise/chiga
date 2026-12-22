@@ -18,6 +18,12 @@ name: Deploy
 #   PLATFORM_OPERATOR_PASSWORD  platform operator password (Worker secret)
 #   PLATFORM_OPERATOR_NAME      platform operator display name (Worker secret)
 #
+# Optional repository secrets (access mail, CHIGA-D-132):
+#   RESEND_API_KEY              turns on email verification and password reset
+#                               mail via Resend; unset keeps them at 503
+#                               Mail · not available in production
+#   MAIL_FROM                   verified sender, e.g. NsuoSika <no-reply@nsuosika.app>
+#
 # Provisioning is part of the release: the first step calls
 # scripts/ensure-cloudflare-resources.py, which creates the KV namespaces
 # chiga-passports / chiga-ops, the R2 bucket chiga-backups and the queue
@@ -57,6 +63,8 @@ jobs:
       PLATFORM_OPERATOR_LOGIN: ${{ secrets.PLATFORM_OPERATOR_LOGIN }}
       PLATFORM_OPERATOR_PASSWORD: ${{ secrets.PLATFORM_OPERATOR_PASSWORD }}
       PLATFORM_OPERATOR_NAME: ${{ secrets.PLATFORM_OPERATOR_NAME }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      MAIL_FROM: ${{ secrets.MAIL_FROM }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,6 +110,9 @@ jobs:
             echo "::error::Missing repository secrets:$missing — add them under Settings → Secrets and variables → Actions."
             exit 1
           fi
+          if [ -z "${RESEND_API_KEY:-}" ]; then
+            echo "::warning::RESEND_API_KEY is not set — email verification and password reset will answer 503 Mail · not available in production."
+          fi
 
       - name: Ensure the Cloudflare resources exist
         run: python3 scripts/ensure-cloudflare-resources.py
@@ -137,10 +148,16 @@ jobs:
           python3 - <<'PY'
           import json, os
           names = ("PLATFORM_OPERATOR_LOGIN", "PLATFORM_OPERATOR_PASSWORD", "PLATFORM_OPERATOR_NAME")
+          optional = ("RESEND_API_KEY", "MAIL_FROM")
+          payload = {name: os.environ[name] for name in names}
+          for name in optional:
+              value = os.environ.get(name, "")
+              if value:
+                  payload[name] = value
           path = os.path.join(os.environ["RUNNER_TEMP"], "chiga-secrets.json")
           with open(path, "w", encoding="utf-8") as handle:
-              json.dump({name: os.environ[name] for name in names}, handle)
-          print("wrote chiga-secrets.json with", ", ".join(names))
+              json.dump(payload, handle)
+          print("wrote chiga-secrets.json with", ", ".join(payload))
           PY
 
       - name: Deploy the Worker with its secrets
