@@ -1096,7 +1096,9 @@
 
     function navigateTo(path) {
         const url = new URL(path, window.location.origin);
-        if (!url.searchParams.has('tenant')) {
+        // A new shop is not scoped to the shop you came from: the setup URL
+        // carries no tenant (CHIGA-D-127).
+        if (url.pathname !== '/setup' && !url.searchParams.has('tenant')) {
             url.searchParams.set('tenant', state.tenant);
         }
         const target = `${url.pathname}${url.search}`;
@@ -1119,7 +1121,13 @@
         const params = new URLSearchParams(window.location.search);
 
         if (path === '/setup') {
-            await loadBranding();
+            // The new-shop wizard is not a tenant surface: drop a tenant
+            // query left on the URL and read no shop's branding.
+            if (params.has('tenant')) {
+                params.delete('tenant');
+                const rest = params.toString();
+                window.history.replaceState({}, '', `/setup${rest ? `?${rest}` : ''}`);
+            }
             state.authState = 'setup';
             render();
             return;

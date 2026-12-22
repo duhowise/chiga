@@ -1004,6 +1004,12 @@ textarea:focus-visible {
     flex: 1;
 }
 
+.setup-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 .setup-steps {
     list-style: none;
     margin: 0;
@@ -2138,7 +2144,9 @@ textarea:focus-visible {
         flex: 1 1 180px;
     }
 
-    /* Access: sign-in first, the shop card second. */
+    /* Access: sign-in first, the shop card second. The desktop grid aligns
+     * its items to the top; a column flex box would shrink the card to its
+     * content width, so the compact layout stretches them to the phone. */
     .access-shell {
         padding: 16px 16px 32px;
     }
@@ -2148,15 +2156,26 @@ textarea:focus-visible {
         gap: 8px;
     }
 
+    .access-status {
+        min-height: 36px;
+        padding: 6px 12px;
+        font-size: 12px;
+    }
+
     .access-layout {
         display: flex;
         flex-direction: column;
+        align-items: stretch;
         gap: 16px;
     }
 
     .access-card {
         order: 1;
         padding: 20px 16px;
+    }
+
+    .access-title {
+        font-size: 20px;
     }
 
     .access-shop {
@@ -2181,6 +2200,42 @@ textarea:focus-visible {
     .access-setup {
         margin-top: 12px;
         height: 44px;
+    }
+
+    /* Setup (CHIGA-D-127): the four steps as a card above the form, then the
+     * form card full width. The wordmark and shop lines belong to the
+     * sign-in card only. */
+    .setup-shell .access-layout {
+        gap: 12px;
+    }
+
+    .setup-shell .access-shop {
+        order: 0;
+        padding: 12px 12px 8px;
+        gap: 0;
+    }
+
+    .setup-shell .access-shop > :not(.setup-progress) {
+        display: none;
+    }
+
+    .setup-shell .setup-progress {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .setup-shell .setup-progress-title {
+        margin: 0 4px 2px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+    }
+
+    .setup-shell .setup-step {
+        min-height: 40px;
+        padding: 8px 12px;
     }
 }
 

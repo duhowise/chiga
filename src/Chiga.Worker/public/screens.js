@@ -856,7 +856,6 @@
                 el('div', 'access-shop-name', 'New shop'),
                 el('div', 'access-shop-detail', 'Shop · owner · sachet line · money'),
                 el('div', 'access-shop-rule'),
-                el('div', 'access-caption', 'Steps'),
             );
             const stepList = el('ol', 'setup-steps');
             for (const item of steps) {
@@ -868,7 +867,11 @@
                 }
                 stepList.append(li);
             }
-            aside.append(stepList);
+            // Compact screens show only this block of the aside — the four
+            // steps as a card above the form (CHIGA-D-127).
+            const progress = el('div', 'setup-progress');
+            progress.append(el('div', 'access-caption setup-progress-title', 'Steps'), stepList);
+            aside.append(progress);
             aside.append(el('div', 'access-shop-rule'));
             add(
                 aside,

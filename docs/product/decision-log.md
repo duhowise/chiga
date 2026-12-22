@@ -5434,3 +5434,47 @@ remaining CLI/API until those routes are auth-gated.
   0 0`, `.more-close` `4px`, `.more-card` `8px`, `.more-signout` `4px`;
   `grep border-radius` finds no literal other than 0; jsdom 24/24, contract
   PASS.
+
+## CHIGA-D-127 · New-shop Setup on a phone: full-width form, steps card above it, tenant-free URL
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator sent a phone screenshot of the live `/setup`
+  wizard: the Shop card sat at ~65 % of the screen with dead space to its
+  right and the NsuoSika/steps aside stacked below it. They also asked why the
+  setup flow's URL read `/login?tenant=ashaiman` (the shop being left behind)
+  while a new shop was being set up. The compact `.access-layout` rule set
+  `display: flex; flex-direction: column` but kept the desktop grid's
+  `align-items: start`, so the flex children shrank to their content width
+  instead of filling the phone — the same bug hit `/login`'s card and shop
+  card. And `navigateTo()` appended `?tenant=` to every route, and `/setup`
+  fetched the previous shop's branding.
+- **Decision:**
+  - `.access-layout` on compact is `align-items: stretch`: the sign-in card
+    and the shop card on `/login`, and the form on `/setup`, fill the phone
+    width. The compact `.access-title` is 20px and the step chip 36px high.
+  - Setup-specific compact layout: the aside is reduced to one block,
+    `.setup-progress` (the “Steps” caption + the four-step list with
+    `aria-current="step"`), shown as a card **above** the form; the wordmark
+    and shop lines stay in the aside for the sign-in card only. `renderSetup`
+    wraps the caption and list in `.setup-progress` (a plain flex column on
+    desktop, so the desktop aside is unchanged).
+  - `/setup` is tenant-free: `navigateTo('/setup')` appends no `?tenant=`, a
+    tenant query that arrives on `/setup` is dropped with `replaceState`, and
+    the route no longer calls `loadBranding()`. “Access” on step 1 still
+    returns to `/login?tenant=<previous shop>`; “Open the shop” redirects to
+    `/login?tenant=<new code>&created=1` as before.
+  - FigCraft frame `05 · Setup · step 1` added to
+    `designs/mobile/build.py` (chip, steps card, full-width form card with
+    four 44px fields and Access/Continue); `.figcraft` and renders rebuilt.
+  - `sw.js` cache name `chiga-shell-v7`.
+- **Evidence:** local preview at 312 CSS px — before the fix `.access-card`
+  240 wide with `align-items: start`; after: layout 280, steps card 280 × 213
+  above the form card 280 × 490, inputs 246 × 44, aside children other than
+  `.setup-progress` `display: none`, `scrollWidth` 312 = viewport (no sideways
+  scroll); `/login` card 280 wide with the shop card below; desktop at ≥1000px
+  still a two-column grid (`436px 436px`, side by side). URL: `New shop · Set
+  up` → `/setup`; `/setup?tenant=ashaiman` → `/setup`; reload stays on Setup;
+  `Access` → `/login?tenant=ashaiman`. jsdom 26/26 (new
+  `tests/ui/screens-setup.test.mjs`: steps block, step 1 fields, Continue to
+  Owner, Back, Access → `/login`); contract PASS.

@@ -2,13 +2,14 @@
 """Builds designs/mobile/nsuosika-mobile.figcraft — the mobile-first design
 frames for the NsuoSika PWA (CHIGA-D-122).
 
-Four 390 x 844 phone frames, laid out left to right on one page:
+Five 390 x 844 phone frames, laid out left to right on one page:
 
    01 · Overview · phone      the owner's day on a phone: sticky top bar, stats
                               in two columns, panel rows as cards, tab bar
    02 · More sheet            the More tab's list of every function, Pinned + All
    03 · Day close · cards     a table screen in stacked-card mode
    04 · Access · phone        sign-in first, shop card second
+   05 · Setup · step 1        the four steps above a full-width step form
 
 Run:
     python3 designs/mobile/build.py
@@ -281,6 +282,42 @@ text(access, 32, 526, "nsuo · sika", 11, 400, MUTED_FG)
 text(access, 32, 548, "Ashaiman · sachet water", 12, 400, MUTED_FG)
 text(access, 32, 566, "Runs · Stock · Routes · Cash", 12, 400, MUTED_FG)
 button(access, 32, 592, W - 64, 44, "New shop · Set up", BG, FG, 13, 4, BORDER)
+
+# --------------------------------------------------------------------------- 5
+# Setup (CHIGA-D-127): the four steps as a card above the form, then the
+# current step's form card full width — field label above a 44px input, the
+# back/continue row inside the card.
+setup = frame("05 · Setup · step 1", (W + 40) * 4, 0)
+text(setup, 16, 20, "Setup", 24, 600)
+text(setup, 16, 52, "New shop · step 1 of 4", 12, 400, MUTED_FG)
+chip(setup, W - 16 - 108, 24, 108, 30, "STEP 1 OF 4", MUTED, FG)
+
+rect(setup, 16, 84, W - 32, 216, MUTED, 8, name="steps card")
+text(setup, 28, 96, "STEPS", 10, 600, MUTED_FG)
+for index, label in enumerate(["Shop", "Owner", "Sachet line", "Money"]):
+    row_y = 116 + index * 44
+    if index == 0:
+        rect(setup, 24, row_y, W - 48, 44, BG, 4, name="step current")
+    tone = FG if index == 0 else MUTED_FG
+    text(setup, 36, row_y + 14, str(index + 1), 11, 600 if index == 0 else 400, tone)
+    text(setup, 58, row_y + 12, label, 13, 600 if index == 0 else 400, tone)
+
+rect(setup, 16, 312, W - 32, 424, BG, 8, BORDER, name="shop form card")
+text(setup, 32, 328, "Shop", 20, 600)
+text(setup, 32, 356, "Trading name · manifest name", 12, 400, MUTED_FG)
+setup_fields = [
+    ("TRADING NAME", "Adom Nsuo Pure Water"),
+    ("SHOP CODE", "adom-nsuo"),
+    ("MANIFEST NAME", "Adom Nsuo"),
+    ("PAYMENT INSTRUCTION", "Pay MTN MoMo · 024 400 0001"),
+]
+for index, (label, placeholder) in enumerate(setup_fields):
+    label_y = 384 + index * 72
+    text(setup, 32, label_y, label, 10, 600, MUTED_FG)
+    rect(setup, 32, label_y + 16, W - 64, 44, BG, 4, BORDER, name=f"input · {label}")
+    text(setup, 44, label_y + 31, placeholder, 14, 400, MUTED_FG)
+button(setup, 32, 676, 96, 44, "Access", BG, FG, 13, 4, BORDER)
+button(setup, 138, 676, W - 64 - 106, 44, "Continue", PRIMARY, PRIMARY_FG, 14, 4)
 
 path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/nsuosika-mobile.script.json"
 with open(path, "w", encoding="utf-8") as handle:

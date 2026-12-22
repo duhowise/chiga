@@ -2712,12 +2712,12 @@ the page shows `Update available` and only the operator's `Reload` posts
 `chiga-shell-` prefix and older names are deleted on activate. No ledger data is
 embedded in the shell.
 
-### Compact shell · phone-first layout (CHIGA-D-122 · CHIGA-D-124)
+### Compact shell · phone-first layout (CHIGA-D-122 · CHIGA-D-124 · CHIGA-D-127)
 
 Below 1024px (CSS `max-width: 1023px`) every non-rider role runs the compact
 shell instead of the rail, built from the FigCraft frames in
 `designs/mobile/nsuosika-mobile.figcraft` (390 × 844: Overview, More sheet,
-Day close cards, Access). `render()` chooses it from `compactShell()` and the
+Day close cards, Access, Setup). `render()` chooses it from `compactShell()` and the
 breakpoint listener re-renders on resize; on desktop (≥ 1024px) the rail,
 header and tables are unchanged and the compact pieces are not rendered.
 
@@ -2745,9 +2745,18 @@ header and tables are unchanged and the compact pieces are not rendered.
   stamped by `table()` in `screens.js`), 44px controls and 16px input text
   (no iOS zoom on focus), full-width fields, wrapping status strip, safe-area
   padding under the bar;
-- `/login` shows the sign-in card first and the shop card second.
+- `/login` and `/setup` stretch their cards to the phone width
+  (`align-items: stretch` overrides the desktop grid's `align-items: start`):
+  `/login` shows the sign-in card first and the shop card second; `/setup`
+  shows the four steps (`setup-progress`, the only part of the aside the
+  compact shell keeps) as a card above the full-width step form, with the
+  step chip and the 44px fields (CHIGA-D-127);
+- `/setup` is not a tenant surface: `navigateTo('/setup')` appends no
+  `?tenant=`, a tenant query that arrives on `/setup` is replaced out of the
+  URL and the route reads no shop's branding. After “Open the shop” the
+  wizard redirects to `/login?tenant=<new code>&created=1`.
 
-`sw.js` cache name is `chiga-shell-v6`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v7`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 
