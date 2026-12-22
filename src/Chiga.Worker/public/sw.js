@@ -14,7 +14,7 @@
  * and are never reloaded mid-form.
  */
 const CACHE_PREFIX = 'chiga-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v11';
+const CACHE_NAME = CACHE_PREFIX + 'v12';
 
 const PRECACHE = [
     '/',
@@ -56,16 +56,19 @@ self.addEventListener('activate', (event) => {
         );
         await self.clients.claim();
         const windows = await self.clients.matchAll({ type: 'window' });
-        await Promise.all(windows.map(async (client) => {
+        for (const client of windows) {
             try {
                 const pathname = new URL(client.url).pathname;
                 if (ACCESS_PATHS.includes(pathname) && typeof client.navigate === 'function') {
-                    await client.navigate(client.url);
+                    // Start the navigation without awaiting it: awaiting it inside
+                    // the activate event blocks activation until the page reloads,
+                    // and the reload waits for activation (CHIGA-D-137).
+                    void client.navigate(client.url).catch(() => {});
                 }
             } catch {
                 // Navigating an access window is a convenience, never a condition.
             }
-        }));
+        }
     })());
 });
 

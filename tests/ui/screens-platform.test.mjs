@@ -427,3 +427,87 @@ test('table cells carry their column label for the phone card layout', async () 
         ['Check', 'Value', 'Expected', 'State'],
     );
 });
+
+// ----------------------------------------------------- R-136 platform mail
+
+test('platform mail shows delivery status, saves sender and key, clears and sends a test', async () => {
+    let settings = {
+        mode: 'resend',
+        ready: true,
+        source: 'platform',
+        from: 'Chiga <no-reply@chiga.app>',
+        fromSource: 'platform',
+        saved: true,
+        updatedAt: '2026-12-22T10:00:00+00:00',
+        updatedBy: 'platform@chiga.local',
+    };
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/mail': () => settings,
+            'PUT /api/v1/ops/mail': (call) => {
+                settings = {
+                    ...settings,
+                    from: call.body.from,
+                    fromSource: 'platform',
+                    source: 'platform',
+                    saved: true,
+                    updatedAt: '2026-12-22T11:00:00+00:00',
+                    updatedBy: 'platform@chiga.local',
+                };
+                return settings;
+            },
+            'DELETE /api/v1/ops/mail': () => {
+                settings = {
+                    mode: 'sink',
+                    ready: true,
+                    source: 'sink',
+                    from: 'Chiga <onboarding@resend.dev>',
+                    fromSource: 'default',
+                    saved: false,
+                    updatedAt: '',
+                    updatedBy: '',
+                };
+                return settings;
+            },
+            'POST /api/v1/ops/mail/test': (call) => ({ to: call.body.to, mode: 'sink', sent: true }),
+        },
+    });
+    const { node, ctx } = await ui.render('Mail', PLATFORM_CTX);
+
+    assert.match(text(node), /Access mail · verification codes and password reset/);
+    assert.match(text(stat(node, 'Mode')), /Mode Resend Ready/);
+    assert.match(text(stat(node, 'Credential')), /Credential Platform/);
+    assert.match(text(stat(node, 'Sender')), /Sender Chiga <no-reply@chiga.app> Platform/);
+    assert.match(text(panel(node, 'Access mail')),
+        /Mode Resend Credential Platform Sender Chiga <no-reply@chiga.app> Sender from Platform Saved 22 Dec 2026 Saved by platform@chiga.local/);
+
+    const form = openDetails(node, 'Mail settings');
+    assert.equal(form.open, true, 'mail settings form starts open');
+    fill(form, 'Sender', 'Chiga <access@chiga.app>');
+    fill(form, 'Provider key', 're_test_key');
+    await submit(form);
+
+    const put = ui.calls.find((call) => call.method === 'PUT' && call.path === '/api/v1/ops/mail');
+    assert.ok(put, 'PUT /api/v1/ops/mail missing');
+    assert.deepEqual(put.body, { from: 'Chiga <access@chiga.app>', apiKey: 're_test_key' });
+    assert.equal(put.csrf, 'platform-csrf');
+    assert.equal(ctx.refreshes, 1);
+    assert.doesNotMatch(text(node), /re_test_key/);
+
+    press(node, 'Clear saved settings');
+    await settle(ui.window);
+    const del = ui.calls.find((call) => call.method === 'DELETE' && call.path === '/api/v1/ops/mail');
+    assert.ok(del, 'DELETE /api/v1/ops/mail missing');
+    assert.equal(del.csrf, 'platform-csrf');
+
+    const testPanel = panel(node, 'Test email');
+    assert.ok(testPanel, 'test email panel missing');
+    testPanel.querySelector('input.inline-input').value = 'owner@adomnsuo.gh';
+    press(testPanel, 'Send test email');
+    await settle(ui.window);
+    const testCall = ui.calls.find((call) => call.path === '/api/v1/ops/mail/test');
+    assert.ok(testCall, 'POST /api/v1/ops/mail/test missing');
+    assert.deepEqual(testCall.body, { to: 'owner@adomnsuo.gh' });
+    assert.equal(testCall.csrf, 'platform-csrf');
+    assert.match(text(node.querySelector('.screen-feedback')), /Test email sent · Dev sink/);
+});

@@ -9402,6 +9402,130 @@
         return screen;
     }
 
+    async function renderPlatformMail(ctx) {
+        const data = await platformApi('/mail');
+        const screen = el('div', 'screen');
+        const feedback = feedbackBox();
+        const modeLabels = { resend: 'Resend', sink: 'Dev sink', off: 'Off' };
+        const sourceLabels = {
+            platform: 'Platform',
+            environment: 'Environment',
+            sink: 'Dev sink',
+            off: 'Off',
+        };
+        const fromSourceLabels = {
+            platform: 'Platform',
+            environment: 'Environment',
+            default: 'Default',
+        };
+        const modeLabel = modeLabels[data.mode] ?? 'Off';
+        const sourceLabel = sourceLabels[data.source] ?? 'Off';
+        const fromSourceLabel = fromSourceLabels[data.fromSource] ?? 'Default';
+
+        screen.append(pageSubtitle('Access mail · verification codes and password reset'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(feedback);
+        screen.append(stats([
+            { label: 'Mode', value: modeLabel, note: data.ready ? 'Ready' : 'Off' },
+            { label: 'Credential', value: sourceLabel },
+            { label: 'Sender', value: data.from || '—', note: fromSourceLabel },
+            {
+                label: 'Saved',
+                value: data.saved ? platformTenantDate(data.updatedAt) : '—',
+                note: data.updatedBy || '',
+            },
+        ]));
+
+        const statusPanel = panel('Access mail', {
+            note: 'Used for email verification and password reset · a saved key takes priority over the deploy settings',
+        });
+        statusPanel.append(kv([
+            { label: 'Mode', value: modeLabel },
+            { label: 'Credential', value: sourceLabel },
+            { label: 'Sender', value: data.from || '—' },
+            { label: 'Sender from', value: fromSourceLabel },
+            { label: 'Saved', value: data.saved ? platformTenantDate(data.updatedAt) : '—' },
+            { label: 'Saved by', value: data.updatedBy || '—' },
+        ]));
+        screen.append(statusPanel);
+
+        const settingsPanel = panel('Delivery settings', {
+            note: 'Stored on the platform · the provider key is never shown again',
+        });
+        const form = detailsForm('Mail settings', 'Save settings', feedback, async (controls) => {
+            await platformApi('/mail', {
+                method: 'PUT',
+                csrf: ctx.platformCsrf,
+                body: {
+                    from: controls.from.value.trim(),
+                    apiKey: controls.apiKey.value.trim(),
+                },
+            });
+            ctx.refresh();
+        });
+        form.details.open = true;
+        form.field({
+            key: 'from',
+            label: 'Sender',
+            value: data.fromSource === 'default' ? '' : data.from,
+            placeholder: 'Chiga <no-reply@chiga.app>',
+        });
+        form.field({
+            key: 'apiKey',
+            label: 'Provider key',
+            type: 'password',
+            placeholder: data.source === 'platform'
+                ? 'Saved · leave blank to keep'
+                : 'Paste the Resend key',
+        });
+        settingsPanel.append(form.details);
+        if (data.saved) {
+            const clear = button('Clear saved settings', 'btn', () => {});
+            clear.addEventListener('click', actionRunner(clear, feedback, async () => {
+                await platformApi('/mail', {
+                    method: 'DELETE',
+                    csrf: ctx.platformCsrf,
+                });
+                ctx.refresh();
+            }));
+            const clearRow = el('div', 'action-row');
+            clearRow.append(clear);
+            settingsPanel.append(clearRow);
+        }
+        screen.append(settingsPanel);
+
+        const testPanel = panel('Test email', {
+            note: 'Sends one message with the current delivery settings',
+        });
+        const testRow = el('div', 'action-row');
+        const toField = fieldControl({
+            key: 'to',
+            label: 'Send test to',
+            placeholder: 'owner@adomnsuo.gh',
+        });
+        const testButton = button('Send test email', 'btn btn-primary', () => {});
+        testButton.addEventListener('click', actionRunner(testButton, feedback, async () => {
+            const to = toField.control.value.trim();
+            if (!to) {
+                throw new Error('Mail · recipient required');
+            }
+            const result = await platformApi('/mail/test', {
+                method: 'POST',
+                csrf: ctx.platformCsrf,
+                body: { to },
+            });
+            feedback.hidden = false;
+            feedback.replaceChildren(
+                el('span', 'message-text', `Test email sent · ${modeLabels[result?.mode] ?? modeLabel}`),
+            );
+        }));
+        testRow.append(toField.wrap, testButton);
+        testPanel.append(testRow);
+        screen.append(testPanel);
+
+        return screen;
+    }
+
     async function renderPlatformHealth(ctx) {
         const data = await platformApi('/health');
         const screen = el('div', 'screen');
@@ -9708,6 +9832,7 @@
         'Telemetry': renderPlatformTelemetry,
         'Backup': renderPlatformBackup,
         'Verification': renderPlatformVerification,
+        'Mail': renderPlatformMail,
     };
 
     async function mount(surface, ctx) {

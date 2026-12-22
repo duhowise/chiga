@@ -5756,3 +5756,64 @@ remaining CLI/API until those routes are auth-gated.
 - **Evidence:** local gates: jsdom 31/31, UI contract PASS, copy audit 1292
   state words · 143 refusal literals · 0 findings, `node --check` on `app.js`
   and `sw.js`; `sw.js` cache `chiga-shell-v11`.
+
+## CHIGA-D-136 · The platform operator configures access mail
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** access mail credentials could only be set as deploy secrets
+  (`RESEND_API_KEY`, `MAIL_FROM`), so turning mail on, rotating the key or
+  changing the sender needed a repository secret change and a redeploy, and
+  no platform screen could do it. The operator said it has to be configurable
+  by the platform operator.
+- **Decision:**
+  - The platform rail gains `Mail` (`renderPlatformMail`): delivery status
+    (mode, credential source, sender, saved by/at), a settings form (`Sender`,
+    `Provider key` — write-only), `Clear saved settings`, and a `Test email`
+    panel (`Send test to`, `Send test email`).
+  - Worker routes, platform session + CSRF: `GET /api/v1/ops/mail` returns
+    `MailSettingsResponse { mode, ready, source, from, fromSource, saved,
+    updatedAt, updatedBy }`; `PUT /api/v1/ops/mail` takes
+    `MailSettingsRequest { from, apiKey? }` (a blank key keeps the saved one;
+    the sender needs `@`, the key is at most 512 characters), stores
+    `ops:mail:settings` in the `OPS` KV namespace and returns the status;
+    `DELETE /api/v1/ops/mail` removes the saved settings; `POST
+    /api/v1/ops/mail/test` sends one `Chiga · Test email` with the effective
+    settings. The key is never returned in a response, and `updatedBy` records
+    the operator login.
+  - `Mailer` resolves precedence platform settings → env `RESEND_API_KEY` /
+    `MAIL_FROM` → dev sink → off; the readiness checks in the access routes
+    are async. Refusals: `Mail · unreadable`, `Mail · sender required`,
+    `Mail · sender invalid`, `Mail · key required`, `Mail · key invalid`,
+    `Mail · recipient required`, `Mail · recipient invalid`,
+    `Mail · not saved`, `Mail · not cleared`, `Mail · not available`,
+    `Mail · not sent`.
+  - The repository secrets stay as a fallback; the `Mail` screen is the
+    primary configuration (worker contract and production runbook updated).
+- **Evidence:** xUnit 191/191; jsdom 33/33 (new platform Mail test: status,
+  save sender and key, clear, test email; shell service worker guard); UI
+  contract PASS (296 routes · 71 rail items · 52 `SCREENS` · 128 body keys
+  against 260 `*Request` fields); copy audit 1302 state words · 152 refusal
+  literals · 0 findings; `smoke-ops` PASS including the platform mail settings
+  section (key write-only, validation refusals, mode switch, test email in the
+  dev sink).
+
+## CHIGA-D-137 · Access-window refresh no longer blocks shell activation
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** after `chiga-shell-v11` deployed, a `/platform` window with the
+  old shell active and the new worker installing got stuck at `Loading`:
+  `activate` awaited `client.navigate(client.url)` inside `event.waitUntil`,
+  so activation waited for the navigation while the navigation waited for
+  activation.
+- **Decision:** `chiga-shell-v12` starts the access-window navigation without
+  awaiting the promise (`void client.navigate(client.url).catch(() => {})`);
+  cache cleanup and `clients.claim()` still complete inside `activate` and
+  `install` still calls `skipWaiting()`. `tests/ui/shell-sw.test.mjs` guards
+  the source against an awaited navigate and pins `skipWaiting`, the
+  non-blocking navigate and the network-first fetch.
+- **Evidence:** reproduced locally with the exact production `sw.js` against a
+  v10 cache-first shell (the page hung at `Loading`); the fixed worker
+  activated, cleared the old cache, refreshed `/platform` and loaded the new
+  shell (load count 1 → 3); jsdom 33/33; `node --check` on `sw.js`.

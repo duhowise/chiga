@@ -907,6 +907,106 @@ async function main() {
     'platform cleared check');
   console.log('PASS sweep resolves paid bill, told recall and wiped handset');
 
+  // Access mail settings (CHIGA-D-136): the platform operator sets the sender
+  // and Resend key from the platform; the key is write-only.
+  const mailUnauthed = await call(base, '/api/v1/ops/mail');
+  assertState(mailUnauthed, 401, 'Platform · signed out', 'mail settings without session');
+  const mailInitial = await call(base, '/api/v1/ops/mail', { session: platform });
+  assertEqual(mailInitial.status, 200, 'mail settings status');
+  assertEqual(mailInitial.body.mode, 'sink', 'mail initial mode');
+  assertEqual(mailInitial.body.source, 'sink', 'mail initial source');
+  assertEqual(mailInitial.body.saved, false, 'mail initial saved');
+  const mailNoCsrf = await call(base, '/api/v1/ops/mail', {
+    method: 'PUT',
+    session: platform,
+    body: { from: 'Chiga <no-reply@chiga.app>', apiKey: 're_test_key' },
+  });
+  assertState(mailNoCsrf, 403, 'Platform · not permitted', 'mail save without csrf');
+  const mailNoSender = await call(base, '/api/v1/ops/mail', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { from: '' },
+  });
+  assertState(mailNoSender, 422, 'Mail · sender required', 'mail save without sender');
+  const mailBadSender = await call(base, '/api/v1/ops/mail', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { from: 'not a sender' },
+  });
+  assertState(mailBadSender, 422, 'Mail · sender invalid', 'mail save with bad sender');
+  const mailNoKey = await call(base, '/api/v1/ops/mail', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { from: 'Chiga <no-reply@chiga.app>' },
+  });
+  assertState(mailNoKey, 422, 'Mail · key required', 'mail save without key');
+  const mailSecret = 're_test_key_123';
+  const mailSaved = await call(base, '/api/v1/ops/mail', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { from: 'Chiga <no-reply@chiga.app>', apiKey: mailSecret },
+  });
+  assertEqual(mailSaved.status, 200, 'mail save status');
+  assertEqual(mailSaved.body.mode, 'resend', 'mail saved mode');
+  assertEqual(mailSaved.body.source, 'platform', 'mail saved source');
+  assertEqual(mailSaved.body.from, 'Chiga <no-reply@chiga.app>', 'mail saved sender');
+  assertEqual(mailSaved.body.fromSource, 'platform', 'mail saved sender source');
+  assertEqual(mailSaved.body.saved, true, 'mail saved flag');
+  assertEqual(mailSaved.body.updatedBy, PLATFORM_LOGIN, 'mail saved by');
+  assert(!mailSaved.text.includes(mailSecret), 'mail response must not echo the key');
+  const mailKept = await call(base, '/api/v1/ops/mail', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { from: 'Chiga <mail@chiga.app>', apiKey: '' },
+  });
+  assertEqual(mailKept.status, 200, 'mail update status');
+  assertEqual(mailKept.body.from, 'Chiga <mail@chiga.app>', 'mail updated sender');
+  assertEqual(mailKept.body.source, 'platform', 'mail keeps the saved key');
+  const sinkWhileSaved = await call(base, '/api/v1/public/mail-sink');
+  assertEqual(sinkWhileSaved.status, 404, 'mail sink off while a platform key is saved');
+  const mailCleared = await call(base, '/api/v1/ops/mail', {
+    method: 'DELETE',
+    session: platform,
+    csrf: platform.csrf,
+  });
+  assertEqual(mailCleared.status, 200, 'mail clear status');
+  assertEqual(mailCleared.body.mode, 'sink', 'mail cleared mode');
+  assertEqual(mailCleared.body.source, 'sink', 'mail cleared source');
+  assertEqual(mailCleared.body.saved, false, 'mail cleared saved');
+  const mailTestEmpty = await call(base, '/api/v1/ops/mail/test', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { to: '' },
+  });
+  assertState(mailTestEmpty, 422, 'Mail · recipient required', 'mail test without recipient');
+  const mailTestBad = await call(base, '/api/v1/ops/mail/test', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { to: 'not-an-address' },
+  });
+  assertState(mailTestBad, 422, 'Mail · recipient invalid', 'mail test with bad recipient');
+  const mailTest = await call(base, '/api/v1/ops/mail/test', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { to: OWNER_LOGIN },
+  });
+  assertEqual(mailTest.status, 200, 'mail test status');
+  assertEqual(mailTest.body.mode, 'sink', 'mail test mode');
+  assertEqual(mailTest.body.sent, true, 'mail test sent');
+  const mailSink = await call(base, '/api/v1/public/mail-sink');
+  assertEqual(mailSink.status, 200, 'mail sink status');
+  assert((mailSink.body.mails ?? []).some((mail) => mail.to === OWNER_LOGIN
+    && mail.subject === 'Chiga · Test email'), 'mail test must reach the dev sink');
+  console.log('PASS platform mail settings · key write-only · test email');
+
   const tenantHealth = await call(base, tenantRoute('/health'));
   assertEqual(tenantHealth.status, 200, 'tenant health status');
   assertEqual(tenantHealth.body.schema.applied, 29, 'tenant health schema applied');

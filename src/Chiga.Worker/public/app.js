@@ -62,7 +62,7 @@
             pinned: null,
             tabs: ['Tenants', 'Alerts', 'Health', 'Verification'],
             groups: [
-                ['Platform', ['Tenants', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification']],
+                ['Platform', ['Tenants', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification', 'Mail']],
             ],
         },
         rider: {

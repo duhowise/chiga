@@ -292,6 +292,10 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `GET /api/v1/tenants/:tenant/audit/export[?format=json|csv&from=&to=]` | `Reporting.Ledger.Read`; default period `2000-01-01`..today; JSON `AuditExportResponse { exportNo: "AUD-0001", tenant, generatedAt, generatedLabel, from, to, rowCount, checksum, rows }`; `format=csv` returns `text/csv; charset=utf-8` attachment `AUD-0001.csv` with `x-audit-checksum` and `x-audit-rows`; unknown format `422 Audit export · format invalid`; bad period `422 Audit export · period invalid` |
 | `GET /api/v1/ops/backup` | platform operator session read; aggregates every registered tenant's backup summary; `BackupOverviewResponse { asOf, asOfLabel, tenantCount, backupCount, verifiedCount, auditExportCount, retentionSetCount, blockedCount, rows, note }`; row `tenant` (`tenant:{tenant}`), `snapshotLabel` (`format 2 · 97 tables`), `backupLabel`, `restoreLabel`, `auditExportLabel`, `retentionLabel`, `purgeLabel` (`Allowed`/`Withheld`), `state`/`stateLabel` (`Verified`, `Blocked`, `Unverified`, `No backup`), `checks`; note `Restore preserves both identities · blank retention withholds purge` |
 | `POST /api/v1/ops/backup/:tenant/import` | platform operator session + CSRF (`x-csrf-token`) write; body is a `TenantExportPackage` format 2; imports into an empty same-tenant DO only and registers the tenant in `OPS` on success; `TenantImportResult { tenant, sourceTenant, format, tables, rows, importedAt, verified, checks }` with the two fixture-day identity checks; refusals `Backup · unreadable`, `Backup · format invalid`, `Backup · tenant mismatch`, `Backup · newer schema`, `Backup · table missing`, `Backup · table invalid`, `Backup · checksum mismatch`, `Backup · column invalid`, `Backup · row invalid`, `Backup · target not empty`, `Retention · not configured` |
+| `GET /api/v1/ops/mail` | platform operator session read; `MailSettingsResponse { mode, ready, source, from, fromSource, saved, updatedAt, updatedBy }` — `mode` `resend` / `sink` / `off`, `source` `platform` / `environment` / `sink` / `off`, `fromSource` `platform` / `environment` / `default`; the provider key is write-only and never returned |
+| `PUT /api/v1/ops/mail` | platform operator session + CSRF; body `MailSettingsRequest { from, apiKey? }`; trims both; a blank `apiKey` keeps the saved key (or relies on a deploy `RESEND_API_KEY`); `200 MailSettingsResponse` with `saved: true`, `updatedAt`, `updatedBy`; refusals `Mail · unreadable`, `Mail · sender required`, `Mail · sender invalid`, `Mail · key invalid`, `Mail · key required`, `Mail · not saved`; the key is never echoed (`CHIGA-D-136`) |
+| `DELETE /api/v1/ops/mail` | platform operator session + CSRF; removes the saved settings so delivery falls back to deploy variables or the dev sink; `200 MailSettingsResponse`; `Mail · not cleared` |
+| `POST /api/v1/ops/mail/test` | platform operator session + CSRF; body `MailTestRequest { to }`; sends one `Chiga · Test email` with the effective settings; `200 MailTestResponse { to, mode, sent: true }`; off `503 Mail · not available`; provider refused `502 Mail · not sent`; `Mail · recipient required` / `Mail · recipient invalid` / `Mail · unreadable` |
 | `GET /api/v1/tenants/:tenant/configuration/settings` | `Configuration.Settings.Read`; returns `{ items: SettingResponse[] }` ordered by key and effective date |
 | `GET /api/v1/tenants/:tenant/configuration/settings/:key[?as_of=yyyy-MM-dd]` | `Configuration.Settings.Read`; row in force at `as_of` (today when omitted); `404 Settings · not found` when none is in force |
 | `PUT /api/v1/tenants/:tenant/configuration/settings/:key` | `Configuration.Settings.Write` + CSRF; body `{ value, effectiveFrom }`; `200 SettingResponse`; same key + date corrects the row in place; blank value is valid |
@@ -417,7 +421,10 @@ client response. `Mailer.Mode` picks `resend` (`RESEND_API_KEY` secret;
 `MAIL_FROM` optional, defaults to `Chiga <onboarding@resend.dev>`), `sink`
 (`CHIGA_MAIL_SINK=true` in local `wrangler.jsonc` only; messages land in
 `OPS` KV under `mail:sink:<ms>:<id>` for `GET /api/v1/public/mail-sink`), or
-`off`. With mail off, `GET .../access/email` still answers with
+`off`. Precedence (CHIGA-D-136): a key saved by the platform operator under
+`OPS` KV `ops:mail:settings` wins over `RESEND_API_KEY`; the saved sender wins
+over `MAIL_FROM`, which wins over the default; then the dev sink, else off.
+With mail off, `GET .../access/email` still answers with
 `mailReady: false`; the send routes refuse `503 Mail · not available`.
 `POST .../access/email` for an address already verified sends no second mail;
 a reset revokes every session for the user and clears the sign-in lockout.
@@ -435,6 +442,8 @@ unset (`--var CHIGA_FIXTURE_LOAD:false`). The W6-02/W6-03/W6-04 platform ops rou
 (`GET /api/v1/ops/health`, `GET /api/v1/ops/alerts`, `GET /api/v1/ops/errors`,
 `GET /api/v1/ops/telemetry`, `GET /api/v1/ops/backup`,
 `POST /api/v1/ops/backup/:tenant/import`,
+`GET /api/v1/ops/mail`, `PUT /api/v1/ops/mail`, `DELETE /api/v1/ops/mail`,
+`POST /api/v1/ops/mail/test`,
 `GET /api/v1/ops/tenants/:tenant/verification`) and the
 tenant `POST /backup` / `POST /restore` routes are gated by the W6-10 platform
 operator session (`__Host-chiga_platform_session`, OPS KV records
@@ -447,8 +456,10 @@ operator session (`__Host-chiga_platform_session`, OPS KV records
 `PLATFORM_OPERATOR_PASSWORD=platform-local-2026`,
 `PLATFORM_OPERATOR_NAME=Platform Operator`; production must override them.
 Production may additionally set `RESEND_API_KEY` and `MAIL_FROM` (Worker
-secrets) to turn access mail on; without them the send routes answer
-`503 Mail · not available` and the dev sink stays off.
+secrets); the platform operator can also save the provider key and sender
+from the platform `Mail` screen (`PUT /api/v1/ops/mail`), which takes priority
+over the deploy variables. Without a saved key or the secrets the send routes
+answer `503 Mail · not available` and the dev sink stays off.
 Platform reads carry no amount, cost, customer or rider name, and import is the
 mutating one (it registers the tenant in `OPS`). Shop access routes above are
 session- and permission-gated now. The W1-01 configuration routes are likewise
@@ -2819,7 +2830,7 @@ header and tables are unchanged and the compact pieces are not rendered.
   URL and the route reads no shop's branding. After “Open the shop” the
   wizard redirects to `/login?tenant=<new code>&created=1`.
 
-`sw.js` cache name is `chiga-shell-v11`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v12`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 

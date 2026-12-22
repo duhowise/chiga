@@ -69,6 +69,11 @@ public sealed record ResendMailRequest(
 [JsonSerializable(typeof(PlatformTenantListResponse))]
 [JsonSerializable(typeof(ClientErrorRequest))]
 [JsonSerializable(typeof(ResendMailRequest))]
+[JsonSerializable(typeof(MailSettingsRequest))]
+[JsonSerializable(typeof(MailSettingsRecord))]
+[JsonSerializable(typeof(MailSettingsResponse))]
+[JsonSerializable(typeof(MailTestRequest))]
+[JsonSerializable(typeof(MailTestResponse))]
 [JsonSerializable(typeof(ApiError))]
 internal partial class WorkerJsonContext : JsonSerializerContext;
 
@@ -185,6 +190,10 @@ public sealed class Worker : WorkerEntrypoint
         .Get("/api/v1/ops/errors", ctx => GuardedOpsAsync(ctx, () => ServeOpsErrorsAsync(ctx)))
         .Get("/api/v1/ops/telemetry", ctx => GuardedOpsAsync(ctx, () => ServeOpsTelemetryAsync(ctx)))
         .Get("/api/v1/ops/backup", ctx => GuardedOpsAsync(ctx, () => ServeOpsBackupAsync(ctx)))
+        .Get("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => ServeOpsMailAsync(ctx)))
+        .Put("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => SaveOpsMailAsync(ctx), requireCsrf: true))
+        .Delete("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => ClearOpsMailAsync(ctx), requireCsrf: true))
+        .Post("/api/v1/ops/mail/test", ctx => GuardedOpsAsync(ctx, () => ServeOpsMailTestAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
         .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx)))
         .Get("/api/v1/ops/tenants/:tenant/verification", ctx => GuardedOpsAsync(ctx, () => ServeOpsVerificationAsync(ctx)))
@@ -802,7 +811,7 @@ public sealed class Worker : WorkerEntrypoint
 
     private static async Task<CfResponse> ServeAccessEmailAsync(CfRouteContext ctx, string action)
     {
-        var mailReady = Mailer.Ready(ctx.Env);
+        var mailReady = await Mailer.ReadyAsync(ctx.Env);
         if (action == "request" && !mailReady)
         {
             return AccessMailRefuse(503, "Mail · not available");
@@ -839,7 +848,7 @@ public sealed class Worker : WorkerEntrypoint
 
     private static async Task<CfResponse> ServeAccessPasswordForgotAsync(CfRouteContext ctx)
     {
-        if (!Mailer.Ready(ctx.Env))
+        if (!await Mailer.ReadyAsync(ctx.Env))
         {
             return AccessMailRefuse(503, "Mail · not available");
         }
@@ -868,7 +877,7 @@ public sealed class Worker : WorkerEntrypoint
 
     private static async Task<CfResponse> ServeMailSinkAsync(CfRouteContext ctx)
     {
-        if (Mailer.Mode(ctx.Env) != "sink")
+        if (await Mailer.ModeAsync(ctx.Env) != "sink")
         {
             return CfResponse.NotFound();
         }
@@ -876,6 +885,136 @@ public sealed class Worker : WorkerEntrypoint
         return CfResponse.Json(
             new MailSinkResponse(mails),
             AccessJsonContext.Default.MailSinkResponse);
+    }
+
+    // Platform operator access mail settings (CHIGA-D-136): the provider key is
+    // write-only, so a read reports the effective mode, where the credential
+    // comes from, the sender and who saved it last — never the key itself.
+    private static async Task<CfResponse> ServeOpsMailAsync(CfRouteContext ctx)
+    {
+        var settings = await Mailer.ReadAsync(ctx.Env);
+        return CfResponse.Json(settings, WorkerJsonContext.Default.MailSettingsResponse);
+    }
+
+    private static async Task<CfResponse> SaveOpsMailAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        MailSettingsRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body, WorkerJsonContext.Default.MailSettingsRequest);
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Mail · unreadable");
+        }
+        var from = (payload?.From ?? string.Empty).Trim();
+        if (from.Length == 0)
+        {
+            return PlatformRefuse(422, "Mail · sender required");
+        }
+        if (from.Length > 200
+            || from.Contains('\n')
+            || from.Contains('\r')
+            || !from.Contains('@'))
+        {
+            return PlatformRefuse(422, "Mail · sender invalid");
+        }
+        var suppliedKey = (payload?.ApiKey ?? string.Empty).Trim();
+        if (suppliedKey.Length > 512 || suppliedKey.Contains('\n') || suppliedKey.Contains('\r'))
+        {
+            return PlatformRefuse(422, "Mail · key invalid");
+        }
+        var existing = await Mailer.LoadSettingsAsync(ctx.Env);
+        var storedKey = suppliedKey.Length > 0
+            ? suppliedKey
+            : (existing?.ApiKey ?? string.Empty).Trim();
+        if (storedKey.Length == 0
+            && string.IsNullOrWhiteSpace(ctx.Env.TryGetVar(Mailer.ResendKeyVar)))
+        {
+            return PlatformRefuse(422, "Mail · key required");
+        }
+        var record = new MailSettingsRecord
+        {
+            From = from,
+            ApiKey = storedKey,
+            UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            UpdatedBy = session.Login,
+        };
+        try
+        {
+            await Mailer.SaveSettingsAsync(ctx.Env, record);
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Mail · not saved");
+        }
+        var settings = await Mailer.ReadAsync(ctx.Env);
+        return CfResponse.Json(settings, WorkerJsonContext.Default.MailSettingsResponse);
+    }
+
+    private static async Task<CfResponse> ClearOpsMailAsync(CfRouteContext ctx)
+    {
+        try
+        {
+            await Mailer.ClearSettingsAsync(ctx.Env);
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Mail · not cleared");
+        }
+        var settings = await Mailer.ReadAsync(ctx.Env);
+        return CfResponse.Json(settings, WorkerJsonContext.Default.MailSettingsResponse);
+    }
+
+    private static async Task<CfResponse> ServeOpsMailTestAsync(CfRouteContext ctx)
+    {
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        MailTestRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body, WorkerJsonContext.Default.MailTestRequest);
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Mail · unreadable");
+        }
+        var to = (payload?.To ?? string.Empty).Trim();
+        if (to.Length == 0)
+        {
+            return PlatformRefuse(422, "Mail · recipient required");
+        }
+        if (to.Length > 254
+            || to.Contains(' ')
+            || to.Contains('\t')
+            || to.Contains('\n')
+            || to.Contains('\r')
+            || !to.Contains('@'))
+        {
+            return PlatformRefuse(422, "Mail · recipient invalid");
+        }
+        var settings = await Mailer.ReadAsync(ctx.Env);
+        if (!settings.Ready)
+        {
+            return PlatformRefuse(503, "Mail · not available");
+        }
+        var sent = await Mailer.SendAsync(
+            ctx.Env,
+            new AccessMailMessage(to, "Chiga · Test email", "Chiga access mail test."));
+        if (!sent)
+        {
+            return PlatformRefuse(502, "Mail · not sent");
+        }
+        return CfResponse.Json(
+            new MailTestResponse(to, settings.Mode, true),
+            WorkerJsonContext.Default.MailTestResponse);
     }
 
     private static string NormalizeClientKind(string? kind)

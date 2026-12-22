@@ -236,11 +236,16 @@ by the cron.
   and wrong passwords (`429 Credentials · locked` once locked).
 - Rotate the platform operator credential by updating the secret, redeploying
   and signing out existing platform sessions (`POST /api/v1/ops/sign-out`).
-- Access mail (CHIGA-D-132): set optional repository secrets `RESEND_API_KEY`
-  and `MAIL_FROM` (a sender on a domain verified in Resend). The deploy script
-  adds them to the Worker secrets file when present. Without `RESEND_API_KEY`
-  the send routes answer `503 Mail · not available` and the dev sink stays
-  off; local `wrangler.jsonc` sets `CHIGA_MAIL_SINK=true` so
+- Access mail (CHIGA-D-132 · CHIGA-D-136): the platform operator configures
+  delivery from the platform `Mail` screen — sender (`from`) and the Resend
+  provider key (`PUT /api/v1/ops/mail`, stored in OPS KV `ops:mail:settings`;
+  the key is write-only and never returned; `DELETE` clears it and
+  `POST /api/v1/ops/mail/test` sends a test message). A saved key takes
+  priority over the deploy variables; repository secrets `RESEND_API_KEY`
+  and `MAIL_FROM` (a sender on a domain verified in Resend) still work as a
+  fallback and the deploy script adds them to the Worker secrets file when
+  present. Without a saved key or `RESEND_API_KEY` the send routes answer
+  `503 Mail · not available` and the dev sink stays off; local `wrangler.jsonc` sets `CHIGA_MAIL_SINK=true` so
   `GET /api/v1/public/mail-sink` returns recent mails for smoke runs — the
   route is `404` in production. Codes live hashed in `tenant_meta`
   (`access.email.<userId>`, `access.reset.<sha256(login)>`), 6 digits,

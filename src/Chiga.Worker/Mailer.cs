@@ -7,11 +7,14 @@ using SharpFlare.Bindings;
 namespace Chiga.Worker;
 
 /// <summary>
-/// Outbound access mail (CHIGA-D-132). With RESEND_API_KEY set, mail goes
-/// through the Resend HTTPS API; without it the dev sink writes the message
-/// into the OPS KV namespace, where only the dev-only mail-sink route can
-/// read it. Production sets the key and never enables the sink, so the sink
-/// route answers 404 there.
+/// Outbound access mail (CHIGA-D-132, CHIGA-D-136). The platform operator can
+/// save a Resend key and sender from the platform Mail screen (OPS KV
+/// `ops:mail:settings`); a saved key takes priority over the deploy variables
+/// RESEND_API_KEY / MAIL_FROM, then the dev sink (CHIGA_MAIL_SINK=true) writes
+/// the message into the OPS KV namespace where only the dev-only mail-sink
+/// route can read it. Production never enables the sink, so the sink route
+/// answers 404 there. The saved key is write-only: it never leaves the Worker
+/// in a response.
 /// </summary>
 internal static class Mailer
 {
@@ -19,36 +22,114 @@ internal static class Mailer
     public const string MailFromVar = "MAIL_FROM";
     public const string SinkVar = "CHIGA_MAIL_SINK";
     public const string SinkPrefix = "mail:sink:";
+    public const string SettingsKey = "ops:mail:settings";
     public const string DefaultFrom = "Chiga <onboarding@resend.dev>";
     private const string OpsBinding = "OPS";
     private const string ResendEndpoint = "https://api.resend.com/emails";
 
-    public static string Mode(CfEnv env)
+    private sealed record Runtime(string Mode, string Key, string From);
+
+    public static async Task<MailSettingsResponse> ReadAsync(CfEnv env)
     {
-        var key = env.TryGetVar(ResendKeyVar);
-        if (!string.IsNullOrWhiteSpace(key))
-        {
-            return "resend";
-        }
-        var sink = env.TryGetVar(SinkVar);
-        return string.Equals(sink, "true", StringComparison.OrdinalIgnoreCase) ? "sink" : "off";
+        var stored = await LoadSettingsAsync(env);
+        var storedKey = Clean(stored?.ApiKey);
+        var envKey = Clean(env.TryGetVar(ResendKeyVar));
+        var storedFrom = Clean(stored?.From);
+        var envFrom = Clean(env.TryGetVar(MailFromVar));
+        var sink = SinkEnabled(env);
+
+        var key = storedKey.Length > 0 ? storedKey : envKey;
+        var source = storedKey.Length > 0
+            ? "platform"
+            : envKey.Length > 0 ? "environment" : sink ? "sink" : "off";
+        var mode = key.Length > 0 ? "resend" : sink ? "sink" : "off";
+        var from = storedFrom.Length > 0
+            ? storedFrom
+            : envFrom.Length > 0 ? envFrom : DefaultFrom;
+        var fromSource = storedFrom.Length > 0
+            ? "platform"
+            : envFrom.Length > 0 ? "environment" : "default";
+
+        return new MailSettingsResponse(
+            mode,
+            mode != "off",
+            source,
+            from,
+            fromSource,
+            stored is not null,
+            stored?.UpdatedAt ?? string.Empty,
+            stored?.UpdatedBy ?? string.Empty);
     }
 
-    public static bool Ready(CfEnv env) => Mode(env) != "off";
+    public static async Task<string> ModeAsync(CfEnv env) => (await ResolveAsync(env)).Mode;
+
+    public static async Task<bool> ReadyAsync(CfEnv env) => (await ResolveAsync(env)).Mode != "off";
 
     public static async Task<bool> SendAsync(CfEnv env, AccessMailMessage mail)
     {
-        var mode = Mode(env);
-        if (mode == "resend")
+        var runtime = await ResolveAsync(env);
+        if (runtime.Mode == "resend")
         {
-            return await SendResendAsync(env, mail);
+            return await SendResendAsync(runtime, mail);
         }
-        if (mode == "sink")
+        if (runtime.Mode == "sink")
         {
             return await WriteSinkAsync(env, mail);
         }
         return false;
     }
+
+    public static async Task<MailSettingsRecord?> LoadSettingsAsync(CfEnv env)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(SettingsKey, null);
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return null;
+            }
+            return JsonSerializer.Deserialize(raw, WorkerJsonContext.Default.MailSettingsRecord);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static async Task SaveSettingsAsync(CfEnv env, MailSettingsRecord record)
+    {
+        using var kv = env.GetKv(OpsBinding);
+        await kv.PutAsync(
+            SettingsKey,
+            JsonSerializer.Serialize(record, WorkerJsonContext.Default.MailSettingsRecord));
+    }
+
+    public static async Task ClearSettingsAsync(CfEnv env)
+    {
+        using var kv = env.GetKv(OpsBinding);
+        await kv.DeleteAsync(SettingsKey);
+    }
+
+    private static async Task<Runtime> ResolveAsync(CfEnv env)
+    {
+        var stored = await LoadSettingsAsync(env);
+        var storedKey = Clean(stored?.ApiKey);
+        var envKey = Clean(env.TryGetVar(ResendKeyVar));
+        var storedFrom = Clean(stored?.From);
+        var envFrom = Clean(env.TryGetVar(MailFromVar));
+        var key = storedKey.Length > 0 ? storedKey : envKey;
+        var from = storedFrom.Length > 0
+            ? storedFrom
+            : envFrom.Length > 0 ? envFrom : DefaultFrom;
+        var mode = key.Length > 0 ? "resend" : SinkEnabled(env) ? "sink" : "off";
+        return new Runtime(mode, key, from);
+    }
+
+    private static bool SinkEnabled(CfEnv env)
+        => string.Equals(env.TryGetVar(SinkVar), "true", StringComparison.OrdinalIgnoreCase);
+
+    private static string Clean(string? value) => (value ?? string.Empty).Trim();
 
     public static async Task<List<AccessMailMessage>> ReadSinkAsync(CfEnv env)
     {
@@ -96,21 +177,19 @@ internal static class Mailer
             .ToList();
     }
 
-    private static async Task<bool> SendResendAsync(CfEnv env, AccessMailMessage mail)
+    private static async Task<bool> SendResendAsync(Runtime runtime, AccessMailMessage mail)
     {
         try
         {
-            var key = env.TryGetVar(ResendKeyVar) ?? string.Empty;
-            var from = env.TryGetVar(MailFromVar);
             var payload = JsonSerializer.Serialize(
                 new ResendMailRequest(
-                    string.IsNullOrWhiteSpace(from) ? DefaultFrom : from!.Trim(),
+                    runtime.From,
                     new List<string> { mail.To },
                     mail.Subject,
                     mail.Text),
                 WorkerJsonContext.Default.ResendMailRequest);
             var headers = new CfHeaders();
-            headers.Set("authorization", "Bearer " + key);
+            headers.Set("authorization", "Bearer " + runtime.Key);
             headers.Set("content-type", "application/json");
             using var response = await CfFetch.FetchAsync(
                 ResendEndpoint,
