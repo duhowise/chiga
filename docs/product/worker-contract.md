@@ -2723,11 +2723,12 @@ header and tables are unchanged and the compact pieces are not rendered.
 
 - a sticky wordmark bar (no menu button — the More tab is the menu) and the
   screen header below it carry the title, shop and date once;
-- a floating pill tab bar: the role's `ROLES[*].tabs` (at most four) with an
-  inline SVG icon above the label, plus a three-dot `More` tab; the rider
-  phone shell keeps its own three text tabs (`Today` · `Stops` · `Cash`);
-  while an input, select or textarea has focus the shell carries `typing` and
-  the pill steps aside for the on-screen keyboard;
+- a floating tab bar (card radius `--radius-card`): the role's
+  `ROLES[*].tabs` (at most four) with an inline SVG icon above the label, plus
+  a three-dot `More` tab, the active tab on `--radius`; the rider phone shell
+  keeps its own three text tabs (`Today` · `Stops` · `Cash`); while an input,
+  select or textarea has focus the shell carries `typing` and the bar steps
+  aside for the on-screen keyboard;
 - `More` opens a sheet (`role="dialog"`, `aria-modal="true"`): X close,
   `Pinned` (the role's pinned screen), `All` with one captioned card per rail
   group (Setup keeps its disclosure), the current screen marked
@@ -2735,16 +2736,18 @@ header and tables are unchanged and the compact pieces are not rendered.
   `inert` while it is open; focus goes to the close button and returns to the
   `More` tab; scrim, X and Escape close it; it opens scrolled to the current
   screen. Icons: `ICONS` (tabs, More, Close) and `GROUP_ICONS` fallbacks;
+  the sheet top, its cards and the bar use `--radius-card`; the close button
+  and Sign out use `--radius` (CHIGA-D-126);
 - the shared `toolbar()` adds `‹` / `›` day steps (`aria-label` Previous day /
   Next day) around the business-date input on compact screens;
 - the content is laid out for a thumb: two-column stat cards, `.data-table`
   tables as stacked cards (every `td` carries `data-label` from its column,
   stamped by `table()` in `screens.js`), 44px controls and 16px input text
   (no iOS zoom on focus), full-width fields, wrapping status strip, safe-area
-  padding under the pill;
+  padding under the bar;
 - `/login` shows the sign-in card first and the shop card second.
 
-`sw.js` cache name is `chiga-shell-v5`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v6`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 

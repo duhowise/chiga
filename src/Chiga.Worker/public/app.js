@@ -443,7 +443,7 @@
 
     // The compact shell (CHIGA-D-122 · CHIGA-D-124). Below 1024px the desktop
     // rail is not rendered at all. The role's top screens sit in a floating
-    // pill tab bar with icons; the three-dot More tab opens a sheet that lists
+    // tab bar with icons; the three-dot More tab opens a sheet that lists
     // the rest of the functions by group (pinned first) — the phone pattern
     // Teams uses. render() decides from compactShell(); the breakpoint listener
     // re-renders, so both layouts follow the viewport.

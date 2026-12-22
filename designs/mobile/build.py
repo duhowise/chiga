@@ -5,7 +5,7 @@ frames for the NsuoSika PWA (CHIGA-D-122).
 Four 390 x 844 phone frames, laid out left to right on one page:
 
    01 · Overview · phone      the owner's day on a phone: sticky top bar, stats
-                              in two columns, panel rows as cards, pill tabs
+                              in two columns, panel rows as cards, tab bar
    02 · More sheet            the More tab's list of every function, Pinned + All
    03 · Day close · cards     a table screen in stacked-card mode
    04 · Access · phone        sign-in first, shop card second
@@ -104,16 +104,16 @@ def phone_topbar(parent: int) -> None:
 
 
 def bottom_tabs(parent: int, active: str, tabs: list[str]) -> None:
-    """The floating pill tab bar: icon above a small label, four tabs + More."""
+    """The floating tab bar: icon above a small label, four tabs + More."""
     x, y, w, h = 10, H - 76, W - 20, 66
-    rect(parent, x, y, w, h, BG, 33, BORDER, name="tab pill")
+    rect(parent, x, y, w, h, BG, 8, BORDER, name="tab bar")
     slot = (w - 12) / len(tabs)
     for index, tab in enumerate(tabs):
         sx = int(x + 6 + index * slot)
         cy = y + 6
         glyph = PRIMARY_FG if tab == active else MUTED_FG
         if tab == active:
-            rect(parent, sx + 3, cy, int(slot) - 6, 54, PRIMARY, 27, name="tab active")
+            rect(parent, sx + 3, cy, int(slot) - 6, 54, PRIMARY, 4, name="tab active")
         cx = int(sx + slot / 2)
         if tab == "More":
             for k in (-6, 0, 6):
@@ -187,8 +187,8 @@ bottom_tabs(overview, "Overview", ["Overview", "Approvals", "Debtors", "Day clos
 menu = frame("02 · More sheet", W + 40, 0)
 rect(menu, 0, 0, W, H, BORDER, name="scrim")
 sheet_y = 40
-rect(menu, 0, sheet_y, W, H - sheet_y + 16, BG, 16, name="sheet")
-rect(menu, 16, sheet_y + 16, 40, 40, BG, 20, BORDER, name="close button")
+rect(menu, 0, sheet_y, W, H - sheet_y + 16, BG, 8, name="sheet")
+rect(menu, 16, sheet_y + 16, 40, 40, BG, 4, BORDER, name="close button")
 text(menu, 30, sheet_y + 24, "✕", 15, 500)
 text(menu, 150, sheet_y + 22, "More", 17, 600)
 
@@ -201,12 +201,12 @@ def sheet_row(parent: int, y: int, label: str, active: bool = False) -> None:
 
 
 text(menu, 20, sheet_y + 72, "PINNED", 10, 600, MUTED_FG)
-rect(menu, 16, sheet_y + 88, W - 32, 50, BG, 12, BORDER, name="pinned card")
+rect(menu, 16, sheet_y + 88, W - 32, 50, BG, 8, BORDER, name="pinned card")
 sheet_row(menu, sheet_y + 88, "Approvals")
 
 text(menu, 20, sheet_y + 156, "ALL", 10, 600, MUTED_FG)
 text(menu, 20, sheet_y + 180, "MONEY", 9, 600, MUTED_FG)
-rect(menu, 16, sheet_y + 196, W - 32, 300, BG, 12, BORDER, name="money card")
+rect(menu, 16, sheet_y + 196, W - 32, 300, BG, 8, BORDER, name="money card")
 for index, (label, active) in enumerate([
     ("Overview", True), ("Approvals", False), ("Debtors", False),
     ("Cash book", False), ("Day close", False), ("Reports", False),
@@ -214,12 +214,12 @@ for index, (label, active) in enumerate([
     sheet_row(menu, sheet_y + 196 + index * 50, label, active)
 
 text(menu, 20, sheet_y + 512, "OPERATIONS", 9, 600, MUTED_FG)
-rect(menu, 16, sheet_y + 528, W - 32, 150, BG, 12, BORDER, name="operations card")
+rect(menu, 16, sheet_y + 528, W - 32, 150, BG, 8, BORDER, name="operations card")
 for index, label in enumerate(["Production", "Load-out", "Dispatch"]):
     sheet_row(menu, sheet_y + 528 + index * 50, label)
 
 text(menu, 20, sheet_y + 692, "Not in this role · ledger reports · accountant", 10, 400, MUTED_FG)
-button(menu, 16, sheet_y + 716, W - 32, 48, "Sign out", BG, FG, 14, 12, BORDER)
+button(menu, 16, sheet_y + 716, W - 32, 48, "Sign out", BG, FG, 14, 4, BORDER)
 
 # --------------------------------------------------------------------------- 3
 day_close = frame("03 · Day close · cards", (W + 40) * 2, 0)

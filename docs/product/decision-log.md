@@ -5403,3 +5403,34 @@ remaining CLI/API until those routes are auth-gated.
   1,495.00`, `On credit + 240.00`, `Unsold stock returned + 540.00`,
   `Variance · short + 85.00`, `Value loaded out 6,240.00 = 6,240.00` on one
   line, no horizontal overflow; jsdom 24/24.
+
+## CHIGA-D-126 · Compact shell corners follow the shared radius tokens
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator looked at the floating More tab bar and asked
+  whether its curvature should follow the radius shared across the app — it
+  looked "too curved and different from the general design". The floating
+  bar was a 999px pill and the active tab a 999px pill; the More sheet used
+  16px top corners, its cards 12px, the close button a 20px circle and Sign
+  out 12px — all values introduced in CHIGA-D-124 that are not part of the
+  stylesheet's radius system (`--radius: 4px` for controls, `--radius-card:
+  8px` for cards and surfaces; the rider shell's phone tabs already used
+  `--radius`).
+- **Decision:** every corner in the compact shell now comes from the two
+  shared tokens:
+  - floating tab bar `var(--radius-card)` (8px); tab highlight
+    `var(--radius)` (4px);
+  - More sheet top corners `var(--radius-card)`; its cards
+    `var(--radius-card)`; close button and Sign out `var(--radius)`.
+  The only literal left in the stylesheet is `border-radius: 0` on one
+  reset. FigCraft frames 01 and 02 were rebuilt with the same radii
+  (bar 8, active tab 4, sheet 8, close 4, cards 8, Sign out 4) and the
+  "pill" wording in comments and `worker-contract.md` was dropped.
+  `sw.js` cache name `chiga-shell-v6`.
+- **Evidence:** local preview (mocked API, 312 CSS px): `--radius: 4px`,
+  `--radius-card: 8px`; `.phone-tabs` border-radius `8px` (bar 292 × 66),
+  `.phone-tab` and the current tab `4px`; More open: `.more-sheet` `8px 8px
+  0 0`, `.more-close` `4px`, `.more-card` `8px`, `.more-signout` `4px`;
+  `grep border-radius` finds no literal other than 0; jsdom 24/24, contract
+  PASS.

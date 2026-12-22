@@ -1635,15 +1635,18 @@ textarea:focus-visible {
     }
 }
 
-/* Mobile-first shell and phone layout (CHIGA-D-122 · CHIGA-D-124) ----------
+/* Mobile-first shell and phone layout (CHIGA-D-122 · CHIGA-D-124 · CHIGA-D-126) ----------
  *
  * The design frames are designs/mobile/nsuosika-mobile.figcraft (390 x 844):
  * 01 Overview, 02 More sheet, 03 Day close cards, 04 Access. Below 1024px the
  * compact shell renders instead of the rail: a sticky wordmark bar, a floating
- * pill tab bar with icons (four role tabs + the three-dot More), and a More
+ * tab bar with icons (four role tabs + the three-dot More), and a More
  * sheet that lists the rest of the functions by group. The content is laid
  * out for a thumb: two-column stats, tables as stacked cards, 44px targets and
  * 16px inputs (no iOS zoom on focus). On desktop the rail is unchanged.
+ * Every corner in the compact shell uses the shared radius tokens:
+ * `--radius-card` (8px) for the tab bar, the More sheet and its cards,
+ * `--radius` (4px) for the tab highlight, the close button and buttons.
  */
 
 .phone-topbar-wordmark {
@@ -1705,7 +1708,7 @@ textarea:focus-visible {
         min-width: 0;
     }
 
-    /* The floating pill tab bar steps aside while the on-screen keyboard is open. */
+    /* The floating tab bar steps aside while the on-screen keyboard is open. */
     .compact-shell.typing .phone-tabs {
         display: none;
     }
@@ -1723,7 +1726,7 @@ textarea:focus-visible {
         margin: 0;
         padding: 6px;
         border: 1px solid var(--border);
-        border-radius: 999px;
+        border-radius: var(--radius-card);
         background: var(--bg);
         box-shadow: 0 8px 24px rgba(9, 9, 11, 0.14);
     }
@@ -1738,7 +1741,7 @@ textarea:focus-visible {
         height: 52px;
         padding: 4px 2px;
         border: 0;
-        border-radius: 999px;
+        border-radius: var(--radius);
         background: transparent;
         color: var(--muted-fg);
         font-size: 10px;
@@ -1795,7 +1798,7 @@ textarea:focus-visible {
         flex-direction: column;
         overflow: hidden;
         background: var(--bg);
-        border-radius: 16px 16px 0 0;
+        border-radius: var(--radius-card) var(--radius-card) 0 0;
         box-shadow: 0 -8px 32px rgba(9, 9, 11, 0.22);
     }
 
@@ -1821,7 +1824,7 @@ textarea:focus-visible {
         height: 40px;
         padding: 0;
         border: 1px solid var(--border);
-        border-radius: 999px;
+        border-radius: var(--radius);
         background: var(--bg);
     }
 
@@ -1847,7 +1850,7 @@ textarea:focus-visible {
         margin-bottom: 6px;
         overflow: hidden;
         border: 1px solid var(--border);
-        border-radius: 12px;
+        border-radius: var(--radius-card);
         background: var(--bg);
     }
 
@@ -1902,7 +1905,7 @@ textarea:focus-visible {
     .more-signout {
         justify-content: center;
         border: 1px solid var(--border);
-        border-radius: 12px;
+        border-radius: var(--radius);
         font-weight: 500;
     }
 
