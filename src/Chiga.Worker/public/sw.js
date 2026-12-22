@@ -1,11 +1,20 @@
 /* Chiga app-shell service worker.
  *
- * Caches the static shell assets only. Every /api, /bff, /connect, /.well-known
- * and /health request bypasses the worker and goes straight to the network; no
- * ledger, customer or auth response is ever written to Cache Storage.
+ * Caches the static shell assets only, and only as the offline fallback: every
+ * request tries the network first so a renamed or rebuilt shell replaces the
+ * cached copy without waiting for a cache version bump. Every /api, /bff,
+ * /connect, /.well-known and /health request bypasses the worker and goes
+ * straight to the network; no ledger, customer or auth response is ever
+ * written to Cache Storage.
+ *
+ * A new worker takes over as soon as it is installed (`skipWaiting`), clears
+ * the previous shell caches and claims its windows. Signed-out access windows
+ * (`/platform`, `/login`, `/setup`) are navigated once so a stale cached
+ * sign-in cannot linger; signed-in windows keep the operator `Reload` strip
+ * and are never reloaded mid-form.
  */
 const CACHE_PREFIX = 'chiga-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v10';
+const CACHE_NAME = CACHE_PREFIX + 'v11';
 
 const PRECACHE = [
     '/',
@@ -19,6 +28,8 @@ const PRECACHE = [
     '/icons/apple-touch-icon.png',
 ];
 
+const ACCESS_PATHS = ['/platform', '/login', '/setup'];
+
 const BYPASS_PREFIXES = ['/api', '/bff', '/connect', '/.well-known', '/health'];
 
 function isBypass(pathname) {
@@ -31,6 +42,7 @@ self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);
         await cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' })));
+        await self.skipWaiting();
     })());
 });
 
@@ -43,6 +55,17 @@ self.addEventListener('activate', (event) => {
                 .map((name) => caches.delete(name)),
         );
         await self.clients.claim();
+        const windows = await self.clients.matchAll({ type: 'window' });
+        await Promise.all(windows.map(async (client) => {
+            try {
+                const pathname = new URL(client.url).pathname;
+                if (ACCESS_PATHS.includes(pathname) && typeof client.navigate === 'function') {
+                    await client.navigate(client.url);
+                }
+            } catch {
+                // Navigating an access window is a convenience, never a condition.
+            }
+        }));
     })());
 });
 
@@ -71,26 +94,31 @@ self.addEventListener('fetch', (event) => {
     if (request.mode === 'navigate') {
         event.respondWith((async () => {
             const cache = await caches.open(CACHE_NAME);
-            const shell = await cache.match('/index.html');
-            if (shell) {
-                return shell;
+            try {
+                const response = await fetch(request);
+                if (response && response.ok) {
+                    cache.put('/index.html', response.clone()).catch(() => {});
+                }
+                return response;
+            } catch {
+                const shell = await cache.match('/index.html');
+                return shell || Response.error();
             }
-            return fetch(request);
         })());
         return;
     }
 
     event.respondWith((async () => {
         const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(request, { ignoreSearch: true });
-        if (cached) {
-            return cached;
+        try {
+            const response = await fetch(request);
+            if (response && response.ok && response.type === 'basic' && !isBypass(url.pathname)) {
+                cache.put(request, response.clone()).catch(() => {});
+            }
+            return response;
+        } catch {
+            const cached = await cache.match(request, { ignoreSearch: true });
+            return cached || Response.error();
         }
-
-        const response = await fetch(request);
-        if (response && response.ok && response.type === 'basic' && !isBypass(url.pathname)) {
-            cache.put(request, response.clone()).catch(() => {});
-        }
-        return response;
     })());
 });

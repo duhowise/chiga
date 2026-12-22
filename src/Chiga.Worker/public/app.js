@@ -16,7 +16,6 @@
             role: 'Owner',
             person: 'Auntie Akos',
             pinned: 'Approvals',
-            withheld: 'ledger reports · accountant',
             tabs: ['Overview', 'Approvals', 'Debtors', 'Day close'],
             groups: [
                 ['Money', ['Overview', 'Approvals', 'Debtors', 'Cash book', 'Statement imports', 'Day close', 'Reports']],
@@ -30,7 +29,6 @@
             role: 'Supervisor',
             person: 'Yaw Mensah',
             pinned: 'Load-out',
-            withheld: 'day close · cash book · limit edits',
             tabs: ['Production', 'Load-out', 'Dispatch', 'Settlement'],
             groups: [
                 ['Operations', ['Production', 'Batches', 'Goods received', 'Replenishment', 'Load-out', 'Dispatch', 'Settlement', 'Stock', 'Devices', 'Consignments']],
@@ -40,7 +38,6 @@
             role: 'QA',
             person: 'Auntie Akos',
             pinned: 'Release queue',
-            withheld: 'load-out · dispatch · money',
             tabs: ['Release queue', 'Batches', 'Production'],
             groups: [
                 ['Quality', ['Release queue', 'Batches']],
@@ -51,7 +48,6 @@
             role: 'Accountant',
             person: 'Comfort Boateng',
             pinned: 'Day close',
-            withheld: 'production · QA actions',
             tabs: ['Day close', 'Cash book', 'Debtors', 'Reports'],
             groups: [
                 ['Money', ['Cash book', 'Returnables', 'Debtors', 'Payables', 'Utilities', 'Day close', 'Period close']],
@@ -64,7 +60,6 @@
             role: 'Platform',
             person: 'Platform Operator',
             pinned: null,
-            withheld: 'shop ledgers · shop users',
             tabs: ['Tenants', 'Alerts', 'Health', 'Verification'],
             groups: [
                 ['Platform', ['Tenants', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification']],
@@ -74,7 +69,6 @@
             role: 'Rider',
             person: 'Musah Ibrahim',
             pinned: 'Today',
-            withheld: 'other trips · prices · limits',
             phone: true,
             groups: [
                 ['Rider', ['Today', 'Stops', 'Cash']],
@@ -342,10 +336,7 @@
         }
 
         const foot = el('div', 'rail-foot');
-        foot.append(
-            el('div', 'rail-withheld', `Not in this role · ${role.withheld}`),
-            button('rail-signout', 'Sign out', 'sign-out', 'sign-out'),
-        );
+        foot.append(button('rail-signout', 'Sign out', 'sign-out', 'sign-out'));
         rail.append(foot);
         return rail;
     }
@@ -629,7 +620,6 @@
             }
             body.append(card);
         }
-        body.append(el('p', 'more-note', `Not in this role · ${role.withheld}`));
         body.append(button('more-item more-signout', 'Sign out', 'sign-out', 'more-signout'));
         sheet.append(body);
         layer.append(sheet);
@@ -2775,10 +2765,19 @@
             return;
         }
 
+        let controlled = navigator.serviceWorker.controller !== null;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
             if (state.reloadRequested) {
                 window.location.reload();
+                return;
             }
+            if (controlled) {
+                // A newly activated worker has claimed the page: offer Reload
+                // rather than reloading an operator mid-form.
+                state.updateAvailable = true;
+                render();
+            }
+            controlled = true;
         });
 
         const register = async () => {

@@ -219,8 +219,7 @@ rect(menu, 16, sheet_y + 528, W - 32, 150, BG, 8, BORDER, name="operations card"
 for index, label in enumerate(["Production", "Load-out", "Dispatch"]):
     sheet_row(menu, sheet_y + 528 + index * 50, label)
 
-text(menu, 20, sheet_y + 692, "Not in this role · ledger reports · accountant", 10, 400, MUTED_FG)
-button(menu, 16, sheet_y + 716, W - 32, 48, "Sign out", BG, FG, 14, 4, BORDER)
+button(menu, 16, sheet_y + 692, W - 32, 48, "Sign out", BG, FG, 14, 4, BORDER)
 
 # --------------------------------------------------------------------------- 3
 day_close = frame("03 · Day close · cards", (W + 40) * 2, 0)

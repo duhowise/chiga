@@ -2759,13 +2759,17 @@ headers and stale `ETag`/`Last-Modified` validators on mutable shell assets,
 adds the origin headers and returns a streaming response.
 
 `sw.js` precaches the nine static shell entries (`/`, `/index.html`, `/app.js`, `/screens.js`,
-`/app.css`, `/manifest.webmanifest`, three icons) and serves cached
-`/index.html` for navigations. `/api`, `/bff`, `/connect`, `/.well-known`,
-`/health` and `/passport` bypass the worker entirely and are never cached. A new worker waits;
-the page shows `Update available` and only the operator's `Reload` posts
-`SKIP_WAITING` and reloads on `controllerchange`. Cache names use the
-`chiga-shell-` prefix and older names are deleted on activate. No ledger data is
-embedded in the shell.
+`/app.css`, `/manifest.webmanifest`, three icons). `/api`, `/bff`, `/connect`,
+`/.well-known`, `/health` and `/passport` bypass the worker entirely and are
+never cached. Navigations and static fetches try the network first and fall
+back to the cached shell only when offline, so a rebuilt shell replaces a
+cached one without waiting for a cache bump. A new worker takes over as soon as
+it installs (`skipWaiting`), deletes the older `chiga-shell-*` caches on
+activate, claims its windows, and navigates open signed-out access windows
+(`/platform`, `/login`, `/setup`) once so a stale sign-in cannot linger;
+signed-in windows show `Update available` and only the operator's `Reload`
+reloads on `controllerchange` (CHIGA-D-135). No ledger data is embedded in the
+shell.
 
 ### Compact shell · phone-first layout (CHIGA-D-122 · CHIGA-D-124 · CHIGA-D-127)
 
@@ -2787,7 +2791,7 @@ header and tables are unchanged and the compact pieces are not rendered.
 - `More` opens a sheet (`role="dialog"`, `aria-modal="true"`): X close,
   `Pinned` (the role's pinned screen), `All` with one captioned card per rail
   group (Setup keeps its disclosure), the current screen marked
-  `aria-current="page"`, the withheld note and Sign out. The main content is
+  `aria-current="page"`, and Sign out. The main content is
   `inert` while it is open; focus goes to the close button and returns to the
   `More` tab; scrim, X and Escape close it; it opens scrolled to the current
   screen. Icons: `ICONS` (tabs, More, Close) and `GROUP_ICONS` fallbacks;
@@ -2815,7 +2819,7 @@ header and tables are unchanged and the compact pieces are not rendered.
   URL and the route reads no shop's branding. After “Open the shop” the
   wizard redirects to `/login?tenant=<new code>&created=1`.
 
-`sw.js` cache name is `chiga-shell-v8`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v11`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 

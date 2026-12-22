@@ -5719,3 +5719,40 @@ remaining CLI/API until those routes are auth-gated.
   (sign-in, prehash, retired-salt upgrade) and smoke-receivables PASS
   against the rebuilt bundle; the regenerated Access frame render shows the
   `Chiga` wordmark, no tagline, and the version line.
+
+## CHIGA-D-134 · No role hint on the rail or More sheet
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator saw `Not in this role · shop ledgers · shop users`
+  on the rail foot and the More sheet and said it does not have to show across
+  screens and may leak which roles and capabilities exist.
+- **Decision:** the rail foot and the More sheet carry only `Sign out`; the
+  per-role `withheld` strings and the `.rail-withheld` / `.more-note` styles
+  are removed from `app.js` / `app.css`. `designs/mobile/build.py` frame 02
+  drops the same line and moves `Sign out` under the Operations card; the
+  frame was re-rendered.
+- **Evidence:** copy audit 1292 state words · 143 refusal literals · 0
+  findings; UI contract PASS; jsdom 31/31; the re-rendered `02 · More sheet`
+  shows `Sign out` directly below the Operations card and no role hint.
+
+## CHIGA-D-135 · A new shell replaces a stale cached one on its own
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** after the CHIGA-D-133 rename, `/platform` still rendered the old
+  brand on a device whose service worker had an old shell active and a newer
+  one waiting: the signed-out access screens rendered no `Reload` strip, and
+  the cache-first fetch handler kept serving the old `index.html` and
+  `screens.js`.
+- **Decision:** `sw.js` cache `chiga-shell-v11` calls `skipWaiting()` in
+  `install`, clears older `chiga-shell-*` caches and claims windows on
+  `activate`, then navigates open signed-out access windows (`/platform`,
+  `/login`, `/setup`) once. Navigations and static fetches are network-first
+  with the cached shell as the offline fallback. Signed-in windows still never
+  reload on their own: `app.js` sets `Update available` when a newly claimed
+  worker raises `controllerchange`, and only the operator's `Reload` reloads
+  (`applyUpdate` falls through to a plain reload when no worker is waiting).
+- **Evidence:** local gates: jsdom 31/31, UI contract PASS, copy audit 1292
+  state words · 143 refusal literals · 0 findings, `node --check` on `app.js`
+  and `sw.js`; `sw.js` cache `chiga-shell-v11`.

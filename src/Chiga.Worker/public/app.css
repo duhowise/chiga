@@ -181,12 +181,6 @@ textarea:focus-visible {
     gap: 6px;
 }
 
-.rail-withheld {
-    font-size: 11px;
-    line-height: 1.6;
-    color: var(--muted-fg);
-}
-
 .rail-signout {
     border: 0;
     background: transparent;
@@ -1906,12 +1900,6 @@ button.access-reset {
     .more-toggle-caret {
         color: var(--muted-fg);
         font-size: 12px;
-    }
-
-    .more-note {
-        margin: 14px 4px 8px;
-        font-size: 11px;
-        color: var(--muted-fg);
     }
 
     .more-signout {
