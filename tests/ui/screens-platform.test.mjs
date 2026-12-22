@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createUi, panel, openDetails, fill, submit, text, settle } from './harness.mjs';
+import { createUi, panel, stat, openDetails, fill, submit, text, settle } from './harness.mjs';
 
 // ------------------------------------------------------ R-53 platform tenants
 
@@ -230,4 +230,106 @@ test('platform tenants surfaces a refused suspension in the feedback banner', as
     assert.equal(feedback.hidden, false);
     assert.match(text(feedback), /Tenant · reason too long/);
     assert.ok(panel(node, 'Tenant · Ashaiman Pure Water'), 'detail disappeared after a refusal');
+});
+
+// ------------------------------------------------ R-54 platform verification
+
+const VERIFIED_DAY = {
+    tenant: 'ashaiman',
+    businessDate: '2026-12-01',
+    evaluated: true,
+    checked: 19,
+    failed: 0,
+    skipped: 0,
+    holds: true,
+    summary: '19 checked · 0 failed · 0 not evaluable',
+    rows: [
+        { label: 'Bags check · bags left', value: '489', expected: '489', state: 'PASS' },
+        { label: 'Money check · variance is signed', value: '-8500', expected: null, state: 'PASS' },
+        { label: 'Cost per good bag', value: 'no run dated 2026-12-02', expected: null, state: 'n/a' },
+    ],
+};
+
+test('platform verification runs the day checks for a shop and shows every row', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/tenants/ashaiman/verification': (call) => (
+                call.query.date === '2026-12-02'
+                    ? {
+                        tenant: 'ashaiman',
+                        businessDate: '2026-12-02',
+                        evaluated: false,
+                        checked: 0,
+                        failed: 0,
+                        skipped: 0,
+                        holds: false,
+                        summary: 'no fixture day loaded for this tenant',
+                        rows: [],
+                    }
+                    : VERIFIED_DAY
+            ),
+        },
+    });
+    const { node } = await ui.render('Verification', PLATFORM_CTX);
+
+    assert.match(text(node), /Verification · the day checks on a shop’s own books/);
+    const setup = panel(node, 'Verification');
+    assert.ok(setup, 'setup panel missing');
+    assert.match(text(setup), /The checks read the shop’s own figures back/);
+    const tenantSelect = node.querySelector('#platform-verification-tenant');
+    assert.deepEqual([...tenantSelect.options].map((option) => option.value), ['ashaiman']);
+    assert.equal(text(tenantSelect.options[0]), 'Ashaiman Pure Water · ashaiman');
+
+    press(node, 'Run the checks');
+    await settle(ui.window);
+
+    const first = ui.calls.find((call) => call.path === '/api/v1/ops/tenants/ashaiman/verification');
+    assert.ok(first, 'verification GET missing');
+    assert.equal(first.method, 'GET');
+    assert.deepEqual(first.query, {});
+
+    assert.match(text(stat(node, 'Checked')), /Checked 19 2026-12-01/);
+    assert.match(text(stat(node, 'Failed')), /Failed 0/);
+    assert.match(text(stat(node, 'Not evaluable')), /Not evaluable 0/);
+    const day = panel(node, 'Day checks · ashaiman · 2026-12-01');
+    assert.ok(day, 'day-checks panel missing');
+    assert.match(text(day), /19 checked · 0 failed · 0 not evaluable/);
+    assert.match(text(day), /Bags check · bags left 489 489 PASS/);
+    assert.match(text(day), /Money check · variance is signed -8500 — PASS/);
+    assert.match(text(day), /Cost per good bag no run dated 2026-12-02 — n\/a/);
+
+    const dateInput = node.querySelector('#platform-verification-date');
+    dateInput.value = '2026-12-02';
+    press(node, 'Run the checks');
+    await settle(ui.window);
+
+    const second = ui.calls.filter((call) => call.path === '/api/v1/ops/tenants/ashaiman/verification');
+    assert.equal(second.length, 2);
+    assert.deepEqual(second[1].query, { date: '2026-12-02' });
+    const empty = panel(node, 'Day checks');
+    assert.ok(empty, 'empty day panel missing');
+    assert.match(text(empty), /no fixture day loaded for this tenant/);
+    assert.match(text(empty), /No day loaded for this tenant/);
+    assert.equal(stat(node, 'Checked'), undefined);
+});
+
+test('platform verification surfaces a refused run in the feedback banner', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/tenants/ashaiman/verification': {
+                status: 404,
+                body: { error: 'Tenant · not found' },
+            },
+        },
+    });
+    const { node } = await ui.render('Verification', PLATFORM_CTX);
+    press(node, 'Run the checks');
+    await settle(ui.window);
+
+    const feedback = node.querySelector('.screen-feedback');
+    assert.equal(feedback.hidden, false);
+    assert.match(text(feedback), /Tenant · not found/);
+    assert.equal(panel(node, 'Day checks'), undefined);
 });

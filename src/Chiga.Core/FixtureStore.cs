@@ -427,6 +427,14 @@ public sealed class FixtureStore
             true);
     }
 
+    // The business date a verification run defaults to: the requested date as
+    // given, or the latest fixture day loaded in this tenant (null when none).
+    public string? ResolveBusinessDate(string? businessDate)
+    {
+        EnsureReady();
+        return ResolveDate(businessDate);
+    }
+
     public DayCloseResponse? GetDayClose(string businessDate)
     {
         EnsureReady();

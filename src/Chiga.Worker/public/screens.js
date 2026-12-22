@@ -9294,6 +9294,94 @@
         return screen;
     }
 
+    async function renderPlatformVerification(ctx) {
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Verification · the day checks on a shop’s own books'));
+        screen.append(toolbar(ctx, { date: false }));
+        const feedback = feedbackBox();
+        screen.append(feedback);
+
+        const registry = await platformApi('/tenants');
+        const tenants = registry.tenants ?? [];
+
+        const form = el('div', 'action-row');
+        const tenantLabel = el('label', 'inline-label', 'Tenant');
+        tenantLabel.htmlFor = 'platform-verification-tenant';
+        const tenantSelect = el('select', 'inline-select');
+        tenantSelect.id = 'platform-verification-tenant';
+        for (const row of tenants) {
+            const option = el('option', '', `${row.name || row.tenant} · ${row.tenant}`);
+            option.value = row.tenant;
+            tenantSelect.append(option);
+        }
+        const dateLabel = el('label', 'inline-label', 'Business date');
+        dateLabel.htmlFor = 'platform-verification-date';
+        const dateInput = el('input', 'inline-input');
+        dateInput.id = 'platform-verification-date';
+        dateInput.type = 'date';
+        const runButton = button('Run the checks', 'btn btn-primary', () => {});
+        form.append(tenantLabel, tenantSelect, dateLabel, dateInput, runButton);
+
+        const setupPanel = panel('Verification', {
+            note: 'The checks read the shop’s own figures back · leave the date blank for the latest loaded day',
+        });
+        setupPanel.append(form);
+        screen.append(setupPanel);
+
+        const resultHost = el('div');
+        screen.append(resultHost);
+
+        const draw = (data) => {
+            const holder = el('div');
+            if (data.evaluated !== true) {
+                const node = panel('Day checks', { note: data.summary ?? '' });
+                node.append(emptyState('No day loaded for this tenant'));
+                holder.append(node);
+                resultHost.replaceChildren(holder);
+                return;
+            }
+            holder.append(stats([
+                { label: 'Checked', value: qty(data.checked), note: data.businessDate ?? '' },
+                { label: 'Failed', value: qty(data.failed), tone: (data.failed ?? 0) > 0 ? 'warning' : 'neutral' },
+                { label: 'Not evaluable', value: qty(data.skipped) },
+            ]));
+            const node = panel(`Day checks · ${data.tenant ?? ''} · ${data.businessDate ?? ''}`, {
+                note: data.summary ?? '',
+            });
+            node.append(table(
+                [
+                    { label: 'Check', key: 'label' },
+                    { label: 'Value', key: 'value' },
+                    { label: 'Expected', render: (row) => row.expected ?? '—' },
+                    {
+                        label: 'State',
+                        render: (row) => stateChip(
+                            row.state ?? '—',
+                            row.state === 'FAIL' ? 'warning' : 'neutral',
+                        ),
+                    },
+                ],
+                data.rows ?? [],
+                { empty: 'No checks on this day' },
+            ));
+            holder.append(node);
+            resultHost.replaceChildren(holder);
+        };
+
+        runButton.addEventListener('click', actionRunner(runButton, feedback, async () => {
+            const tenant = tenantSelect.value;
+            if (!tenant) {
+                throw new Error('Verification · tenant required');
+            }
+            const date = dateInput.value.trim();
+            const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
+            const data = await platformApi(`/tenants/${encodeURIComponent(tenant)}/verification${suffix}`);
+            draw(data);
+        }));
+
+        return screen;
+    }
+
     const SCREENS = {
         'Overview': renderOverview,
         'Approvals': renderApprovals,
@@ -9345,6 +9433,7 @@
         'Health': renderPlatformHealth,
         'Telemetry': renderPlatformTelemetry,
         'Backup': renderPlatformBackup,
+        'Verification': renderPlatformVerification,
     };
 
     async function mount(surface, ctx) {

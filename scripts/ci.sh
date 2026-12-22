@@ -275,11 +275,14 @@ case "$GATE" in
     telemetry) telemetry_smoke ;;
     backup-admin) backup_admin_smoke ;;
     all)
+        # copy and acceptance answer "is the operator copy clean?" and "do the
+        # Ashaiman Tuesday books balance?" — verification drills, not
+        # deployment gates. Run them by name (`sh scripts/ci.sh copy`,
+        # `sh scripts/ci.sh acceptance`); the day checks are also an admin
+        # Verification screen (CHIGA-D-119).
         gate "build · Chiga.slnx" build_solution
         gate "format · dotnet format --verify-no-changes" format_dotnet
         gate "test · xUnit" test_dotnet
-        gate "copy · operator-visible state words" copy_gate
-        gate "acceptance · Ashaiman Tuesday 35 checks in a fresh tenant" acceptance_gate
         gate "backup · R2 backup/restore smoke" backup_gate
         gate "tenant · DO migrations, isolation, queue, websocket, cron" tenant_smoke
         gate "access · sessions, CSRF, permissions, roles" access_smoke

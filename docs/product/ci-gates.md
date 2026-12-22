@@ -15,10 +15,18 @@ built and exercised (`src/Chiga.Worker/build/worker`) as the `worker-bundle`
 artifact (retained 3 days); `deploy.yml` downloads that artifact on its
 `workflow_run` path instead of rebuilding the Worker (`CHIGA-D-115`).
 
+`copy` and `acceptance` stay in the script but are no longer part of `all`
+(CHIGA-D-119): they answer "is the operator copy clean?" and "do the Ashaiman
+Tuesday books balance?" — verification drills, not deployment gates. Run them
+by name when touching operator copy or the fixture day; the day checks are also
+the platform admin Verification screen
+(`GET /api/v1/ops/tenants/:tenant/verification`).
+
 ```sh
 sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure
 CHIGA_SKIP="access tenant" sh scripts/ci.sh all   # skip the named gates
+sh scripts/ci.sh copy            # a verification drill (not in `all`)
 sh scripts/ci.sh test            # one gate (build, test, format, copy,
                                  # acceptance, backup, tenant, access, configuration,
                                  # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, ui, passport, ops, telemetry, backup-admin)
@@ -33,9 +41,9 @@ to read a wall of output to find the one line that matters.
 | --- | --- | --- |
 | build | `dotnet build Chiga.slnx -c Release` | 0 warnings, 0 errors (the worker's Debug profile exceeds the NetWasm 2 GiB buffer — CHIGA-D-096) |
 | format | `dotnet format Chiga.slnx --verify-no-changes --no-restore` | no diff (after build/restore) |
-| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 175 tests, 0 failed |
-| copy | `python3 scripts/copy-audit.py` | 1258 state words, 133 refusal literals, 0 findings |
-| acceptance | `node scripts/run-acceptance.mjs` | fresh `workerd` temp tenant: fixture loads, 35 checked · 0 failed · 0 not evaluable, live unreadable/untied refusals leave the day intact |
+| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 179 tests, 0 failed |
+| copy (manual — not in `all`) | `python3 scripts/copy-audit.py` | 1258 state words, 133 refusal literals, 0 findings |
+| acceptance (manual — not in `all`) | `node scripts/run-acceptance.mjs` | fresh `workerd` temp tenant: fixture loads, 35 checked · 0 failed · 0 not evaluable, live unreadable/untied refusals leave the day intact |
 | backup | `node scripts/smoke-backup.mjs` | fresh `workerd`: fixture day loaded, R2 backup schema 28, metadata + fixture readable after restore, schema 28/0 · 96 tables, second tenant isolated |
 | tenant | `node scripts/smoke-tenant-do.mjs` | health, migrations, isolation, R2 backup/restore, queue delivery, WebSocket echo, cron trigger |
 | access | `node scripts/smoke-access.mjs` | bootstrap once, credential refusal, cookie flags, 401/403 matrix, CSRF, prehash sign-in and legacy upgrade, sign-out, revocation |
@@ -65,9 +73,9 @@ to read a wall of output to find the one line that matters.
 | extensions | `node scripts/smoke-extensions.mjs` | fresh `workerd`: returnables deposit/return/forfeit, recurring occurrences, fixed-asset depreciation, loan repayment; pricing floor refusal and supervisor override; PAYE/corporate filings; management reports and P&L/BS/CF documents; statement import provenance, dedupe, match, accept/reject and refusals; replenishment dashboard, purchase order create/send/receive, goods received and refusals; login lockout and platform tenant edit/suspend/resume |
 | consignment | `node scripts/smoke-consignment.mjs` | fresh `workerd`: released batch sent on consignment (custody 20 · depot 469 · receivables 0), settlement 6 → invoice `CON-0001-S1` 72.00 and debtors 72.00, return 4 → outstanding 10 and custody 10, aging 10 bags 120.00, over-return `422 Consignment · quantity exceeds custody`, list/read refusals |
 | rider | `node scripts/smoke-rider.mjs` | fresh `workerd`: rider account link and permissions, linked rider's today trip (`12 stops`, Tema stop 7 limit `200.00` / available `56.00`), cash/MoMo/skip captures, offline 12-bag credit pending `CR-0001` (`144.00`, over limit `88.00`, not served), duplicate replay and stop lock, auth/CSRF/malformed/validation refusals; sync queue with unsupported `clientVersion` pause writing nothing, sync recording two events and replaying `duplicate:2`, a second-device conflict kept as one `stop_outcome_conflict` suggestion, device list (`Dispatch.Riders.Write` / `Dispatch.LoadOut.Read` bridge), supervisor revoke + rider wipe ack (`Wiped`, re-register `422`, revoke again `409`), owner no-wipe revoke and final 3-device totals; schema 28/0 · 96 tables |
-| ui | `python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs` | contract audit: 291 worker routes vs 132 static + 53 templated client paths (5 dynamic call sites) all matched; 69 rail items and 50 `SCREENS` entries resolve both ways (3 rider phone tabs drawn by the shell); 31 `hasGrant` permissions exist in `AccessCatalog`; 127 posted body keys are `*Request` properties; jsdom (no browser, no server): 20 tests render the real `screens.js` for opening balances, statement imports, replenishment, finance, tax filings, payroll, consignments, returnables, pricing guardrails, management reports and the platform tenant admin screen (registry, detail, suspend/resume, edit, refusal) — stats, tables, empty states, exact POST/PUT bodies, per-grant card gating and the refusal banner |
+| ui | `python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs` | contract audit: 291 worker routes vs 132 static + 53 templated client paths (5 dynamic call sites) all matched; 70 rail items and 51 `SCREENS` entries resolve both ways (3 rider phone tabs drawn by the shell); 31 `hasGrant` permissions exist in `AccessCatalog`; 125 posted body keys are `*Request` properties; jsdom (no browser, no server): 22 tests render the real `screens.js` for opening balances, statement imports, replenishment, finance, tax filings, payroll, consignments, returnables, pricing guardrails, management reports, the platform tenant admin screen (registry, detail, suspend/resume, edit, refusal) and the platform Verification screen (run the day checks, PASS/FAIL rows, empty day, refusal banner) — stats, tables, empty states, exact POST/PUT bodies, per-grant card gating and the refusal banner |
 | passport | `node scripts/smoke-passport.mjs` | fresh `workerd`: released batch passport JSON with the 15 allow-listed fields, KV `miss` then `hit`, no cost/money/cash/credit/bags/`GH¢` token; public HTML page with no script; unknown batch `404 Passport · not found`; QA recall `RC-0001` invalidates KV (`miss`) and the next JSON/HTML read is `Recalled` with `Do not sell · return to the shop`; schema 28/0 · 96 tables |
-| ops | `node scripts/smoke-ops.mjs` | fresh `workerd` with `--test-scheduled` and TLS vars: onboarding registers the tenant in `OPS` KV; seeded due bill (+3 days), far bill (+45 days), recall with one pending stop and revoked handset with wipe; `GET /__scheduled?cron=0+6+*+*+*` writes the R2 cron heartbeat and fans one queue message; tenant sweep raises exactly three open alerts (`Bill due` / `Recall follow-up` / `Revocation expiry`), far bill absent; platform health healthy with `Worker:Healthy|Cron:Current|Health check:Passing|SSL certificate:Valid`; platform alerts five rows (`3 open + 2 clear = 5 alerts`) and no `GH¢`/minor/amount/customer token; replay keeps three rows and `raisedAt`; payables register, batch trace and device list unchanged after the sweeps; payout + recall notice + wipe ack clear all three (`0 open + 3 clear = 3 alerts`, platform `0 open + 5 clear = 5 alerts`); schema 28/0 · 96 tables |
+| ops | `node scripts/smoke-ops.mjs` | fresh `workerd` with `--test-scheduled` and TLS vars: onboarding registers the tenant in `OPS` KV; seeded due bill (+3 days), far bill (+45 days), recall with one pending stop and revoked handset with wipe; `GET /__scheduled?cron=0+6+*+*+*` writes the R2 cron heartbeat and fans one queue message; tenant sweep raises exactly three open alerts (`Bill due` / `Recall follow-up` / `Revocation expiry`), far bill absent; platform health healthy with `Worker:Healthy|Cron:Current|Health check:Passing|SSL certificate:Valid`; platform alerts five rows (`3 open + 2 clear = 5 alerts`) and no `GH¢`/minor/amount/customer token; replay keeps three rows and `raisedAt`; payables register, batch trace and device list unchanged after the sweeps; payout + recall notice + wipe ack clear all three (`0 open + 3 clear = 3 alerts`, platform `0 open + 5 clear = 5 alerts`); platform verification reads revisit `401 Platform · signed out` (anonymous) and `404 Tenant · not found` (unknown tenant) and report `no fixture day loaded for this tenant` without one; schema 28/0 · 96 tables |
 | telemetry | `node scripts/smoke-telemetry.mjs` | fresh `workerd`: onboarding, supervisor/QA/rider accounts, one planned run `R-0411` on `M-01`; telemetry auth (`401` anonymous, `403` rider, `200` owner/supervisor/QA) and empty check; queue role/CSRF/malformed gates; WebSocket `/telemetry/connect` (`401` anonymous, `403` rider, `101` supervisor) accepts `EV-0042` 495 bags, rejects its duplicate with `Telemetry · duplicate`, accepts `EV-0043` 30.5 kg with `filmGramsPerBag: 61.62`, refuses an unknown channel with `Telemetry · channel invalid`; queue `POST /telemetry/events` accepts two pulse events and a queued duplicate (`202`), the DO sweep records `4 accepted + 2 duplicate = 6 events`; tenant read returns film g/bag 61.62, norm 60.00, deviation 2.70%, `Flagged`, pulses 12,450/8,920, checks holding; platform `GET /api/v1/ops/telemetry` returns 6 rows in channel order and one derivation with no `GH¢`/minor/amount/customer token; schema 28/0 · 96 tables |
 
 | backup-admin | `node scripts/smoke-backup-admin.mjs` | fresh `workerd`: blank retention refuses purge and import (`409 Retention · not configured`), six 72-month classes allow the purge gate (`Retention gate · no rows removed`), export format 2 carries 96 tables and a 64-hex checksum, audit export JSON `AUD-0001` and CSV attachment with checksum/rows headers and `422 Audit export · format invalid`, platform `GET /api/v1/ops/backup` verified row and both identity checks, tampered/wrong-tenant/blank imports refused, fresh-object import preserves both identities and reports schema 28/0 · 96 tables · SQLite 1164 KB |
@@ -90,7 +98,15 @@ Durable Object and compares them to `docs/product/fixtures/ashaiman-tuesday.json
 
 Empty sets are reported as `not evaluable` (`n/a`), never a silent pass. In
 acceptance mode the script exits non-zero unless there are exactly **35 checked,
-0 failed and 0 not evaluable**. `scripts/run-acceptance.mjs` starts a fresh
+0 failed and 0 not evaluable**.
+
+The first three groups — day-close identities, dispatch reconciliation and
+run-cost checks — are also ported to `Chiga.Core.DayVerification` and run on
+demand inside the tenant Durable Object for the platform admin Verification
+screen (`GET /api/v1/ops/tenants/:tenant/verification` → `GET
+/internal/verification`; CHIGA-D-119): 19 checks on the Ashaiman Tuesday
+fixture, reported as `PASS` / `FAIL` / `n/a` rows. The 16 fixture-exact
+expectation checks stay in `scripts/assert-day.py --acceptance`. `scripts/run-acceptance.mjs` starts a fresh
 tenant with a temporary persistence directory, loads the fixture through
 `POST /api/v1/tenants/:tenant/fixture/load`, then runs the gate. It also posts
 an unreadable fixture (`400 Fixture · unreadable`) and an untied fixture

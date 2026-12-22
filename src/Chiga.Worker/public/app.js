@@ -62,7 +62,7 @@
             pinned: null,
             withheld: 'shop ledgers · shop users',
             groups: [
-                ['Platform', ['Tenants', 'Tenant health', 'Alerts', 'Health', 'Telemetry', 'Backup']],
+                ['Platform', ['Tenants', 'Tenant health', 'Alerts', 'Health', 'Telemetry', 'Backup', 'Verification']],
             ],
         },
         rider: {

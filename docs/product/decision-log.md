@@ -5129,3 +5129,38 @@ remaining CLI/API until those routes are auth-gated.
   `tests`, `src` returns nothing (remaining hits are the decision log and the
   historical `build-plan.md`/`status.md`/`ci-gates.md` evidence sections);
   `ci.yml`/`deploy.yml` still parse with `yaml.safe_load`.
+
+## CHIGA-D-119 · Day checks move out of the deployment pipeline into the platform admin
+
+- **Date:** 2026-12-21
+- **Status:** accepted
+- **Context:** the CI gate step printed the copy-audit state inventory (1258
+  `state …` lines) and the 35-check acceptance table on every push; the
+  operator asked that these checks not run as part of deployment and instead
+  become a functionality in the admin module.
+- **Decision:**
+  - `copy` and `acceptance` leave `sh scripts/ci.sh all` (37 gates remain in
+    the deployment gate list); both stay invocable by name (`sh scripts/ci.sh
+    copy` · `sh scripts/ci.sh acceptance`).
+  - `src/Chiga.Core/DayVerification.cs` ports the day checks of
+    `scripts/assert-day.py` — bags check, money check (including signed
+    variance), positions, debtors tie, closing depot bags, dispatch
+    reconciliation, cost per good bag — into `DayVerification.Run`, reading
+    the tenant's own fixture store.
+  - `TenantDurableObject` serves `GET /internal/verification[?date=]`;
+    `Worker.cs` serves the platform-operator route
+    `GET /api/v1/ops/tenants/:tenant/verification[?date=]` behind
+    `GuardedOpsAsync` with the registered-tenant check.
+  - PWA: `Verification` rail item on the Platform role (`app.js`) →
+    `renderPlatformVerification` (`screens.js`): tenant select, business date
+    (blank = latest loaded day), `Run the checks` button, Check/Value/Expected/
+    State table with `PASS` / `FAIL` / `n/a` chips and Checked / Failed / Not
+    evaluable stats.
+  - The copy audit stays a local source lint (it greps C# literals; the
+    Worker cannot run it at runtime).
+- **Evidence:** `dotnet test --filter DayVerificationTests` 4/4 (19 checked ·
+  0 failed · 0 not evaluable on the loaded fixture; untied trip FAILs; zero
+  CPGB FAILs; no fixture day → `evaluated: false`); `dotnet test` 179/179;
+  `node scripts/run-ui-tests.mjs` 22/22; `python3 scripts/ui-contract.py` →
+  70 rail items · 51 SCREENS entries, PASS; `python3 scripts/copy-audit.py`
+  0 findings; `sh -n scripts/ci.sh` clean.

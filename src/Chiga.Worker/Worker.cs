@@ -162,6 +162,7 @@ public sealed class Worker : WorkerEntrypoint
         .Get("/api/v1/ops/backup", ctx => GuardedOpsAsync(ctx, () => ServeOpsBackupAsync(ctx)))
         .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
         .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx)))
+        .Get("/api/v1/ops/tenants/:tenant/verification", ctx => GuardedOpsAsync(ctx, () => ServeOpsVerificationAsync(ctx)))
         .Post("/api/v1/ops/tenants/:tenant/suspend", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "suspend"), requireCsrf: true))
         .Post("/api/v1/ops/tenants/:tenant/resume", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "resume"), requireCsrf: true))
         .Put("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "edit"), requireCsrf: true))
@@ -1509,6 +1510,80 @@ public sealed class Worker : WorkerEntrypoint
             null,
             null);
         return await stub.FetchAsync(request);
+    }
+
+    private static async Task<CfResponse> ServeOpsVerificationAsync(CfRouteContext ctx)
+    {
+        var tenant = ctx.GetRequiredParam("tenant").Trim();
+        if (tenant.Length == 0)
+        {
+            return PlatformRefuse(400, "Tenant · required");
+        }
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        var match = tenants.FirstOrDefault(
+            name => string.Equals(name, tenant, StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+        {
+            return PlatformRefuse(404, "Tenant · not found");
+        }
+        var date = QueryValue(ctx.Request, "date") ?? string.Empty;
+        try
+        {
+            using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(match);
+            using var request = CfRequest.Create(
+                "https://tenant.internal/internal/verification?date="
+                    + Uri.EscapeDataString(date),
+                "GET",
+                new CfHeaders(),
+                null,
+                null,
+                null);
+            using var reply = await stub.FetchAsync(request);
+            var raw = await reply.TextAsync();
+            return CfResponse.Json(raw, reply.Status);
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Tenant · not reachable");
+        }
+    }
+
+    private static string? QueryValue(CfRequest request, string name)
+    {
+        var url = request.Url;
+        if (string.IsNullOrEmpty(url))
+        {
+            return null;
+        }
+        var queryStart = url.IndexOf('?');
+        if (queryStart < 0)
+        {
+            return null;
+        }
+        var query = url[(queryStart + 1)..];
+        var hash = query.IndexOf('#');
+        if (hash >= 0)
+        {
+            query = query[..hash];
+        }
+        foreach (var part in query.Split('&'))
+        {
+            if (part.Length == 0)
+            {
+                continue;
+            }
+            var equals = part.IndexOf('=');
+            var key = equals < 0 ? part : part[..equals];
+            var value = equals < 0 ? string.Empty : part[(equals + 1)..];
+            if (string.Equals(
+                    Uri.UnescapeDataString(key.Replace('+', ' ')),
+                    name,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return Uri.UnescapeDataString(value.Replace('+', ' '));
+            }
+        }
+        return null;
     }
 
     private static async Task<CfResponse> ServeOpsBackupAsync(CfRouteContext ctx)

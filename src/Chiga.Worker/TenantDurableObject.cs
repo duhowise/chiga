@@ -343,6 +343,14 @@ public sealed class TenantDurableObject : DurableObjectBase
                 Ops.List(),
                 OpsJsonContext.Default.OpsAlertsResponse);
         }
+        // The platform admin Verification screen runs the day-close identity
+        // checks on this tenant's fixture day (CHIGA-D-119).
+        if (EndsWith(path, "/internal/verification") && Is(method, "GET"))
+        {
+            return CfResponse.Json(
+                DayVerification.Run(TenantId, QueryParameter(request, "date"), Fixture),
+                VerificationJsonContext.Default.VerificationResponse);
+        }
 
         var opsMarker = path.IndexOf("/ops/alerts", StringComparison.Ordinal);
         if (opsMarker >= 0)

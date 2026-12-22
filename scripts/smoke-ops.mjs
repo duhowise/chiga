@@ -760,6 +760,27 @@ async function main() {
   }
   console.log('PASS platform alerts carry five rows and no ledger amount or customer');
 
+  const anonymousVerification = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/verification`);
+  assertState(anonymousVerification, 401, 'Platform · signed out',
+    'anonymous platform verification');
+  const missingVerification = await call(base, '/api/v1/ops/tenants/no-such-shop/verification', {
+    session: platform,
+  });
+  assertState(missingVerification, 404, 'Tenant · not found', 'unknown tenant verification');
+  const verification = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/verification`, {
+    session: platform,
+  });
+  assertEqual(verification.status, 200, 'platform verification status');
+  assertEqual(verification.body.tenant, SHOP_CODE, 'platform verification tenant');
+  assertEqual(verification.body.businessDate, '', 'platform verification date');
+  assertEqual(verification.body.evaluated, false, 'platform verification evaluated');
+  assertEqual(verification.body.holds, false, 'platform verification holds');
+  assertEqual(verification.body.checked, 0, 'platform verification checked');
+  assertEqual(verification.body.rows.length, 0, 'platform verification rows');
+  assertEqual(verification.body.summary, 'no fixture day loaded for this tenant',
+    'platform verification summary');
+  console.log('PASS platform verification refuses anonymous and unknown tenants and reports no day loaded');
+
   const registerAfter = await call(base, payablesRoute(`/register?asOf=${todayIso}`), {
     session: accountant,
   });
