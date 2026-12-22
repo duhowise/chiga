@@ -206,11 +206,11 @@ async function main() {
   assertEqual(tenantHealth.body.name, 'Ashaiman Pure Water', 'health name');
   assertEqual(tenantHealth.body.object, 'tenant:ashaiman', 'health object');
   assertEqual(tenantHealth.body.state, 'Healthy', 'health state');
-  assertEqual(tenantHealth.body.schema.applied, 28, 'schema applied');
+  assertEqual(tenantHealth.body.schema.applied, 29, 'schema applied');
   assertEqual(tenantHealth.body.schema.pending, 0, 'schema pending');
   assertEqual(tenantHealth.body.schema.current, true, 'schema current');
-  assertEqual(tenantHealth.body.schema.latest, '0028 · production telemetry', 'schema latest');
-  assertEqual(tenantHealth.body.storage.tables, 96, 'storage tables');
+  assertEqual(tenantHealth.body.schema.latest, '0029 · ops request errors', 'schema latest');
+  assertEqual(tenantHealth.body.storage.tables, 97, 'storage tables');
   assert(tenantHealth.body.storage.sqliteBytes > 0, 'storage sqliteBytes should be positive');
   assertEqual(tenantHealth.body.backup.lastKey, null, 'initial lastKey');
   assertEqual(tenantHealth.body.backup.restoreVerifiedAt, null, 'initial restore check');
@@ -241,7 +241,7 @@ async function main() {
   assertEqual(backup.status, 200, 'backup status');
   assertEqual(backup.body.ok, true, 'backup ok');
   assertEqual(backup.body.key, 'tenants/ashaiman/backup.json', 'backup key');
-  assertEqual(backup.body.schemaVersion, 28, 'backup schema version');
+  assertEqual(backup.body.schemaVersion, 29, 'backup schema version');
 
   const afterBackup = await jsonRequest(base, '/api/v1/tenants/ashaiman/health');
   assertEqual(afterBackup.body.backup.lastKey, 'tenants/ashaiman/backup.json', 'health lastKey');
@@ -270,8 +270,8 @@ async function main() {
   assert(afterRestore.body.backup.restoreVerifiedAt !== null, 'restore verification timestamp');
   assertEqual(afterRestore.body.backup.restoreOk, true, 'restore verification ok');
   assertEqual(afterRestore.body.backup.lastKey, 'tenants/ashaiman/backup.json', 'lastKey survives restore');
-  assertEqual(afterRestore.body.schema.applied, 28, 'schema applied after restore');
-  assertEqual(afterRestore.body.storage.tables, 96, 'tables after restore');
+  assertEqual(afterRestore.body.schema.applied, 29, 'schema applied after restore');
+  assertEqual(afterRestore.body.storage.tables, 97, 'tables after restore');
 
   const temaAfterRestore = await jsonRequest(base, '/api/v1/tenants/tema/meta/name');
   assertEqual(temaAfterRestore.body.value, 'Tema Pure Water', 'tema untouched by ashaiman restore');

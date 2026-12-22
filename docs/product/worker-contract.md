@@ -149,6 +149,9 @@ Migrations (`TenantMigrations`, applied in order, recorded in
     no-update/no-delete triggers; append-only
     `production_telemetry_rejections` (event/machine/channel/sequence/reading/
     unit/run, `reason`, `rejected_at`) plus reason/time index and triggers
+29. `0029 ops_request_errors` — `ops_request_errors` (`day`, `route`, `status`,
+    `count`, `last_at`, `last_ref`, primary key `(day, route, status)`) plus
+    `idx_ops_request_errors_day`; counts only — no body, person or amount
 
 The runner is idempotent and uses no explicit `BEGIN`/`COMMIT`: the SharpFlare
 Durable Object SQLite API refuses transaction control statements, so every
@@ -271,21 +274,23 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `POST /api/v1/public/onboarding` | public new-shop setup; validates before any write, then opens the tenant DO named by the shop code and returns `201 OnboardingResponse`; malformed `400 Setup · unreadable`; validation refusals `422`; duplicate shop `409 Setup · shop code exists` |
 | `GET /api/v1/public/tenants/:tenant/batches/:batchCode/passport` | public, no session; the read-only `BatchPassportResponse` projection (`shopCode`, `shopName`, `batchCode`, `productName`, `bestBefore`, `bestBeforeLabel`, `status` `released`/`recalled`, `statusLabel`, `releasedLabel`, `recallNo?`, `recallReason?`, `recallRaisedOnLabel?`, `actionLabel?`, `note`, `publicPath`) — no customer, rider, price or ledger field; served from the `PASSPORTS` KV cache (`passport:v1:<tenant>:<batchCode>`, TTL 300 s, header `x-passport-cache: hit` on a hit and `miss` on a re-projection); unknown or blank batch `404 Passport · not found` |
 | `GET /passport/:tenant/:batchCode` | public HTML page rendered from the same projection (no script, no sign-in, `200 text/html`, same `x-passport-cache`); unknown batch `404 Passport · not found`; `/passport` bypasses the shell |
-| `GET /api/v1/tenants/:tenant/ops/alerts` | session + one of `Overview.Read`, `Close.DayClose.Read`, `Dispatch.LoadOut.Read`, `Production.Batches.Read`; returns `OpsAlertsResponse { asOf, asOfLabel, openCount, clearCount, rows, checks }`; each row carries `alertKey`, `kind`, `kindLabel` (`Bill due`, `Recall follow-up`, `Revocation expiry`), `subject`, `basis`, `dueOn`, `state` (`open`/`resolved`), `stateLabel` (`Open`/`Clear`), `raisedAt`, `raisedLabel`, `resolvedAt`, `resolvedBy`; check `Check · N open + M clear = T alerts`; anonymous `401 Session · signed out`, rider `403 Access · not permitted` |
+| `GET /api/v1/tenants/:tenant/ops/alerts` | session + one of `Overview.Read`, `Close.DayClose.Read`, `Dispatch.LoadOut.Read`, `Production.Batches.Read`; returns `OpsAlertsResponse { asOf, asOfLabel, openCount, clearCount, lastSweptAt, lastSweptLabel, rows, checks }` (`lastSweptAt` is written by the sweep to `tenant_meta`); each row carries `alertKey`, `kind`, `kindLabel` (`Bill due`, `Recall follow-up`, `Revocation expiry`, `Low stock`), `subject`, `basis`, `dueOn`, `state` (`open`/`resolved`), `stateLabel` (`Open`/`Clear`), `raisedAt`, `raisedLabel`, `resolvedAt`, `resolvedBy`; check `Check · N open + M clear = T alerts`; anonymous `401 Session · signed out`, rider `403 Access · not permitted` |
 | `POST /api/v1/ops/sessions` | platform operator sign-in; body `PlatformSignInRequest { login, password }` checked against env `PLATFORM_OPERATOR_LOGIN` / `PLATFORM_OPERATOR_PASSWORD`; returns `200 PlatformSessionResponse { login, name, csrfToken, expiresAt }` and sets `__Host-chiga_platform_session` (HttpOnly, Secure, SameSite=Lax, 12 h) whose KV record `platform:session:<sha256(token)>` lives in `OPS`; malformed `400 Platform · unreadable`; wrong credentials `401 Platform · credentials invalid`; missing env `503 Platform · not configured` |
 | `GET /api/v1/ops/session` | platform operator session read; returns `200 PlatformSessionResponse` for the cookie session or `401 Platform · signed out` |
 | `POST /api/v1/ops/sign-out` | platform operator sign-out; CSRF required; deletes the session record and clears the cookie (`204`) or `401 Platform · signed out` / `403 Platform · not permitted` |
-| `GET /api/v1/ops/health` | platform operator session read (no shop session, no amounts or customers); `OpsHealthResponse { state, stateLabel, checkedAt, checkedAtLabel, healthTarget, cron, ssl, tenants, tenantsHealthy, openAlerts, checks, note }`; four checks `Worker`, `Cron` (`Current`/`Stale` after 26 h or `Never`), `Health check` (`Passing`/`Failing` across every registered tenant DO), `SSL certificate` (`Valid`/`Expiring` within 30 days/`Expired`/`Unknown`) read from `WATCHDOG_TLS_HOST` and `WATCHDOG_TLS_EXPIRES_ON` (`yyyy-MM-dd`); overall `healthy`/`degraded`; note `External watchdog · health and SSL checks · no ledger writes` |
-| `GET /api/v1/ops/alerts` | platform operator session read; aggregates every registered tenant's alert rows plus platform `health_check` and `ssl_expiry` rows; `PlatformAlertsResponse { asOf, asOfLabel, openCount, clearCount, schedule, lastSweepAt, lastSweepLabel, nextSweepLabel, rows, checks, note }`; row `kind`, `kindLabel` (`Bill due`, `Recall follow-up`, `Revocation expiry`, `Health check`, `SSL expiry`), `tenant`, `subject`, `basis`, `state`, `stateLabel`; check `Check · N open + M clear = T alerts`; note `Queue · EVENTS · no ledger writes from cron`; no `GH¢`, minor amount or customer field |
-| `GET /api/v1/ops/tenants/:tenant/verification[?date=yyyy-MM-dd]` | platform operator session read; forwards to the tenant DO's `GET /internal/verification` and runs the day-verification drill on the tenant's fixture-loaded day (blank date = latest day loaded); `VerificationResponse { tenant, businessDate, evaluated, checked, failed, skipped, holds, summary, rows }`; each row `{ label, value, expected, state }` with `state` `PASS` / `FAIL` / `n/a`; the same bags-check, money-check, positions/debtors, dispatch and cost-per-good-bag checks as `scripts/assert-day.py` (20 checked · 0 failed · 0 not evaluable on the Ashaiman Tuesday fixture); no fixture day → `evaluated: false`, `summary` `no fixture day loaded for this tenant`; `404 Tenant · not found`, `503 Tenant · not reachable` |
+| `GET /api/v1/ops/health` | platform operator session read (no shop session, no amounts or customers); `OpsHealthResponse { state, stateLabel, checkedAt, checkedAtLabel, healthTarget, cron, ssl, tenants, tenantsHealthy, openAlerts, checks, fleet, note }`; four platform checks `Worker` (a real `OPS` KV read probe: `Healthy` or `Failing` with `OPS KV unreachable`), `Cron` (`Current`/`Stale` after 26 h or `Never`), `Health check` (`Passing`/`Failing` across every registered tenant DO), `SSL certificate` (`Valid`/`Expiring` within 30 days/`Expired`/`Unknown`) read from `WATCHDOG_TLS_HOST` and `WATCHDOG_TLS_EXPIRES_ON` (`yyyy-MM-dd`); `fleet` carries four fleet checks `Backup` (`N of M fresh`, stale after 26 h), `Sweep` (`N of M swept`, stale after 26 h), `Schema` (`N pending`), `Verification` (`N of M hold` from the daily drill snapshots); overall `healthy` only when the platform and fleet checks all hold; note `External watchdog · health and SSL checks · no ledger writes` |
+| `GET /api/v1/ops/errors[?days=7]` | platform operator session read; aggregates every registered tenant's `GET /internal/ops/errors?days=N` (`OpsErrorsResponse { asOf, asOfLabel, days, total, rows, checks }`); `PlatformErrorsResponse { asOf, asOfLabel, days, total, tenants, rows, checks, note }`; row `tenant`, `day`, `route` (first path segment class or `client:<surface>`), `status`, `statusLabel` (`409` or `Client`), `count`, `lastAt`, `lastAtLabel`, `lastRef` (the `x-request-id` or the client kind); check `Check · N rows · M occurrences`; note `Counts only · route class · no body or person`; counts only — no payload, person or amount |
+| `GET /api/v1/ops/alerts` | platform operator session read; aggregates every registered tenant's alert rows plus platform `health_check` and `ssl_expiry` rows; `PlatformAlertsResponse { asOf, asOfLabel, openCount, clearCount, schedule, lastSweepAt, lastSweepLabel, nextSweepLabel, rows, checks, note }`; row `kind`, `kindLabel` (`Bill due`, `Recall follow-up`, `Revocation expiry`, `Verification`, `Backup stale`, `Sweep missed`, `Schema pending`, `Health check`, `SSL expiry`), `tenant`, `subject`, `basis`, `state`, `stateLabel`; a daily `verification` row per evaluated snapshot is `Clear` when the drill holds and `Open` when it fails, and `backup_stale`/`sweep_missed`/`schema_pending` rows are open findings from `OpsWatchdog.EvaluateFleet`; check `Check · N open + M clear = T alerts`; note `Queue · EVENTS · no ledger writes from cron`; no `GH¢`, minor amount or customer field |
+| `GET /api/v1/ops/tenants/:tenant/verification[?date=yyyy-MM-dd]` | platform operator session read; forwards to the tenant DO's `GET /internal/verification` and runs the day-verification drill — a fixture-loaded day keeps the fixture drill (`CHIGA-D-119`), every other tenant reads its own posted books (`CHIGA-D-129`): `CloseStore.GetDayClose`, a live dispatch summary from load-outs/settlements and `ProductionStore.ListRuns` (blank date = latest day with live activity; an explicit date with no activity → `evaluated: false`); `VerificationResponse { tenant, businessDate, evaluated, checked, failed, skipped, holds, summary, rows, source }` with `source` `fixture` or `live`; each row `{ label, value, expected, state }` with `state` `PASS` / `FAIL` / `n/a`; the same bags-check, money-check, positions/debtors, dispatch and cost-per-good-bag checks as `scripts/assert-day.py` (20 checked on the Ashaiman Tuesday fixture; a live day skips the dispatch check when there is no dispatch); no fixture day → `evaluated: false`, `summary` `no fixture day loaded for this tenant` (fixture path) or `no day loaded for this tenant` / `no live day on <date>` (live path); `404 Tenant · not found`, `503 Tenant · not reachable` |
+| `POST /api/v1/public/client-errors` | public, unauthenticated, best-effort beacon; body `ClientErrorRequest { tenant, surface, kind }` (`kind` `exception`/`promise`/`network`/`offline_sync`/`render`); answers `204` in every case; an unregistered tenant is ignored and a per-tenant hourly `OPS` KV cap (`60`) bounds writes; counts as route `client:<surface>`, status `0` (`Client`), `lastRef` = `kind` on the tenant's `ops_request_errors`; no message, stack or person is accepted |
 | `GET /api/v1/tenants/:tenant/telemetry[?runNo=]` | session + one of `Production.Runs.Read`, `Production.Batches.Read`, `Overview.Read`, `Close.DayClose.Read`; `TelemetryResponse { asOf, asOfLabel, acceptedCount, duplicateCount, rows, runs, checks, note }`; rows accepted first then duplicate rejections (`eventId`, `machine`, `channel`, `channelLabel`, `sequence`, `reading`, `readingLabel`, `unit`, `runNo`, `state` `accepted`/`duplicate`, `stateLabel` `Accepted`/`Duplicate`, `recordedAt`, `recordedLabel`); `runs[]` carries `runNo`, `batchCode`, `machine`, `bags`, `filmKg`, `filmGramsPerBag`, `filmNormGramsPerBag`, `tolerancePercent`, `deviationPercent`, `normState` (`flagged`/`in_norm`/`no_norm`/`no_reading`), `normStateLabel`, `waterPulses`, `ecgPulses`, `acceptedEvents`; checks `Check · A accepted + D duplicate = T events` and `Check · F kg × 1000 ÷ B bags = G g/bag`; note `Append-only events · duplicate stream rejected` |
 | `POST /api/v1/tenants/:tenant/telemetry/events` | session + CSRF + `Production.Runs.Write`; body `TelemetryEventRequest { eventId, machine, channel, sequence, reading, runNo, occurredAt? }`; validates fields and the run's machine before queueing a `production.telemetry` `TenantEventEnvelope` to `EVENTS`; returns `202 TelemetryQueuedResponse { queued:true, eventId, machine, channel, sequence }`; malformed `400 Telemetry · unreadable`; validation refusals `422 Telemetry · event required/too long`, `Telemetry · machine required/too long`, `Telemetry · channel invalid`, `Telemetry · sequence invalid`, `Telemetry · reading required/invalid`, `Telemetry · run required/not found`, `Telemetry · machine mismatch`, `Telemetry · occurred invalid`; a repeat returns `202` and the DO records a duplicate rejection instead of a second event |
 | `GET /api/v1/tenants/:tenant/telemetry/connect` | WebSocket upgrade; session + `Production.Runs.Write` (anonymous `401`, rider/owner/QA `403`); each text frame is a `TelemetryEventRequest` JSON and is answered with one `TelemetryIngestResponse { accepted, duplicate, state, stateLabel, error?, eventId, machine, channel, channelLabel, sequence, reading, readingLabel, unit, runNo, filmGramsPerBag, receivedAt }`; a duplicate answers `accepted:false`, `duplicate:true`, `state:"duplicate"`, `error:"Telemetry · duplicate"`; a refusal answers `state:"refused"`, `error` = the refusal state |
 | `GET /api/v1/ops/telemetry` | platform operator session read; aggregates every registered tenant's telemetry rows and run derivations; `PlatformTelemetryResponse { asOf, asOfLabel, acceptedCount, duplicateCount, rows, derivations, checks, note }`; rows carry `tenant` (`tenant:{tenant}`) plus the tenant row fields and order accepted rows before duplicates by channel frame order (`sealer_count`, `film_kg`, `water_pulse`, `ecg_pulse`); `derivations[]` repeats the run summary with `tenant`; check `Check · A accepted + D duplicate = T events`; note `Append-only events · duplicate stream rejected`; no `GH¢`, minor amount or customer field |
-| `GET /api/v1/tenants/:tenant/backup/export` | session + one of `Overview.Read`, `Reporting.Ledger.Read`, `Close.DayClose.Read`; returns `TenantExportPackage` format 2, `content-disposition: attachment; filename="{tenant}-export.json"`, all 96 schema-owned tables with columns and string rows, row count and SHA-256 checksum |
+| `GET /api/v1/tenants/:tenant/backup/export` | session + one of `Overview.Read`, `Reporting.Ledger.Read`, `Close.DayClose.Read`; returns `TenantExportPackage` format 2, `content-disposition: attachment; filename="{tenant}-export.json"`, all 97 schema-owned tables with columns and string rows, row count and SHA-256 checksum |
 | `POST /api/v1/tenants/:tenant/retention/purge` | session + CSRF + `Configuration.Retention.Write`; `RetentionPurgeResponse` — `409 Retention · not configured` while any class is blank, otherwise `state: "ready"`, `stateLabel: "Ready"`, six class rows with `cutoffDate` (`today − periodMonths`) and `note: "Retention gate · no rows removed"`; no row is deleted |
 | `GET /api/v1/tenants/:tenant/audit/export[?format=json|csv&from=&to=]` | `Reporting.Ledger.Read`; default period `2000-01-01`..today; JSON `AuditExportResponse { exportNo: "AUD-0001", tenant, generatedAt, generatedLabel, from, to, rowCount, checksum, rows }`; `format=csv` returns `text/csv; charset=utf-8` attachment `AUD-0001.csv` with `x-audit-checksum` and `x-audit-rows`; unknown format `422 Audit export · format invalid`; bad period `422 Audit export · period invalid` |
-| `GET /api/v1/ops/backup` | platform operator session read; aggregates every registered tenant's backup summary; `BackupOverviewResponse { asOf, asOfLabel, tenantCount, backupCount, verifiedCount, auditExportCount, retentionSetCount, blockedCount, rows, note }`; row `tenant` (`tenant:{tenant}`), `snapshotLabel` (`format 2 · 96 tables`), `backupLabel`, `restoreLabel`, `auditExportLabel`, `retentionLabel`, `purgeLabel` (`Allowed`/`Withheld`), `state`/`stateLabel` (`Verified`, `Blocked`, `Unverified`, `No backup`), `checks`; note `Restore preserves both identities · blank retention withholds purge` |
+| `GET /api/v1/ops/backup` | platform operator session read; aggregates every registered tenant's backup summary; `BackupOverviewResponse { asOf, asOfLabel, tenantCount, backupCount, verifiedCount, auditExportCount, retentionSetCount, blockedCount, rows, note }`; row `tenant` (`tenant:{tenant}`), `snapshotLabel` (`format 2 · 97 tables`), `backupLabel`, `restoreLabel`, `auditExportLabel`, `retentionLabel`, `purgeLabel` (`Allowed`/`Withheld`), `state`/`stateLabel` (`Verified`, `Blocked`, `Unverified`, `No backup`), `checks`; note `Restore preserves both identities · blank retention withholds purge` |
 | `POST /api/v1/ops/backup/:tenant/import` | platform operator session + CSRF (`x-csrf-token`) write; body is a `TenantExportPackage` format 2; imports into an empty same-tenant DO only and registers the tenant in `OPS` on success; `TenantImportResult { tenant, sourceTenant, format, tables, rows, importedAt, verified, checks }` with the two fixture-day identity checks; refusals `Backup · unreadable`, `Backup · format invalid`, `Backup · tenant mismatch`, `Backup · newer schema`, `Backup · table missing`, `Backup · table invalid`, `Backup · checksum mismatch`, `Backup · column invalid`, `Backup · row invalid`, `Backup · target not empty`, `Retention · not configured` |
 | `GET /api/v1/tenants/:tenant/configuration/settings` | `Configuration.Settings.Read`; returns `{ items: SettingResponse[] }` ordered by key and effective date |
 | `GET /api/v1/tenants/:tenant/configuration/settings/:key[?as_of=yyyy-MM-dd]` | `Configuration.Settings.Read`; row in force at `as_of` (today when omitted); `404 Settings · not found` when none is in force |
@@ -403,8 +408,9 @@ fixture (`POST .../fixture/load`, `GET .../dispatch/summary`, `GET
 `CHIGA_FIXTURE_LOAD=true` and answer `404 Fixture · not available` otherwise;
 the local `wrangler.jsonc` sets the variable, the production deploy leaves it
 unset (`--var CHIGA_FIXTURE_LOAD:false`). The W6-02/W6-03/W6-04 platform ops routes
-(`GET /api/v1/ops/health`, `GET /api/v1/ops/alerts`, `GET /api/v1/ops/telemetry`,
-`GET /api/v1/ops/backup`, `POST /api/v1/ops/backup/:tenant/import`,
+(`GET /api/v1/ops/health`, `GET /api/v1/ops/alerts`, `GET /api/v1/ops/errors`,
+`GET /api/v1/ops/telemetry`, `GET /api/v1/ops/backup`,
+`POST /api/v1/ops/backup/:tenant/import`,
 `GET /api/v1/ops/tenants/:tenant/verification`) and the
 tenant `POST /backup` / `POST /restore` routes are gated by the W6-10 platform
 operator session (`__Host-chiga_platform_session`, OPS KV records
@@ -541,8 +547,30 @@ tenant and reads the TLS variables from `WATCHDOG_TLS_HOST` and
 plus two hours); tenant health passes only when every registered DO reports
 `Healthy` and the `OPS` registry read succeeds; an SSL date within 30 days is `Expiring`, a past date `Expired`, and
 a missing or unparseable date `Unknown` (which degrades the overall state
-rather than faking `Valid`). No ops read exposes a `GH¢` amount, customer or
-rider name.
+rather than faking `Valid`). The `Worker` check is a real `OPS` KV read probe,
+not a constant pass. No ops read exposes a `GH¢` amount, customer or rider
+name.
+
+`OpsWatchdog.EvaluateFleet` adds the fleet checks and staleness findings
+(`CHIGA-D-130`): a tenant whose last backup is missing or older than 26 h is
+`backup_stale`; a tenant whose last reminder sweep (`ops.last_sweep_at` in
+`tenant_meta`) is missing or older than 26 h is `sweep_missed`; a tenant with
+pending migrations is `schema_pending`. The daily cron also runs each tenant's
+verification drill for yesterday (`GET /internal/verification?date=<yesterday>`)
+and keeps the evaluated result in `OPS` KV at `ops:verification:<tenant>`
+(`VerificationSnapshot`); the platform Alerts read adds a `verification` row
+per snapshot (open on a failed drill, clear on a held one) and the Health
+`Verification` fleet check reports `N of M hold`. A day with no posted
+activity is not stored.
+
+Every request gets an `x-request-id` response header (the incoming header
+when present, otherwise a generated hex id). `ForwardToTenantAsync` counts a
+tenant request whose response is `400+` other than `401`/`403` in that tenant's
+`ops_request_errors` (route class = first path segment, status, request id) —
+counts only, never the body — and the platform `GET /api/v1/ops/errors`
+aggregates them for the Errors screen. Both `wrangler.jsonc` files enable
+Cloudflare Workers Logs (`observability.enabled`), so Worker exceptions are
+also visible in the dashboard beside the counters.
 
 ### Factory-floor telemetry (W6-03)
 
@@ -626,7 +654,7 @@ The W0-02 `POST …/backup` and `POST …/restore` routes keep R2 snapshot forma
 The W6-04 smoke (`scripts/smoke-backup-admin.mjs`) proves the full loop on two
 local `workerd` instances: export from instance A, stop it, start a fresh
 instance with an empty DO B, import the package, then read `/health` and
-`/api/v1/ops/backup` on B — schema 28 · 96 tables, both identities verified and
+`/api/v1/ops/backup` on B — schema 29 · 97 tables, both identities verified and
 the fresh-object health byte count reported.
 
 ### Effective-dated shop settings
@@ -2760,7 +2788,7 @@ header and tables are unchanged and the compact pieces are not rendered.
   URL and the route reads no shop's branding. After “Open the shop” the
   wizard redirects to `/login?tenant=<new code>&created=1`.
 
-`sw.js` cache name is `chiga-shell-v7`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v8`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 
@@ -2784,9 +2812,9 @@ route, refusal word or binding changed.
 ## Snapshot
 
 `TenantSnapshot { format: 1, tenant, schemaVersion, takenAt, tenantMeta: [...],
-auditEvents: [...], auditTrail?: [...] }`; `schemaVersion` is 28 after
-migration `0028 production_telemetry` (W5-01 raised it to 25, W5-02 to 26 and
-W6-02 to 27). `ExportSnapshot` includes the append-only audit
+auditEvents: [...], auditTrail?: [...] }`; `schemaVersion` is 29 after
+migration `0029 ops_request_errors` (W5-01 raised it to 25, W5-02 to 26,
+W6-02 to 27 and CHIGA-D-130 to 29). `ExportSnapshot` includes the append-only audit
 trail rows; `RestoreSnapshot` re-inserts them when `schemaVersion >= 24` and
 leaves them untouched for older snapshots. `backup_checks` is operational
 history inside the DO and is not rewound by restore, so the last backup and

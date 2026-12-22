@@ -430,8 +430,8 @@ async function main() {
   const closedStatements = await call(base, tenantRoute(SHOP_CODE, '/statements?date=2026-12-01'), { session: accountant });
   assertEqual(closedStatements.body.periodStatus, 'closed period', 'statements closed period');
   const health = await call(base, tenantRoute(SHOP_CODE, '/health'));
-  assertEqual(health.body.schema.applied, 28, 'schema applied');
-  assertEqual(health.body.storage.tables, 96, 'schema tables');
+  assertEqual(health.body.schema.applied, 29, 'schema applied');
+  assertEqual(health.body.storage.tables, 97, 'schema tables');
   console.log(`PASS reporting health · schema ${health.body.schema.applied}/${health.body.schema.pending}`
     + ` · ${health.body.storage.tables} tables`
     + ` · SQLite ${Math.round(health.body.storage.sqliteBytes / 1024)} KB`);

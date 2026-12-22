@@ -9221,6 +9221,22 @@
             { empty: 'No health checks' },
         ));
         screen.append(healthPanel);
+        if ((data.fleet ?? []).length > 0) {
+            const fleetPanel = panel('Fleet', {
+                note: 'Tenant backups · sweeps · schema · day checks',
+            });
+            fleetPanel.append(table(
+                [
+                    { label: 'Check', key: 'check' },
+                    { label: 'Target', render: (row) => row.target || '—' },
+                    { label: 'Observed', render: (row) => row.observed || '—' },
+                    { label: 'State', render: (row) => stateChip(row.stateLabel ?? row.state ?? '—', row.ok ? 'neutral' : 'warning') },
+                ],
+                data.fleet ?? [],
+                { empty: 'No fleet checks' },
+            ));
+            screen.append(fleetPanel);
+        }
         const details = panel('Schedule · certificate');
         details.append(kv([
             { label: 'Cron · schedule', value: data.cron?.schedule ?? '—', note: data.cron?.stateLabel ?? '' },
@@ -9259,6 +9275,37 @@
             { empty: 'No alerts' },
         ));
         screen.append(alertPanel);
+        const checkNode = checks(data.checks);
+        if (checkNode) {
+            screen.append(checkNode);
+        }
+        return screen;
+    }
+
+    async function renderPlatformErrors(ctx) {
+        const data = await platformApi('/errors');
+        const screen = el('div', 'screen');
+        screen.append(pageSubtitle('Errors · refused and failed requests by shop'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(stats([
+            { label: 'Occurrences', value: qty(data.total), note: `last ${qty(data.days)} days` },
+            { label: 'Tenants', value: qty(data.tenants) },
+            { label: 'Rows', value: qty((data.rows ?? []).length) },
+        ]));
+        const errorPanel = panel('Errors', { note: data.note });
+        errorPanel.append(table(
+            [
+                { label: 'Tenant', key: 'tenant' },
+                { label: 'Route', key: 'route' },
+                { label: 'Status', render: (row) => row.statusLabel ?? String(row.status ?? '—') },
+                { label: 'Count', align: 'num', render: (row) => qty(row.count) },
+                { label: 'Last', render: (row) => row.lastAtLabel ?? '—' },
+                { label: 'Ref', render: (row) => row.lastRef || '—' },
+            ],
+            data.rows ?? [],
+            { empty: 'No refused or failed requests recorded' },
+        ));
+        screen.append(errorPanel);
         const checkNode = checks(data.checks);
         if (checkNode) {
             screen.append(checkNode);
@@ -9343,7 +9390,7 @@
         form.append(tenantLabel, tenantSelect, dateLabel, dateInput, runButton);
 
         const setupPanel = panel('Verification', {
-            note: 'The checks read the shop’s own figures back · leave the date blank for the latest loaded day',
+            note: 'The checks read the shop’s own figures back · leave the date blank for the latest day',
         });
         setupPanel.append(form);
         screen.append(setupPanel);
@@ -9365,8 +9412,12 @@
                 { label: 'Failed', value: qty(data.failed), tone: (data.failed ?? 0) > 0 ? 'warning' : 'neutral' },
                 { label: 'Not evaluable', value: qty(data.skipped) },
             ]));
+            const sourceLabel = data.source === 'live'
+                ? 'Live books'
+                : data.source === 'fixture' ? 'Fixture day' : '';
+            const note = [data.summary ?? '', sourceLabel].filter(Boolean).join(' · ');
             const node = panel(`Day checks · ${data.tenant ?? ''} · ${data.businessDate ?? ''}`, {
-                note: data.summary ?? '',
+                note,
             });
             node.append(table(
                 [
@@ -9448,8 +9499,8 @@
         'Tax filings': renderTaxFilings,
         'Devices': renderDevices,
         'Tenants': renderPlatformTenants,
-        'Tenant health': renderPlatformHealth,
         'Alerts': renderPlatformAlerts,
+        'Errors': renderPlatformErrors,
         'Health': renderPlatformHealth,
         'Telemetry': renderPlatformTelemetry,
         'Backup': renderPlatformBackup,

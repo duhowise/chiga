@@ -54,6 +54,7 @@ public sealed class TenantDurableObject : DurableObjectBase
     private CloseStore? _close;
     private ReportingStore? _reporting;
     private OpsStore? _ops;
+    private OpsErrorStore? _errors;
     private TelemetryStore? _telemetry;
     private TenantTransferStore? _transfer;
 
@@ -208,6 +209,10 @@ public sealed class TenantDurableObject : DurableObjectBase
         => _ops ??= new OpsStore(
             new SharpFlareTenantDatabase(State.Storage.Sql));
 
+    private OpsErrorStore Errors
+        => _errors ??= new OpsErrorStore(
+            new SharpFlareTenantDatabase(State.Storage.Sql));
+
     private TelemetryStore Telemetry
         => _telemetry ??= new TelemetryStore(
             new SharpFlareTenantDatabase(State.Storage.Sql));
@@ -343,12 +348,39 @@ public sealed class TenantDurableObject : DurableObjectBase
                 Ops.List(),
                 OpsJsonContext.Default.OpsAlertsResponse);
         }
+        // Refused and failed request counters: counts only, written by the
+        // Worker after a tenant request fails, read by the platform Errors
+        // screen (CHIGA-D-130).
+        if (EndsWith(path, "/internal/ops/errors") && Is(method, "POST"))
+        {
+            return await RecordOpsErrorAsync(request);
+        }
+        if (EndsWith(path, "/internal/ops/errors") && Is(method, "GET"))
+        {
+            var days = OpsErrorStore.DefaultDays;
+            if (int.TryParse(
+                    QueryParameter(request, "days"),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var requestedDays))
+            {
+                days = requestedDays;
+            }
+            return CfResponse.Json(
+                Errors.List(days),
+                OpsJsonContext.Default.OpsErrorsResponse);
+        }
         // The platform admin Verification screen runs the day-close identity
-        // checks on this tenant's fixture day (CHIGA-D-119).
+        // checks: the fixture day when one is loaded (CHIGA-D-119), the shop's
+        // own posted books otherwise (CHIGA-D-129).
         if (EndsWith(path, "/internal/verification") && Is(method, "GET"))
         {
             return CfResponse.Json(
-                DayVerification.Run(TenantId, QueryParameter(request, "date"), Fixture),
+                DayVerification.RunForTenant(
+                    TenantId,
+                    QueryParameter(request, "date"),
+                    Fixture,
+                    new SharpFlareTenantDatabase(State.Storage.Sql)),
                 VerificationJsonContext.Default.VerificationResponse);
         }
 
@@ -1255,6 +1287,32 @@ public sealed class TenantDurableObject : DurableObjectBase
         {
             // The ledger write already committed; the KV entry expires by TTL.
         }
+    }
+
+    private async Task<CfResponse> RecordOpsErrorAsync(CfRequest request)
+    {
+        var body = await request.TextAsync() ?? string.Empty;
+        OpsErrorRecordRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body,
+                OpsJsonContext.Default.OpsErrorRecordRequest);
+        }
+        catch (JsonException)
+        {
+            return Refuse(400, "Ops errors · unreadable");
+        }
+        if (payload is null)
+        {
+            return Refuse(400, "Ops errors · unreadable");
+        }
+        var status = payload.Status is >= 0 and <= 599 ? payload.Status : 500;
+        var row = Errors.Record(payload.Route, status, payload.Ref);
+        return CfResponse.Json(
+            row,
+            OpsJsonContext.Default.OpsErrorRowResponse,
+            201);
     }
 
     private async Task<CfResponse> SweepOpsAsync(CfRequest request)

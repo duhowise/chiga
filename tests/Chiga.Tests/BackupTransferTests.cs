@@ -89,9 +89,9 @@ public class BackupTransferTests
 
         Assert.Equal(2, package.Format);
         Assert.Equal("ashaiman", package.Tenant);
-        Assert.Equal(28, package.SchemaVersion);
-        Assert.Equal(96, package.TableCount);
-        Assert.Equal(96, package.Tables.Count);
+        Assert.Equal(29, package.SchemaVersion);
+        Assert.Equal(97, package.TableCount);
+        Assert.Equal(97, package.Tables.Count);
         Assert.True(package.RowCount > 0);
         Assert.Equal(64, package.Checksum.Length);
         Assert.Contains(package.Tables, table => table.Name == "fixture_days");
@@ -102,7 +102,7 @@ public class BackupTransferTests
         var sourceSummary = transfer.Summary();
         Assert.Equal("verified", sourceSummary.State);
         Assert.Equal("Verified", sourceSummary.StateLabel);
-        Assert.Equal("format 2 · 96 tables", sourceSummary.SnapshotLabel);
+        Assert.Equal("format 2 · 97 tables", sourceSummary.SnapshotLabel);
         Assert.Equal("15 Dec 06:00 · format 2", sourceSummary.BackupLabel);
         Assert.Equal("15 Dec 06:05 · Verified", sourceSummary.RestoreLabel);
         Assert.Equal("6 of 6 set", sourceSummary.RetentionLabel);
@@ -121,7 +121,7 @@ public class BackupTransferTests
         Assert.Equal("ashaiman", import.Tenant);
         Assert.Equal("ashaiman", import.SourceTenant);
         Assert.Equal(2, import.Format);
-        Assert.Equal(95, import.Tables);
+        Assert.Equal(96, import.Tables);
         Assert.True(import.Rows > 0);
         Assert.True(import.Verified);
         Assert.Equal(2, import.Checks.Count);
@@ -146,8 +146,8 @@ public class BackupTransferTests
             "Ashaiman Pure Water",
             new TenantStore(target, "ashaiman", () => FixedNow).GetMeta("name"));
         var health = new TenantStore(target, "ashaiman", () => FixedNow).Health();
-        Assert.Equal(28, health.Schema.Applied);
-        Assert.Equal(96, health.Storage.Tables);
+        Assert.Equal(29, health.Schema.Applied);
+        Assert.Equal(97, health.Storage.Tables);
         Assert.True(health.Backup.RestoreOk);
         var targetSummary = new TenantTransferStore(target, "ashaiman", () => FixedNow).Summary();
         Assert.Equal("verified", targetSummary.State);
@@ -187,7 +187,7 @@ public class BackupTransferTests
         var transfer = new TenantTransferStore(db, "tema", () => FixedNow);
         var package = transfer.Export();
         Assert.Equal(2, package.Format);
-        Assert.Equal(96, package.TableCount);
+        Assert.Equal(97, package.TableCount);
 
         store.PutMeta("name", "Mutated name");
         store.PutMeta("stale", "after backup");
@@ -224,7 +224,7 @@ public class BackupTransferTests
         var summary = transfer.Summary();
         Assert.Equal("verified", summary.State);
         Assert.Equal("Verified", summary.StateLabel);
-        Assert.Equal("format 2 · 96 tables", summary.SnapshotLabel);
+        Assert.Equal("format 2 · 97 tables", summary.SnapshotLabel);
         Assert.EndsWith(" · Verified", summary.RestoreLabel);
         Assert.All(summary.Checks, check => Assert.True(check.Holds));
 
@@ -416,7 +416,7 @@ public class BackupTransferTests
         Assert.Equal("Blocked", summary.StateLabel);
         Assert.Equal("Blank · purge withheld", summary.RetentionLabel);
         Assert.Equal("Withheld", summary.PurgeLabel);
-        Assert.Equal("format 2 · 96 tables", summary.SnapshotLabel);
+        Assert.Equal("format 2 · 97 tables", summary.SnapshotLabel);
         Assert.Equal("AUD-0001 · 0 rows", summary.AuditExportLabel);
         Assert.All(summary.Checks, check => Assert.True(check.Holds, check.Label));
 

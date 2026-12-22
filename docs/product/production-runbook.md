@@ -205,8 +205,8 @@ GitHub Actions runs the render and preflight for every deploy.
    after CI is green on `main` (see Deploy from GitHub Actions).
 4. Apply tenant schema migrations by opening the Worker once for each tenant
    (`TenantMigrations.ApplyPending` runs on the first durable-object request).
-   Schema 28 owns 96 tables; verify `/api/v1/tenants/:tenant/health` reports
-   `Schema.Current = true`, `Pending = 0` and `Tables = 96`.
+   Schema 29 owns 97 tables; verify `/api/v1/tenants/:tenant/health` reports
+   `Schema.Current = true`, `Pending = 0` and `Tables = 97`.
 5. Record the deployed version and the backup key from `GET /api/v1/ops/backup`
    before announcing the release.
 
@@ -241,7 +241,7 @@ by the cron.
 
 1. Client and Worker rollback: redeploy the previous uploaded Worker version
    and matching static bundle. No schema migration is destructive; the tenant
-   schema is append-only through migration 28.
+   schema is append-only through migration 29.
 2. Data rollback: use the last verified format 2 package.
    `POST /api/v1/tenants/:tenant/restore` validates tenant, schema, table set,
    columns, rows and checksum before replacing owned tables in place; preserve
@@ -253,8 +253,19 @@ by the cron.
 ## Monitoring
 
 - `GET /api/v1/ops/health` must report `Worker:Healthy`, `Cron:Current`,
-  `Health check:Passing`, `SSL certificate:Valid`; `GET /api/v1/ops/alerts`
-  lists bill-due, recall follow-up, revocation expiry, health and TLS rows.
+  `Health check:Passing`, `SSL certificate:Valid`, and the `fleet` checks
+  `Backup`, `Sweep`, `Schema`, `Verification` `Passing`; `GET /api/v1/ops/alerts`
+  lists bill-due, recall follow-up, revocation expiry, verification, stale
+  backup/sweep, pending schema, health and TLS rows.
+- `GET /api/v1/ops/errors` (platform `Errors` screen) shows refused and failed
+  request counts by tenant, route class and status for the last 7 days,
+  including `client:` beacons from the PWA and rider handset — counts only, no
+  body or person. Each response carries `x-request-id`; Workers Logs
+  (`observability.enabled`) hold the matching exception/console telemetry in
+  the Cloudflare dashboard.
+- The daily cron runs the day-verification drill on yesterday's books per
+  tenant; a failed drill appears as an open `verification` alert and on the
+  platform `Verification` screen (`Live books`).
 - `GET /api/v1/tenants/:tenant/ops/alerts` is the shop-level list; the cron
   sweep must leave each raised alert unchanged on replay and clear it only by
   the documented resolution action.
@@ -262,5 +273,6 @@ by the cron.
   accepted/duplicate counts and derivations; no money or customer token is
   emitted by alerts or telemetry.
 - Backup: `/api/v1/ops/backup` shows the last package label, restore label and
-  identity checks. Escalate when a tenant row is `blocked` or when the cron
+  identity checks. Escalate when a tenant row is `blocked`, when `backup_stale`
+  or `sweep_missed` appears on `GET /api/v1/ops/alerts`, or when the cron
   heartbeat is stale.

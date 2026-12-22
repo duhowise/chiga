@@ -3,6 +3,11 @@
   "main": "build/worker/shim.mjs",
   "compatibility_date": "2026-01-01",
   "minify": true,
+  // Workers Logs: request, exception and console telemetry in the Cloudflare
+  // dashboard, correlated with the x-request-id response header (CHIGA-D-130).
+  "observability": {
+    "enabled": true,
+  },
   "vars": {
     "CHIGA_FIXTURE_LOAD": "true",
   },

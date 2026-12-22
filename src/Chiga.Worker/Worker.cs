@@ -45,6 +45,13 @@ public sealed record PlatformTenantListResponse(
     int Count,
     List<PlatformTenantRow> Tenants);
 
+public sealed class ClientErrorRequest
+{
+    public string? Tenant { get; set; }
+    public string? Surface { get; set; }
+    public string? Kind { get; set; }
+}
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(WorkerHealth))]
 [JsonSerializable(typeof(TenantEventRequest))]
@@ -54,6 +61,7 @@ public sealed record PlatformTenantListResponse(
 [JsonSerializable(typeof(PlatformSessionRecord))]
 [JsonSerializable(typeof(PlatformTenantRow))]
 [JsonSerializable(typeof(PlatformTenantListResponse))]
+[JsonSerializable(typeof(ClientErrorRequest))]
 [JsonSerializable(typeof(ApiError))]
 internal partial class WorkerJsonContext : JsonSerializerContext;
 
@@ -67,6 +75,7 @@ public sealed class Worker : WorkerEntrypoint
     private const string PassportBinding = "PASSPORTS";
     private const string OpsBinding = "OPS";
     private const string OpsTenantPrefix = "ops:tenant:";
+    private const string OpsVerificationPrefix = "ops:verification:";
     private const string OpsReminderKind = "ops.reminder.sweep";
     private const string TelemetryKind = "production.telemetry";
     private const string PlatformCookieName = "__Host-chiga_platform_session";
@@ -75,6 +84,12 @@ public sealed class Worker : WorkerEntrypoint
     private const string PlatformPasswordVar = "PLATFORM_OPERATOR_PASSWORD";
     private const string PlatformNameVar = "PLATFORM_OPERATOR_NAME";
     private const string CsrfHeaderName = "x-csrf-token";
+    private const string RequestIdHeader = "x-request-id";
+    private const int ClientErrorRateLimit = 60;
+
+    // The request id is minted once per fetch so an error counter row, the
+    // response header and the Workers log line can carry the same reference.
+    private static readonly AsyncLocal<string?> RequestIdSlot = new();
 
     private static readonly CfRouter Router = new CfRouter()
         .Get("/health", _ => CfResponse.Json(
@@ -150,6 +165,7 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/tenants/:tenant/telemetry/events", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/branding", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/public/onboarding", ctx => CreateShopAsync(ctx))
+        .Post("/api/v1/public/client-errors", ctx => ServeClientErrorAsync(ctx))
         .Get("/api/v1/public/tenants/:tenant/batches/:batchCode/passport",
             ctx => ServePassportAsync(ctx, html: false))
         .Get("/passport/:tenant/:batchCode", ctx => ServePassportAsync(ctx, html: true))
@@ -158,6 +174,7 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/ops/sign-out", ctx => PlatformSignOutAsync(ctx))
         .Get("/api/v1/ops/health", ctx => GuardedOpsAsync(ctx, () => ServeOpsHealthAsync(ctx)))
         .Get("/api/v1/ops/alerts", ctx => GuardedOpsAsync(ctx, () => ServeOpsAlertsAsync(ctx)))
+        .Get("/api/v1/ops/errors", ctx => GuardedOpsAsync(ctx, () => ServeOpsErrorsAsync(ctx)))
         .Get("/api/v1/ops/telemetry", ctx => GuardedOpsAsync(ctx, () => ServeOpsTelemetryAsync(ctx)))
         .Get("/api/v1/ops/backup", ctx => GuardedOpsAsync(ctx, () => ServeOpsBackupAsync(ctx)))
         .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
@@ -392,18 +409,34 @@ public sealed class Worker : WorkerEntrypoint
 
     public override async Task<CfResponse> FetchAsync(CfRequest request, CfEnv env, CfExecutionContext ctx)
     {
-        CfResponse response;
-        if (IsShellRequest(request))
+        var requestId = request.Headers.Get(RequestIdHeader);
+        if (string.IsNullOrWhiteSpace(requestId))
         {
-            response = await ServeShellAsync(request, env);
+            requestId = NewRequestId();
         }
-        else
+        RequestIdSlot.Value = requestId;
+        try
         {
-            response = await Router.RunAsync(request, env, ctx);
-        }
+            CfResponse response;
+            if (IsShellRequest(request))
+            {
+                response = await ServeShellAsync(request, env);
+            }
+            else
+            {
+                response = await Router.RunAsync(request, env, ctx);
+            }
 
-        return WithOriginHeaders(response, request);
+            return WithOriginHeaders(response, request, requestId);
+        }
+        finally
+        {
+            RequestIdSlot.Value = null;
+        }
     }
+
+    private static string NewRequestId()
+        => $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds():x}{Random.Shared.Next(0x100000, 0x7fffffff):x}";
 
     private static bool IsShellRequest(CfRequest request)
     {
@@ -458,7 +491,7 @@ public sealed class Worker : WorkerEntrypoint
         return response;
     }
 
-    private static CfResponse WithOriginHeaders(CfResponse response, CfRequest request)
+    private static CfResponse WithOriginHeaders(CfResponse response, CfRequest request, string requestId)
     {
         // A WebSocket upgrade response has its own protocol headers.
         if (response.Status == 101)
@@ -511,6 +544,7 @@ public sealed class Worker : WorkerEntrypoint
         {
             headers.Set(header.Key, header.Value);
         }
+        headers.Set(RequestIdHeader, requestId);
         headers.Set("Cache-Control", ShellPolicy.CacheControlFor(path));
 
         var stream = response.BodyStream;
@@ -538,7 +572,52 @@ public sealed class Worker : WorkerEntrypoint
     {
         var tenant = ctx.GetRequiredParam("tenant");
         using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
-        return await stub.FetchAsync(ctx.Request);
+        var response = await stub.FetchAsync(ctx.Request);
+        // Refusals and failures are counted per tenant, by route class and
+        // status only — never the body, the person or an amount (CHIGA-D-130).
+        // 401/403 are the normal signed-out and not-permitted flows.
+        if (response.Status >= 400
+            && response.Status != 401
+            && response.Status != 403)
+        {
+            try
+            {
+                var payload = JsonSerializer.Serialize(
+                    new OpsErrorRecordRequest
+                    {
+                        Route = ErrorRoute(ctx.Request.Path, tenant),
+                        Status = response.Status,
+                        Ref = RequestIdSlot.Value ?? string.Empty,
+                    },
+                    OpsJsonContext.Default.OpsErrorRecordRequest);
+                var headers = new CfHeaders();
+                headers.Set("content-type", "application/json");
+                using var errorRequest = CfRequest.Create(
+                    "https://tenant.internal/internal/ops/errors",
+                    "POST",
+                    headers,
+                    payload,
+                    null,
+                    null);
+                using var errorResponse = await stub.FetchAsync(errorRequest);
+            }
+            catch
+            {
+                // Counting a failure must never turn into a second failure.
+            }
+        }
+        return response;
+    }
+
+    private static string ErrorRoute(string path, string tenant)
+    {
+        var prefix = "/api/v1/tenants/" + tenant + "/";
+        var rest = path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? path[prefix.Length..]
+            : path.TrimStart('/');
+        var slash = rest.IndexOf('/');
+        var segment = slash < 0 ? rest : rest[..slash];
+        return OpsErrorStore.NormalizeRoute(segment);
     }
 
     /// <summary>
@@ -611,6 +690,94 @@ public sealed class Worker : WorkerEntrypoint
             return CfResponse.NotFound("Passport · not found");
         }
         return CfResponse.Html(PassportPage.RenderHtml(passport), 200, headers);
+    }
+
+    // Best-effort client error beacon: the PWA and rider handset report that a
+    // screen failed, the tenant is registered and the per-hour cap is not
+    // exceeded. Counts only — no message, no stack, no person (CHIGA-D-131).
+    private static async Task<CfResponse> ServeClientErrorAsync(CfRouteContext ctx)
+    {
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        ClientErrorRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body,
+                WorkerJsonContext.Default.ClientErrorRequest);
+        }
+        catch (JsonException)
+        {
+            return CfResponse.Empty(204);
+        }
+        if (payload is null)
+        {
+            return CfResponse.Empty(204);
+        }
+        var tenant = (payload.Tenant ?? string.Empty).Trim().ToLowerInvariant();
+        if (tenant.Length == 0 || tenant.Length > 64)
+        {
+            return CfResponse.Empty(204);
+        }
+        var surface = OpsErrorStore.NormalizeRoute(payload.Surface ?? "app");
+        var kind = NormalizeClientKind(payload.Kind);
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        if (!tenants.Contains(tenant, StringComparer.OrdinalIgnoreCase))
+        {
+            return CfResponse.Empty(204);
+        }
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            var hour = DateTimeOffset.UtcNow.ToString("yyyyMMddHH", CultureInfo.InvariantCulture);
+            var rateKey = $"ops:client-rate:{tenant}:{hour}";
+            var current = int.TryParse(
+                await kv.GetTextAsync(rateKey, null),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var parsed)
+                ? parsed
+                : 0;
+            if (current >= ClientErrorRateLimit)
+            {
+                return CfResponse.Empty(204);
+            }
+            await kv.PutAsync(
+                rateKey,
+                (current + 1).ToString(CultureInfo.InvariantCulture),
+                new CfKvPutOptions { ExpirationTtl = 7200 });
+            using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+            var payloadJson = JsonSerializer.Serialize(
+                new OpsErrorRecordRequest
+                {
+                    Route = "client:" + surface,
+                    Status = 0,
+                    Ref = kind,
+                },
+                OpsJsonContext.Default.OpsErrorRecordRequest);
+            var headers = new CfHeaders();
+            headers.Set("content-type", "application/json");
+            using var request = CfRequest.Create(
+                "https://tenant.internal/internal/ops/errors",
+                "POST",
+                headers,
+                payloadJson,
+                null,
+                null);
+            using var reply = await stub.FetchAsync(request);
+        }
+        catch
+        {
+            // The beacon is best-effort and answers nothing.
+        }
+        return CfResponse.Empty(204);
+    }
+
+    private static string NormalizeClientKind(string? kind)
+    {
+        var value = (kind ?? string.Empty).Trim().ToLowerInvariant();
+        return value is "exception" or "promise" or "network" or "offline_sync" or "render"
+            ? value
+            : "exception";
     }
 
     private static async Task<CfResponse> CreateShopAsync(CfRouteContext ctx)
@@ -707,6 +874,12 @@ public sealed class Worker : WorkerEntrypoint
         }
         var (tenants, _) = await ListRegisteredTenantsAsync(env);
         var queue = env.GetQueue(EventQueue);
+        // The drill verifies the last complete business day (yesterday, UTC):
+        // the day the cron wakes up on has barely started and would flag an
+        // unfinished day.
+        var yesterday = now.UtcDateTime.Date
+            .AddDays(-1)
+            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         foreach (var tenant in tenants)
         {
             var envelope = new TenantEventEnvelope(
@@ -739,6 +912,55 @@ public sealed class Worker : WorkerEntrypoint
             {
                 // One tenant's backup failure must not stop the fan to the
                 // remaining tenants; the backup overview shows the gap.
+            }
+            // The day-verification drill runs on the tenant's own books and
+            // its outcome is kept for the platform Alerts and Health reads.
+            // A day with no posted activity is not stored: there is nothing
+            // to verify yet (CHIGA-D-129).
+            try
+            {
+                using var stub = env.GetDurableObject(TenantBinding).GetByName(tenant);
+                using var verifyRequest = CfRequest.Create(
+                    "https://tenant.internal/internal/verification?date=" + yesterday,
+                    "GET",
+                    new CfHeaders(),
+                    null,
+                    null,
+                    null);
+                using var verifyResponse = await stub.FetchAsync(verifyRequest);
+                if (verifyResponse.Ok)
+                {
+                    var raw = await verifyResponse.TextAsync();
+                    var result = JsonSerializer.Deserialize(
+                        raw,
+                        VerificationJsonContext.Default.VerificationResponse);
+                    if (result is not null && result.Evaluated)
+                    {
+                        var snapshot = new VerificationSnapshot(
+                            tenant,
+                            result.BusinessDate,
+                            result.Source,
+                            result.Evaluated,
+                            result.Holds,
+                            result.Checked,
+                            result.Failed,
+                            result.Skipped,
+                            result.Summary,
+                            now.ToString("O"),
+                            OpsWatchdog.FormatTime(now));
+                        using var kv = env.GetKv(OpsBinding);
+                        await kv.PutAsync(
+                            OpsVerificationPrefix + tenant,
+                            JsonSerializer.Serialize(
+                                snapshot,
+                                OpsJsonContext.Default.VerificationSnapshot));
+                    }
+                }
+            }
+            catch
+            {
+                // A failed drill is retried by the next cron; it must not
+                // stop the reminder/backup fan to the remaining tenants.
             }
         }
     }
@@ -904,16 +1126,68 @@ public sealed class Worker : WorkerEntrypoint
         }
     }
 
-    private static async Task<OpsHealthResponse> BuildOpsHealthAsync(
-        CfEnv env,
-        DateTimeOffset now)
+    private static async Task<List<VerificationSnapshot>> ReadVerificationSnapshotsAsync(CfEnv env)
     {
-        var (beat, lastCron) = await ReadCronHeartbeatAsync(env);
-        var (tenants, registryOk) = await ListRegisteredTenantsAsync(env);
-        var healthy = 0;
-        var openAlerts = 0;
+        var snapshots = new List<VerificationSnapshot>();
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            string? cursor = null;
+            do
+            {
+                var page = await kv.ListAsync(OpsVerificationPrefix, 1000, cursor);
+                foreach (var key in page.Keys)
+                {
+                    var raw = await kv.GetTextAsync(key.Name, null);
+                    if (string.IsNullOrWhiteSpace(raw))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        var snapshot = JsonSerializer.Deserialize(
+                            raw,
+                            OpsJsonContext.Default.VerificationSnapshot);
+                        if (snapshot is not null)
+                        {
+                            snapshots.Add(snapshot);
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        // A torn snapshot is ignored; the next cron rewrites it.
+                    }
+                }
+                cursor = page.ListComplete ? null : page.Cursor;
+            } while (cursor is not null);
+        }
+        catch
+        {
+            // An unreadable OPS KV leaves no verification rows rather than
+            // failing the whole alerts read.
+        }
+        return snapshots;
+    }
+
+    private sealed record TenantFacts(
+        string Tenant,
+        bool Healthy,
+        int SchemaPending,
+        string? LastBackupAt,
+        string? LastSweepAt,
+        OpsAlertsResponse? Alerts);
+
+    private static async Task<List<TenantFacts>> CollectTenantFactsAsync(
+        CfEnv env,
+        List<string> tenants)
+    {
+        var facts = new List<TenantFacts>();
         foreach (var tenant in tenants)
         {
+            var healthy = false;
+            var schemaPending = 0;
+            string? lastBackupAt = null;
+            OpsAlertsResponse? alerts = null;
             try
             {
                 using var stub = env.GetDurableObject(TenantBinding).GetByName(tenant);
@@ -928,13 +1202,14 @@ public sealed class Worker : WorkerEntrypoint
                 using var healthResponse = await stub.FetchAsync(healthRequest);
                 if (healthResponse.Status == 200)
                 {
-                    var healthJson = await healthResponse.TextAsync();
                     var health = JsonSerializer.Deserialize(
-                        healthJson,
+                        await healthResponse.TextAsync(),
                         TenantJsonContext.Default.TenantHealthResponse);
-                    if (health is not null && health.State == "Healthy")
+                    if (health is not null)
                     {
-                        healthy++;
+                        healthy = health.State == "Healthy";
+                        schemaPending = health.Schema.Pending;
+                        lastBackupAt = health.Backup.LastBackupAt;
                     }
                 }
                 using var alertsRequest = CfRequest.Create(
@@ -947,20 +1222,80 @@ public sealed class Worker : WorkerEntrypoint
                 using var alertsResponse = await stub.FetchAsync(alertsRequest);
                 if (alertsResponse.Status == 200)
                 {
-                    var alertsJson = await alertsResponse.TextAsync();
-                    var alerts = JsonSerializer.Deserialize(
-                        alertsJson,
+                    alerts = JsonSerializer.Deserialize(
+                        await alertsResponse.TextAsync(),
                         OpsJsonContext.Default.OpsAlertsResponse);
-                    if (alerts is not null)
-                    {
-                        openAlerts += alerts.OpenCount;
-                    }
                 }
             }
             catch
             {
-                // An unreachable tenant counts as unhealthy and contributes no alerts.
+                // An unreachable tenant counts as unhealthy and contributes no facts.
             }
+            facts.Add(new TenantFacts(
+                tenant,
+                healthy,
+                schemaPending,
+                lastBackupAt,
+                alerts?.LastSweptAt,
+                alerts));
+        }
+        return facts;
+    }
+
+    private static DateTimeOffset? ParseTime(string? iso)
+    {
+        if (string.IsNullOrWhiteSpace(iso))
+        {
+            return null;
+        }
+        return DateTimeOffset.TryParse(
+            iso,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var parsed)
+            ? parsed
+            : null;
+    }
+
+    private static OpsFleetEvaluation EvaluateFleet(
+        DateTimeOffset now,
+        List<TenantFacts> facts,
+        List<VerificationSnapshot> snapshots)
+        => OpsWatchdog.EvaluateFleet(
+            now,
+            facts.Select(fact => new OpsTenantSignal(
+                fact.Tenant,
+                fact.SchemaPending,
+                ParseTime(fact.LastBackupAt),
+                ParseTime(fact.LastSweepAt))).ToList(),
+            snapshots.Select(snapshot => new OpsVerificationSignal(
+                snapshot.Tenant,
+                snapshot.BusinessDate,
+                snapshot.Summary,
+                snapshot.Failed,
+                snapshot.Evaluated,
+                snapshot.Holds)).ToList());
+
+    private static async Task<OpsHealthResponse> BuildOpsHealthAsync(
+        CfEnv env,
+        DateTimeOffset now)
+    {
+        var (beat, lastCron) = await ReadCronHeartbeatAsync(env);
+        var (tenants, registryOk) = await ListRegisteredTenantsAsync(env);
+        var facts = await CollectTenantFactsAsync(env, tenants);
+        var snapshots = await ReadVerificationSnapshotsAsync(env);
+        var fleet = EvaluateFleet(now, facts, snapshots);
+        var workerOk = true;
+        try
+        {
+            // A real probe of the OPS KV binding: the Watchdog Worker check
+            // is only Healthy when the Worker can reach its own ops store.
+            using var kv = env.GetKv(OpsBinding);
+            await kv.GetTextAsync("ops/probe", null);
+        }
+        catch
+        {
+            workerOk = false;
         }
         var target = tenants.Count switch
         {
@@ -977,11 +1312,13 @@ public sealed class Worker : WorkerEntrypoint
             schedule,
             target,
             tenants.Count,
-            healthy,
-            openAlerts,
+            facts.Count(fact => fact.Healthy),
+            facts.Sum(fact => fact.Alerts?.OpenCount ?? 0),
             env.TryGetVar("WATCHDOG_TLS_HOST"),
             env.TryGetVar("WATCHDOG_TLS_EXPIRES_ON"),
-            registryOk);
+            registryOk,
+            workerOk,
+            fleet.Checks);
     }
 
     private static CfResponse PlatformRefuse(int status, string state)
@@ -1156,52 +1493,134 @@ public sealed class Worker : WorkerEntrypoint
         return CfResponse.Json(health, OpsJsonContext.Default.OpsHealthResponse);
     }
 
-    private static async Task<CfResponse> ServeOpsAlertsAsync(CfRouteContext ctx)
+    private static async Task<CfResponse> ServeOpsErrorsAsync(CfRouteContext ctx)
     {
         var now = DateTimeOffset.UtcNow;
-        var health = await BuildOpsHealthAsync(ctx.Env, now);
+        var days = OpsErrorStore.DefaultDays;
+        if (int.TryParse(
+                QueryValue(ctx.Request, "days"),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var requested))
+        {
+            days = Math.Clamp(requested, 1, OpsErrorStore.KeepDays);
+        }
         var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
-        var rows = new List<PlatformAlertRowResponse>();
+        var rows = new List<PlatformErrorRowResponse>();
+        var affected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var tenant in tenants)
         {
             try
             {
                 using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
                 using var request = CfRequest.Create(
-                    "https://tenant.internal/internal/ops/alerts",
+                    $"https://tenant.internal/internal/ops/errors?days=" +
+                    days.ToString(CultureInfo.InvariantCulture),
                     "GET",
                     new CfHeaders(),
                     null,
                     null,
                     null);
-                using var alertsReply = await stub.FetchAsync(request);
-                if (alertsReply.Status != 200)
+                using var reply = await stub.FetchAsync(request);
+                if (reply.Status != 200)
                 {
                     continue;
                 }
-                var alerts = JsonSerializer.Deserialize(
-                    await alertsReply.TextAsync(),
-                    OpsJsonContext.Default.OpsAlertsResponse);
-                if (alerts is null)
+                var errors = JsonSerializer.Deserialize(
+                    await reply.TextAsync(),
+                    OpsJsonContext.Default.OpsErrorsResponse);
+                if (errors is null)
                 {
                     continue;
                 }
-                foreach (var row in alerts.Rows)
+                foreach (var row in errors.Rows)
                 {
-                    rows.Add(new PlatformAlertRowResponse(
-                        row.Kind,
-                        row.KindLabel,
+                    rows.Add(new PlatformErrorRowResponse(
                         tenant,
-                        row.Subject,
-                        row.Basis,
-                        row.State,
-                        row.StateLabel));
+                        row.Day,
+                        row.Route,
+                        row.Status,
+                        row.StatusLabel,
+                        row.Count,
+                        row.LastAt,
+                        row.LastAtLabel,
+                        row.LastRef));
+                    if (row.Count > 0)
+                    {
+                        affected.Add(tenant);
+                    }
                 }
             }
             catch
             {
-                // The health check already records an unreachable tenant.
+                // An unreachable tenant contributes no rows; the health read
+                // already records that it could not be reached.
             }
+        }
+        var ordered = rows
+            .OrderByDescending(row => row.LastAt, StringComparer.Ordinal)
+            .ThenByDescending(row => row.Count)
+            .ThenBy(row => row.Tenant, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var total = ordered.Sum(row => row.Count);
+        var checks = new List<OpsCheckResponse>
+        {
+            new(
+                $"Check · {ordered.Count} rows · {total} occurrences",
+                total.ToString(CultureInfo.InvariantCulture),
+                total >= 0),
+        };
+        var response = new PlatformErrorsResponse(
+            now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            OpsWatchdog.FormatDate(now),
+            days,
+            total,
+            affected.Count,
+            ordered,
+            checks,
+            "Counts only · route class · no body or person");
+        return CfResponse.Json(
+            response,
+            OpsJsonContext.Default.PlatformErrorsResponse);
+    }
+
+    private static async Task<CfResponse> ServeOpsAlertsAsync(CfRouteContext ctx)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var health = await BuildOpsHealthAsync(ctx.Env, now);
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        var facts = await CollectTenantFactsAsync(ctx.Env, tenants);
+        var snapshots = await ReadVerificationSnapshotsAsync(ctx.Env);
+        var fleet = EvaluateFleet(now, facts, snapshots);
+        var rows = new List<PlatformAlertRowResponse>();
+        foreach (var fact in facts)
+        {
+            if (fact.Alerts is null)
+            {
+                continue;
+            }
+            foreach (var row in fact.Alerts.Rows)
+            {
+                rows.Add(new PlatformAlertRowResponse(
+                    row.Kind,
+                    row.KindLabel,
+                    fact.Tenant,
+                    row.Subject,
+                    row.Basis,
+                    row.State,
+                    row.StateLabel));
+            }
+        }
+        foreach (var finding in fleet.Findings)
+        {
+            rows.Add(new PlatformAlertRowResponse(
+                finding.Kind,
+                finding.KindLabel,
+                finding.Tenant,
+                finding.Subject,
+                finding.Basis,
+                "open",
+                "Open"));
         }
 
         var healthCheck = health.Checks.FirstOrDefault(
@@ -1227,14 +1646,35 @@ public sealed class Worker : WorkerEntrypoint
             sslCheck?.Observed ?? "—",
             health.Ssl.Ok ? "resolved" : "open",
             health.Ssl.Ok ? "Clear" : "Open"));
+        foreach (var snapshot in snapshots.OrderBy(
+                     item => item.Tenant,
+                     StringComparer.OrdinalIgnoreCase))
+        {
+            if (!snapshot.Evaluated)
+            {
+                continue;
+            }
+            rows.Add(new PlatformAlertRowResponse(
+                "verification",
+                "Verification",
+                snapshot.Tenant,
+                snapshot.BusinessDate,
+                $"{snapshot.Summary} · {snapshot.CheckedAtLabel}",
+                snapshot.Holds ? "resolved" : "open",
+                snapshot.Holds ? "Clear" : "Open"));
+        }
 
         var kindOrder = new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["bill_due"] = 0,
             ["recall_follow_up"] = 1,
             ["revocation_expiry"] = 2,
-            ["health_check"] = 3,
-            ["ssl_expiry"] = 4,
+            ["verification"] = 3,
+            ["backup_stale"] = 4,
+            ["sweep_missed"] = 5,
+            ["schema_pending"] = 6,
+            ["health_check"] = 7,
+            ["ssl_expiry"] = 8,
         };
         var ordered = rows
             .OrderBy(row => kindOrder.TryGetValue(row.Kind, out var rank) ? rank : 9)

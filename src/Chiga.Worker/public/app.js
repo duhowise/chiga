@@ -67,7 +67,7 @@
             withheld: 'shop ledgers · shop users',
             tabs: ['Tenants', 'Alerts', 'Health', 'Verification'],
             groups: [
-                ['Platform', ['Tenants', 'Tenant health', 'Alerts', 'Health', 'Telemetry', 'Backup', 'Verification']],
+                ['Platform', ['Tenants', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification']],
             ],
         },
         rider: {
@@ -2236,6 +2236,7 @@
                     },
                 );
             } catch {
+                reportClientError('offline_sync', 'rider', riderState.tenant);
                 riderState.overlay = null;
                 render();
                 return;
@@ -2247,6 +2248,7 @@
                 return;
             }
             if (!response.ok) {
+                reportClientError('offline_sync', 'rider', riderState.tenant);
                 riderState.overlay = null;
                 render();
                 return;
@@ -2642,9 +2644,57 @@
         return renderRiderHandset();
     }
 
+    const CLIENT_ERROR_LIMIT = 5;
+    let clientErrorsSent = 0;
+
+    // Best-effort error beacon: the platform Errors screen counts that a screen
+    // failed, in which shop and on which surface — never the message or a
+    // person's data (CHIGA-D-131). Capped per page load.
+    function reportClientError(kind, surface, tenantOverride) {
+        if (clientErrorsSent >= CLIENT_ERROR_LIMIT) {
+            return;
+        }
+        const tenant = tenantOverride || state.tenant;
+        if (!tenant) {
+            return;
+        }
+        clientErrorsSent += 1;
+        try {
+            const body = JSON.stringify({
+                tenant,
+                surface: surface || state.activeScreen || 'app',
+                kind: kind || 'exception',
+            });
+            if (navigator.sendBeacon) {
+                navigator.sendBeacon(
+                    '/api/v1/public/client-errors',
+                    new Blob([body], { type: 'application/json' }),
+                );
+                return;
+            }
+            void fetch('/api/v1/public/client-errors', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body,
+                keepalive: true,
+            }).catch(() => {});
+        } catch {
+            // Reporting a failure must never become a second failure.
+        }
+    }
+
     function wireShellEvents() {
         const root = document.getElementById('root');
         root.addEventListener('click', onRootClick);
+
+        window.addEventListener('error', () => {
+            reportClientError('exception', state.activeScreen);
+        });
+        window.addEventListener('unhandledrejection', (event) => {
+            const message = String(event?.reason?.message || '');
+            const kind = /fetch|network|offline/i.test(message) ? 'network' : 'promise';
+            reportClientError(kind, state.activeScreen);
+        });
 
         // On phones a fixed tab bar rides up over the fields when the on-screen
         // keyboard opens; while an input is focused the bar steps aside.

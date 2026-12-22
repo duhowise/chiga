@@ -5507,3 +5507,111 @@ remaining CLI/API until those routes are auth-gated.
   jsdom 27/27 (new assertion: the Setup aside has one child and no wordmark
   or shop lines; new sign-in card test keeps the shop lines and posts
   `/setup`); contract PASS.
+
+## CHIGA-D-129 · Platform Verification reads a live shop's own books, and the daily drill alerts
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator asked whether the admin can get visibility into
+  tenant operations and catch issues before clients report them. The
+  Verification screen ran only against the fixture store: a live shop's
+  blank date answered `no fixture day loaded for this tenant`, and the
+  strongest "are the books consistent" drill (bags and money identities,
+  positions, debtors tie, dispatch stops, cost per good bag) never touched a
+  real shop. Nothing ran it on a schedule and nothing flagged a failure.
+- **Decision:**
+  - `DayVerification.RunForTenant` keeps the fixture day when one is loaded
+    (`CHIGA-D-119`, unchanged) and otherwise runs `RunLive`: the close comes
+    from `CloseStore.GetDayClose` (live report), dispatch from
+    `dispatch_load_outs` / `dispatch_load_out_stops` / `trip_settlements` /
+    `trip_settlement_stops`, and runs from `ProductionStore.ListRuns`. A
+    blank date resolves the latest day with live activity; an explicit date
+    with none answers `evaluated: false`, `no live day on <date>`.
+  - A live run skips dispatch checks when there is no dispatch that day, and
+    a withheld run cost (`null`) is not a zero cost — only a computed `0`
+    fails `Run X · cost withheld not zero`.
+  - `VerificationResponse` gains `source` (`fixture`/`live`); the screen
+    prints `Fixture day` or `Live books` in the day panel note.
+  - The daily cron runs each tenant's drill for yesterday (UTC) after the
+    backup and keeps evaluated results in `OPS` KV at
+    `ops:verification:<tenant>` (`VerificationSnapshot`); `GET
+    /api/v1/ops/alerts` adds one `verification` row per snapshot (open on a
+    failed drill, clear on a held one), and `GET /api/v1/ops/health` reports
+    a `Verification` fleet check.
+- **Evidence:** xUnit 185/185 — new `DayVerificationTests` live cases: a
+  seeded live day holds `18 checked · 0 failed · 0 not evaluable` (money
+  terms add up to 96000, dispatch `T-1201-LIVE 1 + 0 = 1`, cost 600), an
+  empty tenant answers `no day loaded for this tenant`, an unsettled load-out
+  fails money and the trip reconcile; fixture 20 checks unchanged. Runtime
+  smoke: Cloudflare's Durable Object SQLite caps a compound SELECT at five
+  terms (`too many terms in compound SELECT`), so `LatestLiveDate` reads one
+  row of six scalar subqueries instead of a six-way `UNION ALL`; the DO keeps
+  its own SQLite limits and the xUnit database never sees them.
+
+## CHIGA-D-130 · Error counters, a real Worker probe, and fleet staleness alerts
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** nothing counted a 5xx or a burst of refusals; the `Worker`
+  health check was a constant `Healthy`; a tenant that stopped being backed
+  up or swept, or that had pending migrations, raised no alert. Issues
+  surfaced when a client phoned.
+- **Decision:**
+  - Migration `0029 ops_request_errors` adds `ops_request_errors` (`day`,
+    `route`, `status`, `count`, `last_at`, `last_ref`, primary key
+    `(day, route, status)`), pruned to 30 days. `OpsErrorStore.Record`
+    upserts counts only; no body, person or amount is stored.
+  - `ForwardToTenantAsync` records any tenant response `>= 400` other than
+    `401`/`403` by route class (first path segment) and status, with the
+    request's `x-request-id`; the DO exposes `POST/GET
+    /internal/ops/errors`; platform `GET /api/v1/ops/errors` aggregates them
+    per tenant. Every Worker response now carries `x-request-id` (incoming
+    or generated).
+  - `OpsWatchdog.EvaluateFleet` computes `Backup`, `Sweep`, `Schema` and
+    `Verification` fleet checks and the findings `backup_stale`,
+    `sweep_missed`, `schema_pending`; `OpsStore.Sweep` writes
+    `ops.last_sweep_at` to `tenant_meta`, and `OpsAlertsResponse` exposes
+    `lastSweptAt`/`lastSweptLabel`. `GET /api/v1/ops/alerts` adds open
+    findings for the new kinds.
+  - `OpsWatchdog.Evaluate` takes `workerOk` (a real `OPS` KV read probe) and
+    the fleet checks; overall `healthy` requires both. Both `wrangler`
+    configs enable Cloudflare Workers Logs (`observability.enabled`).
+- **Evidence:** xUnit 185/185 (new `OpsErrorStoreTests`: upsert, status 0
+  `Client`, 7-day window, prune, route cut to 48 chars; `OpsReminderTests`:
+  `lastSweptAt`, `workerOk: false` → `Worker:Failing`, fleet checks and
+  findings, `Fleet` on the health response); smoke scripts bumped to schema
+  `29/0 · 97 tables`; copy audit 0 findings (two pre-existing `· short`
+  literals folded into `VarianceReading.DirectionOf`).
+
+## CHIGA-D-131 · Client error beacon, platform Errors screen, and platform actions in the shop audit trail
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** a PWA crash or a rider offline-sync failure was invisible to
+  both the shop and the platform; the platform rail carried a duplicate
+  `Tenant health` entry beside `Health`; and a platform suspend/resume/edit
+  changed `tenant_meta` without leaving a row in the shop's own audit trail.
+- **Decision:**
+  - `POST /api/v1/public/client-errors` is a public best-effort beacon: body
+    `{ tenant, surface, kind }`, always `204`, ignored for unregistered
+    tenants, capped at 60 per tenant-hour in `OPS` KV, counted as
+    `client:<surface>` with status `0` (`Client`) and `lastRef` = kind. The
+    PWA reports `error`/`unhandledrejection` and rider sync failures, at most
+    five per page load, with no message or person.
+  - New platform `Errors` screen (`renderPlatformErrors`, `GET
+    /api/v1/ops/errors`): occurrences, tenants, rows by tenant/route/status/
+    count/last/ref. The platform rail is `Tenants · Alerts · Errors · Health
+    · Telemetry · Backup · Verification` (the duplicate `Tenant health`
+    entry is removed); the Health screen renders a `Fleet` panel from
+    `data.fleet`.
+  - `TenantStore.UpdateAdmin` appends a `platform_admin` row to the shop's
+    `audit_trail` (actor, `Platform admin`, action `Edited`/`Suspended`/
+    `Resumed`, detail of what changed and the suspend reason).
+  - `sw.js` cache name `chiga-shell-v8`.
+- **Evidence:** xUnit 185/185 (new audit assertions in `SecurityTests`);
+  jsdom 28/28 (new `Errors` screen, `Fleet` panel, `Live books` source
+  label); UI contract PASS (70 rail items · 51 `SCREENS` · 19 tabs · 31
+  grants · 125 body keys); `scripts/smoke-ops.mjs` now asserts the live
+  verification drill (`13 checked · 0 failed · 1 not evaluable`), the
+  `x-request-id` header and the error counter for a refused payout and a
+  client beacon.

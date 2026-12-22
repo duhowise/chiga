@@ -75,10 +75,10 @@ public class ConfigurationStoreTests
         var store = new TenantStore(db, "adom-nsuo", () => FixedNow);
         var health = store.Health();
         Assert.Equal("Adom Nsuo Pure Water", health.Name);
-        Assert.Equal(28, health.Schema.Applied);
+        Assert.Equal(29, health.Schema.Applied);
         Assert.Equal(0, health.Schema.Pending);
-        Assert.Equal("0028 · production telemetry", health.Schema.Latest);
-        Assert.Equal(96, health.Storage.Tables);
+        Assert.Equal("0029 · ops request errors", health.Schema.Latest);
+        Assert.Equal(97, health.Storage.Tables);
         Assert.Contains(store.ListAuditEvents(), row =>
             row.Kind == "setup" && row.Payload == "adom-nsuo");
 

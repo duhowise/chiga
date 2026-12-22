@@ -242,6 +242,7 @@ const VERIFIED_DAY = {
     failed: 0,
     skipped: 0,
     holds: true,
+    source: 'fixture',
     summary: '20 checked · 0 failed · 0 not evaluable',
     rows: [
         { label: 'Bags check · bags left', value: '489', expected: '489', state: 'PASS' },
@@ -265,7 +266,8 @@ test('platform verification runs the day checks for a shop and shows every row',
                         failed: 0,
                         skipped: 0,
                         holds: false,
-                        summary: 'no fixture day loaded for this tenant',
+                        source: 'live',
+                        summary: 'no live day on 2026-12-02',
                         rows: [],
                     }
                     : VERIFIED_DAY
@@ -295,7 +297,7 @@ test('platform verification runs the day checks for a shop and shows every row',
     assert.match(text(stat(node, 'Not evaluable')), /Not evaluable 0/);
     const day = panel(node, 'Day checks · ashaiman · 2026-12-01');
     assert.ok(day, 'day-checks panel missing');
-    assert.match(text(day), /20 checked · 0 failed · 0 not evaluable/);
+    assert.match(text(day), /20 checked · 0 failed · 0 not evaluable · Fixture day/);
     assert.match(text(day), /Bags check · bags left 489 489 PASS/);
     assert.match(text(day), /Money check · terms add up 624000 624000 PASS/);
     assert.match(text(day), /Money check · variance direction short 8500 short adds · over subtracts PASS/);
@@ -311,9 +313,79 @@ test('platform verification runs the day checks for a shop and shows every row',
     assert.deepEqual(second[1].query, { date: '2026-12-02' });
     const empty = panel(node, 'Day checks');
     assert.ok(empty, 'empty day panel missing');
-    assert.match(text(empty), /no fixture day loaded for this tenant/);
+    assert.match(text(empty), /no live day on 2026-12-02/);
     assert.match(text(empty), /No day loaded for this tenant/);
     assert.equal(stat(node, 'Checked'), undefined);
+});
+
+test('platform verification marks a live-books run and the fleet panel shows the fleet checks', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/tenants/ashaiman/verification': {
+                ...VERIFIED_DAY,
+                source: 'live',
+                businessDate: '2026-12-21',
+            },
+            'GET /api/v1/ops/health': {
+                state: 'degraded',
+                stateLabel: 'Degraded',
+                checkedAtLabel: '22 Dec 06:10',
+                healthTarget: 'tenant:ashaiman',
+                tenants: 1,
+                tenantsHealthy: 1,
+                openAlerts: 0,
+                checks: [
+                    { check: 'Worker', target: 'chiga-worker', observed: '22 Dec 06:10', stateLabel: 'Healthy', ok: true },
+                ],
+                fleet: [
+                    { check: 'Backup', target: 'daily backup', observed: '1 of 1 fresh', stateLabel: 'Passing', ok: true },
+                    { check: 'Verification', target: 'daily day checks', observed: '0 of 1 hold', stateLabel: 'Failing', ok: false },
+                ],
+                note: 'External watchdog · health and SSL checks · no ledger writes',
+                cron: { schedule: '0 6 * * *', lastRunLabel: '22 Dec 06:00', stateLabel: 'Current' },
+                ssl: { host: 'ashaiman.example.test', expiresOnLabel: '14 Mar 2027', daysLeft: 82, stateLabel: 'Valid' },
+            },
+            'GET /api/v1/ops/errors': {
+                asOf: '2026-12-22',
+                asOfLabel: '22 Dec 2026',
+                days: 7,
+                total: 5,
+                tenants: 1,
+                checks: [{ label: 'Check · 2 rows · 5 occurrences', value: '5', holds: true }],
+                note: 'Counts only · route class · no body or person',
+                rows: [
+                    { tenant: 'ashaiman', day: '2026-12-22', route: 'settlement', status: 409, statusLabel: '409', count: 3, lastAt: '2026-12-22T08:00:00Z', lastAtLabel: '22 Dec 08:00', lastRef: 'abcd' },
+                    { tenant: 'ashaiman', day: '2026-12-22', route: 'client:day-close', status: 0, statusLabel: 'Client', count: 2, lastAt: '2026-12-22T08:05:00Z', lastAtLabel: '22 Dec 08:05', lastRef: 'exception' },
+                ],
+            },
+        },
+    });
+
+    const verification = await ui.render('Verification', PLATFORM_CTX);
+    press(verification.node, 'Run the checks');
+    await settle(ui.window);
+    const day = panel(verification.node, 'Day checks · ashaiman · 2026-12-21');
+    assert.ok(day, 'live day-checks panel missing');
+    assert.match(text(day), /Live books/);
+
+    const health = await ui.render('Health', PLATFORM_CTX);
+    assert.match(text(health.node), /State Degraded/);
+    const fleet = panel(health.node, 'Fleet');
+    assert.ok(fleet, 'fleet panel missing');
+    assert.match(text(fleet), /Backup daily backup 1 of 1 fresh Passing/);
+    assert.match(text(fleet), /Verification daily day checks 0 of 1 hold Failing/);
+
+    const errors = await ui.render('Errors', PLATFORM_CTX);
+    assert.match(text(errors.node), /Errors · refused and failed requests by shop/);
+    assert.match(text(stat(errors.node, 'Occurrences')), /Occurrences 5/);
+    assert.match(text(stat(errors.node, 'Tenants')), /Tenants 1/);
+    const list = panel(errors.node, 'Errors');
+    assert.ok(list, 'errors panel missing');
+    assert.match(text(list), /ashaiman settlement 409 3 22 Dec 08:00 abcd/);
+    assert.match(text(list), /ashaiman client:day-close Client 2 22 Dec 08:05 exception/);
+    assert.match(text(errors.node), /Check · 2 rows · 5 occurrences/);
+    assert.equal(ui.calls.at(-1).path, '/api/v1/ops/errors');
 });
 
 test('platform verification surfaces a refused run in the feedback banner', async () => {

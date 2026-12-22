@@ -191,7 +191,7 @@ async function main() {
   });
   assertEqual(backup.status, 200, 'backup status');
   assertEqual(backup.body.ok, true, 'backup ok');
-  assertEqual(backup.body.schemaVersion, 28, 'backup schema version');
+  assertEqual(backup.body.schemaVersion, 29, 'backup schema version');
   assertEqual(backup.body.key, `tenants/${TENANT}/backup.json`, 'backup key');
 
   await jsonRequest(base, `/api/v1/tenants/${TENANT}/meta/backupMarker`, {
@@ -226,10 +226,10 @@ async function main() {
 
   const health = await jsonRequest(base, `/api/v1/tenants/${TENANT}/health`);
   assertEqual(health.status, 200, 'health status');
-  assertEqual(health.body.schema.applied, 28, 'schema applied');
+  assertEqual(health.body.schema.applied, 29, 'schema applied');
   assertEqual(health.body.schema.pending, 0, 'schema pending');
-  assertEqual(health.body.schema.latest, '0028 · production telemetry', 'schema latest');
-  assertEqual(health.body.storage.tables, 96, 'schema tables');
+  assertEqual(health.body.schema.latest, '0029 · ops request errors', 'schema latest');
+  assertEqual(health.body.storage.tables, 97, 'schema tables');
   assertEqual(health.body.backup.restoreOk, true, 'restore check ok');
   assertEqual(health.body.backup.lastKey, `tenants/${TENANT}/backup.json`, 'last backup key');
   assert(health.body.backup.restoreVerifiedAt, 'restore verification timestamp');

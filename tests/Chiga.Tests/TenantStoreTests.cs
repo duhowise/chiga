@@ -22,17 +22,17 @@ public class TenantStoreTests
         Assert.Equal("ashaiman", health.Name);
         Assert.Equal("tenant:ashaiman", health.Object);
         Assert.Equal("Healthy", health.State);
-        Assert.Equal(28, health.Schema.Applied);
+        Assert.Equal(29, health.Schema.Applied);
         Assert.Equal(0, health.Schema.Pending);
         Assert.True(health.Schema.Current);
-        Assert.Equal("0028 · production telemetry", health.Schema.Latest);
-        Assert.Equal(96, health.Storage.Tables);
+        Assert.Equal("0029 · ops request errors", health.Schema.Latest);
+        Assert.Equal(97, health.Storage.Tables);
         Assert.True(health.Storage.SqliteBytes > 0);
         Assert.Null(health.Backup.LastKey);
         Assert.Null(health.Backup.RestoreVerifiedAt);
 
         var migrations = db.Exec("SELECT version, name FROM schema_migrations ORDER BY version").Rows;
-        Assert.Equal(new long[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28 }, migrations.Select(r => r.GetInt64("version")));
+        Assert.Equal(new long[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29 }, migrations.Select(r => r.GetInt64("version")));
         Assert.Equal(
             new[]
             {
@@ -64,6 +64,7 @@ public class TenantStoreTests
                 "rider_sync",
                 "ops_alerts",
                 "production_telemetry",
+                "ops_request_errors",
             },
             migrations.Select(r => r.GetString("name")));
     }
@@ -126,9 +127,9 @@ public class TenantStoreTests
         Assert.Equal(snapshot.TakenAt, health.Backup.LastBackupAt);
         Assert.True(health.Backup.RestoreOk);
         Assert.Equal(restored.RestoredAt, health.Backup.RestoreVerifiedAt);
-        Assert.Equal(28, health.Schema.Applied);
+        Assert.Equal(29, health.Schema.Applied);
         Assert.Equal(0, health.Schema.Pending);
-        Assert.Equal(96, health.Storage.Tables);
+        Assert.Equal(97, health.Storage.Tables);
     }
 
     [Fact]
@@ -141,7 +142,7 @@ public class TenantStoreTests
 
         var snapshot = store.ExportSnapshot();
         var json = JsonSerializer.Serialize(snapshot, TenantJsonContext.Default.TenantSnapshot);
-        Assert.Contains("\"schemaVersion\":28", json);
+        Assert.Contains("\"schemaVersion\":29", json);
         Assert.Contains("\"tenant\":\"ashaiman\"", json);
 
         var copy = JsonSerializer.Deserialize(json, TenantJsonContext.Default.TenantSnapshot);

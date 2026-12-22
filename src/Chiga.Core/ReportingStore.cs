@@ -2790,9 +2790,8 @@ public sealed class ReportingStore
     {
         var terms = string.Concat(check.Terms.Select((term, index) =>
         {
-            var word = term.Name.EndsWith("· short", StringComparison.Ordinal) ? " short"
-                : term.Name.EndsWith("· over", StringComparison.Ordinal) ? " over"
-                : string.Empty;
+            var direction = VarianceReading.DirectionOf(term.Name);
+            var word = direction is "short" or "over" ? " " + direction : string.Empty;
             var amount = string.Concat(FormatAmount(term.Value), word);
             return index == 0
                 ? amount

@@ -743,10 +743,10 @@ async function main() {
 
   const health = await call(base, tenantRoute('/health'));
   assertEqual(health.status, 200, 'health status');
-  assertEqual(health.body.schema.applied, 28, 'schema applied');
+  assertEqual(health.body.schema.applied, 29, 'schema applied');
   assertEqual(health.body.schema.pending, 0, 'schema pending');
-  assertEqual(health.body.schema.latest, '0028 · production telemetry', 'schema latest');
-  assertEqual(health.body.storage.tables, 96, 'schema tables');
+  assertEqual(health.body.schema.latest, '0029 · ops request errors', 'schema latest');
+  assertEqual(health.body.storage.tables, 97, 'schema tables');
   console.log(
     `PASS stock health · schema ${health.body.schema.applied}/${health.body.schema.pending}`
       + ` · ${health.body.storage.tables} tables · SQLite ${Math.round(health.body.storage.sqliteBytes / 1024)} KB`,

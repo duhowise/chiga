@@ -139,6 +139,9 @@ public sealed class TenantStore
         {
             throw new ConfigurationRefusalException(422, "Tenant · actor required");
         }
+        // Every platform edit lands in the shop's own append-only audit trail
+        // so the owner can see who changed what and why (CHIGA-D-131).
+        var changes = new List<string>();
         if (request.Name is not null)
         {
             var name = request.Name.Trim();
@@ -147,6 +150,7 @@ public sealed class TenantStore
                 throw new ConfigurationRefusalException(422, "Tenant · name invalid");
             }
             PutMeta("name", name);
+            changes.Add($"Name → {name}");
         }
         if (request.Plan is not null)
         {
@@ -156,6 +160,7 @@ public sealed class TenantStore
                 throw new ConfigurationRefusalException(422, "Tenant · plan invalid");
             }
             PutMeta("tenant.plan", plan);
+            changes.Add($"Plan → {plan}");
         }
         if (request.Suspended is not null)
         {
@@ -171,6 +176,7 @@ public sealed class TenantStore
                 PutMeta("tenant.suspended.reason", reason);
                 PutMeta("tenant.suspended.at", now);
                 PutMeta("tenant.suspended.by", actorName);
+                changes.Add(reason.Length == 0 ? "Suspended" : $"Suspended · {reason}");
             }
             else
             {
@@ -178,9 +184,23 @@ public sealed class TenantStore
                 PutMeta("tenant.suspended.reason", string.Empty);
                 PutMeta("tenant.suspended.at", string.Empty);
                 PutMeta("tenant.suspended.by", actorName);
+                changes.Add("Resumed");
             }
         }
         PutMeta("tenant.updated_at", _clock().ToUniversalTime().ToString("O"));
+        if (changes.Count > 0)
+        {
+            var action = request.Suspended is true ? "Suspended"
+                : request.Suspended is false ? "Resumed"
+                : "Edited";
+            new AuditTrailStore(_db, _clock).Append(
+                actorName,
+                "Platform admin",
+                action,
+                string.Join(" · ", changes),
+                null,
+                "platform_admin");
+        }
         return GetAdmin();
     }
 

@@ -52,10 +52,10 @@ to read a wall of output to find the one line that matters.
 | --- | --- | --- |
 | build | `dotnet build Chiga.slnx -c Release` | 0 warnings, 0 errors (the worker's Debug profile exceeds the NetWasm 2 GiB buffer — CHIGA-D-096) |
 | format | `dotnet format Chiga.slnx --verify-no-changes --no-restore` | no diff (after build/restore) |
-| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 179 tests, 0 failed |
-| copy (manual — not in `all`) | `python3 scripts/copy-audit.py` | 1258 state words, 133 refusal literals, 0 findings |
+| test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 185 tests, 0 failed |
+| copy (manual — not in `all`) | `python3 scripts/copy-audit.py` | 1281 state words, 135 refusal literals, 0 findings |
 | acceptance (manual — not in `all`) | `node scripts/run-acceptance.mjs` | fresh `workerd` temp tenant: fixture loads, 35 checked · 0 failed · 0 not evaluable, live unreadable/untied refusals leave the day intact |
-| backup | `node scripts/smoke-backup.mjs` | fresh `workerd`: fixture day loaded, R2 backup schema 28, metadata + fixture readable after restore, schema 28/0 · 96 tables, second tenant isolated |
+| backup | `node scripts/smoke-backup.mjs` | fresh `workerd`: fixture day loaded, R2 backup schema 29, metadata + fixture readable after restore, schema 29/0 · 97 tables, second tenant isolated |
 | tenant | `node scripts/smoke-tenant-do.mjs` | health, migrations, isolation, R2 backup/restore, queue delivery, WebSocket echo, cron trigger |
 | access | `node scripts/smoke-access.mjs` | bootstrap once, credential refusal, cookie flags, 401/403 matrix, CSRF, prehash sign-in and legacy upgrade, sign-out, revocation |
 | configuration | `node scripts/smoke-configuration.mjs` | fresh `workerd`: public onboarding validation/duplicate refusals, owner grants, effective-dated shop settings, blank retention register with import block, statutory floor and shortening refusals |
@@ -75,21 +75,21 @@ to read a wall of output to find the one line that matters.
 | approvals | `node scripts/smoke-approvals.mjs` | fresh `workerd`: pending credit requests `CR-0001`/`CR-0002`, approval `AD-0001` projects blocked bags to cash and makes the load-out `ready`/confirmable, decline `AD-0002` with `cash_at_stop` and unchanged limit, self-approval refused on `CR-0003`, variance resolution `AD-0003` as `charged` without netting (`variance approved` in settlement and daily), final queue pending 1 / decided 3 / held 1 with both checks, append-only decisions |
 | sale-documents | `node scripts/smoke-sale-documents.mjs` | fresh `workerd`: two sales post four documents (`SR-1201-A01`, `INV-0891`, `SR-1201-A02`, `INV-0892`), 2 receipts + 2 invoices = 4 documents with 53 bags / 636.00, receipt batch cost and invoice limit checks, repeat sale-document POST returns first document, CN-0001 2 bags / 24.00 with 144 − 24 = 120 left open and zero cash moved, PAY-0001 120.00 MoMo allocates oldest invoice and moves debtors from 2 / 216.00 to 1 / 96.00, invoice/credit-note links and live delivery-list document numbers |
 | cashbook | `node scripts/smoke-cashbook.mjs` | fresh `workerd`: fixture cash book 3 accounts / 4 movements / 5,375.00 and float above target 1,295.00, `MTN-02` account open and duplicate refusal, `TR-0001` paired transfer with opposite legs and unchanged total, `RC-0004`/`RC-0005` zero-difference locks, `RC-0006` −12.00 difference lock and owner acceptance, period overlap 409 and locked-period movement/transfer 409, `MV-0002` Cash box +50.00 Adjustment → 3,930.00 |
-| receivables | `node scripts/smoke-receivables.mjs` | fresh `workerd`: fixture invoices `INV-0891`/`INV-0892`, debtors register 240.00 / 2 customers with aging buckets, owner tie and filters; statement frame 68 (invoice 144.00, 1–30 aging, payment instruction, prepared-by/footer); 200.00 MoMo payment applying 144.00 + 56.00 unapplied credit not netted, `PAY-0001` cash-book movement; `CN-0001` 12.00 + owner `WO-0001` 10.00 write-off leaving 74.00; locked-period payment 409; role/CSRF/refusal gates; schema 28/0 · 96 tables |
-| payables | `node scripts/smoke-payables.mjs` | fresh `workerd`: fixture suppliers and nine bills (6,906.60 / 9 bills / 51.00 past due), payables = 2100 tie, payout `PV-0007` clearing FB-8841 (payables 4,602.60, cash 1,576.00, one movement, double-post 409, over 422, locked 409), schedule `US-0001`, accrual `UA-0001` (64.00), reversal `UD-2611-01` (+4.00), December open / November missing / accrued / arrived views, payout `PV-0008`, role/CSRF/refusal gates, append-only triggers; schema 28/0 · 96 tables |
-| tax | `node scripts/smoke-tax.mjs` | fresh `workerd`: configured exempt and standard tax rates, fixture receipts/invoices, frame 39 return (`5,700.00`, exempt base `0.00`, ordered parts, input/position and three checks), frame 41 register (`19` receipts / `455` bags, `2` invoices / `20` bags, `21` docs / `475` bags / `5,700.00`, three checks), filing `TF-0001`, duplicate `409 Tax return · already filed`, role/CSRF/malformed gates and append-only filing lock; schema 28/0 · 96 tables |
-| close | `node scripts/smoke-close.mjs` | fresh `workerd`: strict day auth vs legacy fixture read, accountant role/CSRF gates, accepted difference from locked cash book, frame 04 identities/blockers, close/reopen attempts, proof, signature prepare/approve separation, 31-day period close/return filing, period snapshot/reopen/revision, frame 67 audit proof/projections/role gates, backup/restore audit trail and blocked `T-1201-A` close refusal; schema 28/0 · 96 tables |
-| reporting | `node scripts/smoke-reporting.mjs` | fresh `workerd`: owner view positions 424340/537500/24000 and net 295180, role gates, ledger accounts 9 with `1200` rows/controls/empty note, trial balance 9 accounts `12,606.60` both sides with `v3` seven-rule map/checks, statements `9,858.40` balance and `5,375.00` cash flow, HTML/CSV/PDF report documents with `%PDF-1.4`/disposition/totals parity, signature readback and closed-period status; schema 28/0 · 96 tables |
-| payroll | `node scripts/smoke-payroll.mjs` | fresh `workerd`: staff register, daily/monthly terms, advances, payroll run posting gross/net/deductions/employer cost and `409 Payroll · already posted`; schema 28/0 · 96 tables |
+| receivables | `node scripts/smoke-receivables.mjs` | fresh `workerd`: fixture invoices `INV-0891`/`INV-0892`, debtors register 240.00 / 2 customers with aging buckets, owner tie and filters; statement frame 68 (invoice 144.00, 1–30 aging, payment instruction, prepared-by/footer); 200.00 MoMo payment applying 144.00 + 56.00 unapplied credit not netted, `PAY-0001` cash-book movement; `CN-0001` 12.00 + owner `WO-0001` 10.00 write-off leaving 74.00; locked-period payment 409; role/CSRF/refusal gates; schema 29/0 · 97 tables |
+| payables | `node scripts/smoke-payables.mjs` | fresh `workerd`: fixture suppliers and nine bills (6,906.60 / 9 bills / 51.00 past due), payables = 2100 tie, payout `PV-0007` clearing FB-8841 (payables 4,602.60, cash 1,576.00, one movement, double-post 409, over 422, locked 409), schedule `US-0001`, accrual `UA-0001` (64.00), reversal `UD-2611-01` (+4.00), December open / November missing / accrued / arrived views, payout `PV-0008`, role/CSRF/refusal gates, append-only triggers; schema 29/0 · 97 tables |
+| tax | `node scripts/smoke-tax.mjs` | fresh `workerd`: configured exempt and standard tax rates, fixture receipts/invoices, frame 39 return (`5,700.00`, exempt base `0.00`, ordered parts, input/position and three checks), frame 41 register (`19` receipts / `455` bags, `2` invoices / `20` bags, `21` docs / `475` bags / `5,700.00`, three checks), filing `TF-0001`, duplicate `409 Tax return · already filed`, role/CSRF/malformed gates and append-only filing lock; schema 29/0 · 97 tables |
+| close | `node scripts/smoke-close.mjs` | fresh `workerd`: strict day auth vs legacy fixture read, accountant role/CSRF gates, accepted difference from locked cash book, frame 04 identities/blockers, close/reopen attempts, proof, signature prepare/approve separation, 31-day period close/return filing, period snapshot/reopen/revision, frame 67 audit proof/projections/role gates, backup/restore audit trail and blocked `T-1201-A` close refusal; schema 29/0 · 97 tables |
+| reporting | `node scripts/smoke-reporting.mjs` | fresh `workerd`: owner view positions 424340/537500/24000 and net 295180, role gates, ledger accounts 9 with `1200` rows/controls/empty note, trial balance 9 accounts `12,606.60` both sides with `v3` seven-rule map/checks, statements `9,858.40` balance and `5,375.00` cash flow, HTML/CSV/PDF report documents with `%PDF-1.4`/disposition/totals parity, signature readback and closed-period status; schema 29/0 · 97 tables |
+| payroll | `node scripts/smoke-payroll.mjs` | fresh `workerd`: staff register, daily/monthly terms, advances, payroll run posting gross/net/deductions/employer cost and `409 Payroll · already posted`; schema 29/0 · 97 tables |
 | extensions | `node scripts/smoke-extensions.mjs` | fresh `workerd`: returnables deposit/return/forfeit, recurring occurrences, fixed-asset depreciation, loan repayment; pricing floor refusal and supervisor override; PAYE/corporate filings; management reports and P&L/BS/CF documents; statement import provenance, dedupe, match, accept/reject and refusals; replenishment dashboard, purchase order create/send/receive, goods received and refusals; login lockout and platform tenant edit/suspend/resume |
 | consignment | `node scripts/smoke-consignment.mjs` | fresh `workerd`: released batch sent on consignment (custody 20 · depot 469 · receivables 0), settlement 6 → invoice `CON-0001-S1` 72.00 and debtors 72.00, return 4 → outstanding 10 and custody 10, aging 10 bags 120.00, over-return `422 Consignment · quantity exceeds custody`, list/read refusals |
-| rider | `node scripts/smoke-rider.mjs` | fresh `workerd`: rider account link and permissions, linked rider's today trip (`12 stops`, Tema stop 7 limit `200.00` / available `56.00`), cash/MoMo/skip captures, offline 12-bag credit pending `CR-0001` (`144.00`, over limit `88.00`, not served), duplicate replay and stop lock, auth/CSRF/malformed/validation refusals; sync queue with unsupported `clientVersion` pause writing nothing, sync recording two events and replaying `duplicate:2`, a second-device conflict kept as one `stop_outcome_conflict` suggestion, device list (`Dispatch.Riders.Write` / `Dispatch.LoadOut.Read` bridge), supervisor revoke + rider wipe ack (`Wiped`, re-register `422`, revoke again `409`), owner no-wipe revoke and final 3-device totals; schema 28/0 · 96 tables |
-| ui | `python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs` | contract audit: 291 worker routes vs 132 static + 53 templated client paths (5 dynamic call sites) all matched; 70 rail items and 51 `SCREENS` entries resolve both ways (3 rider phone tabs drawn by the shell) · 19 phone tab screens across 5 roles (at most 4 + `More`); 31 `hasGrant` permissions exist in `AccessCatalog`; 125 posted body keys are `*Request` properties; jsdom (no browser, no server): 27 tests render the real `screens.js` for opening balances, statement imports, replenishment, finance, tax filings, payroll, consignments, returnables, pricing guardrails, management reports, the platform tenant admin screen (registry, detail, suspend/resume, edit, refusal) and the platform Verification screen (run the day checks, PASS/FAIL rows, empty day, refusal banner) and the phone card data labels (every table cell carries its column label) and the business-date stepper (next crosses the year boundary) and the Setup wizard (four steps in one progress block, step form, Continue/Back, Access) and the sign-in card (wordmark, shop lines, New shop button) — stats, tables, empty states, exact POST/PUT bodies, per-grant card gating and the refusal banner |
-| passport | `node scripts/smoke-passport.mjs` | fresh `workerd`: released batch passport JSON with the 15 allow-listed fields, KV `miss` then `hit`, no cost/money/cash/credit/bags/`GH¢` token; public HTML page with no script; unknown batch `404 Passport · not found`; QA recall `RC-0001` invalidates KV (`miss`) and the next JSON/HTML read is `Recalled` with `Do not sell · return to the shop`; schema 28/0 · 96 tables |
-| ops | `node scripts/smoke-ops.mjs` | fresh `workerd` with `--test-scheduled` and TLS vars: onboarding registers the tenant in `OPS` KV; seeded due bill (+3 days), far bill (+45 days), recall with one pending stop and revoked handset with wipe; `GET /__scheduled?cron=0+6+*+*+*` writes the R2 cron heartbeat and fans one queue message; tenant sweep raises exactly three open alerts (`Bill due` / `Recall follow-up` / `Revocation expiry`), far bill absent; platform health healthy with `Worker:Healthy|Cron:Current|Health check:Passing|SSL certificate:Valid`; platform alerts five rows (`3 open + 2 clear = 5 alerts`) and no `GH¢`/minor/amount/customer token; replay keeps three rows and `raisedAt`; payables register, batch trace and device list unchanged after the sweeps; payout + recall notice + wipe ack clear all three (`0 open + 3 clear = 3 alerts`, platform `0 open + 5 clear = 5 alerts`); platform verification reads revisit `401 Platform · signed out` (anonymous) and `404 Tenant · not found` (unknown tenant) and report `no fixture day loaded for this tenant` without one; schema 28/0 · 96 tables |
-| telemetry | `node scripts/smoke-telemetry.mjs` | fresh `workerd`: onboarding, supervisor/QA/rider accounts, one planned run `R-0411` on `M-01`; telemetry auth (`401` anonymous, `403` rider, `200` owner/supervisor/QA) and empty check; queue role/CSRF/malformed gates; WebSocket `/telemetry/connect` (`401` anonymous, `403` rider, `101` supervisor) accepts `EV-0042` 495 bags, rejects its duplicate with `Telemetry · duplicate`, accepts `EV-0043` 30.5 kg with `filmGramsPerBag: 61.62`, refuses an unknown channel with `Telemetry · channel invalid`; queue `POST /telemetry/events` accepts two pulse events and a queued duplicate (`202`), the DO sweep records `4 accepted + 2 duplicate = 6 events`; tenant read returns film g/bag 61.62, norm 60.00, deviation 2.70%, `Flagged`, pulses 12,450/8,920, checks holding; platform `GET /api/v1/ops/telemetry` returns 6 rows in channel order and one derivation with no `GH¢`/minor/amount/customer token; schema 28/0 · 96 tables |
+| rider | `node scripts/smoke-rider.mjs` | fresh `workerd`: rider account link and permissions, linked rider's today trip (`12 stops`, Tema stop 7 limit `200.00` / available `56.00`), cash/MoMo/skip captures, offline 12-bag credit pending `CR-0001` (`144.00`, over limit `88.00`, not served), duplicate replay and stop lock, auth/CSRF/malformed/validation refusals; sync queue with unsupported `clientVersion` pause writing nothing, sync recording two events and replaying `duplicate:2`, a second-device conflict kept as one `stop_outcome_conflict` suggestion, device list (`Dispatch.Riders.Write` / `Dispatch.LoadOut.Read` bridge), supervisor revoke + rider wipe ack (`Wiped`, re-register `422`, revoke again `409`), owner no-wipe revoke and final 3-device totals; schema 29/0 · 97 tables |
+| ui | `python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs` | contract audit: 291 worker routes vs 132 static + 53 templated client paths (5 dynamic call sites) all matched; 70 rail items and 51 `SCREENS` entries resolve both ways (3 rider phone tabs drawn by the shell) · 19 phone tab screens across 5 roles (at most 4 + `More`); 31 `hasGrant` permissions exist in `AccessCatalog`; 125 posted body keys are `*Request` properties; jsdom (no browser, no server): 28 tests render the real `screens.js` for opening balances, statement imports, replenishment, finance, tax filings, payroll, consignments, returnables, pricing guardrails, management reports, the platform tenant admin screen (registry, detail, suspend/resume, edit, refusal) and the platform Verification screen (run the day checks, PASS/FAIL rows, empty day, refusal banner, Live books source), the platform Health fleet panel and the platform Errors screen (counts by shop, route and status) and the phone card data labels (every table cell carries its column label) and the business-date stepper (next crosses the year boundary) and the Setup wizard (four steps in one progress block, step form, Continue/Back, Access) and the sign-in card (wordmark, shop lines, New shop button) — stats, tables, empty states, exact POST/PUT bodies, per-grant card gating and the refusal banner |
+| passport | `node scripts/smoke-passport.mjs` | fresh `workerd`: released batch passport JSON with the 15 allow-listed fields, KV `miss` then `hit`, no cost/money/cash/credit/bags/`GH¢` token; public HTML page with no script; unknown batch `404 Passport · not found`; QA recall `RC-0001` invalidates KV (`miss`) and the next JSON/HTML read is `Recalled` with `Do not sell · return to the shop`; schema 29/0 · 97 tables |
+| ops | `node scripts/smoke-ops.mjs` | fresh `workerd` with `--test-scheduled` and TLS vars: onboarding registers the tenant in `OPS` KV; seeded due bill (+3 days), far bill (+45 days), recall with one pending stop and revoked handset with wipe; `GET /__scheduled?cron=0+6+*+*+*` writes the R2 cron heartbeat and fans one queue message; tenant sweep raises exactly three open alerts (`Bill due` / `Recall follow-up` / `Revocation expiry`), far bill absent; platform health healthy with `Worker:Healthy|Cron:Current|Health check:Passing|SSL certificate:Valid`; platform alerts five rows (`3 open + 2 clear = 5 alerts`) and no `GH¢`/minor/amount/customer token; replay keeps three rows and `raisedAt`; payables register, batch trace and device list unchanged after the sweeps; payout + recall notice + wipe ack clear all three (`0 open + 3 clear = 3 alerts`, platform `0 open + 5 clear = 5 alerts`); platform verification reads revisit `401 Platform · signed out` (anonymous) and `404 Tenant · not found` (unknown tenant) and report `no fixture day loaded for this tenant` and check the live day (`13 checked · 0 failed · 1 not evaluable`); a refused payout (422) and a client error beacon are counted on `GET /api/v1/ops/errors` with the matching `x-request-id`; schema 29/0 · 97 tables |
+| telemetry | `node scripts/smoke-telemetry.mjs` | fresh `workerd`: onboarding, supervisor/QA/rider accounts, one planned run `R-0411` on `M-01`; telemetry auth (`401` anonymous, `403` rider, `200` owner/supervisor/QA) and empty check; queue role/CSRF/malformed gates; WebSocket `/telemetry/connect` (`401` anonymous, `403` rider, `101` supervisor) accepts `EV-0042` 495 bags, rejects its duplicate with `Telemetry · duplicate`, accepts `EV-0043` 30.5 kg with `filmGramsPerBag: 61.62`, refuses an unknown channel with `Telemetry · channel invalid`; queue `POST /telemetry/events` accepts two pulse events and a queued duplicate (`202`), the DO sweep records `4 accepted + 2 duplicate = 6 events`; tenant read returns film g/bag 61.62, norm 60.00, deviation 2.70%, `Flagged`, pulses 12,450/8,920, checks holding; platform `GET /api/v1/ops/telemetry` returns 6 rows in channel order and one derivation with no `GH¢`/minor/amount/customer token; schema 29/0 · 97 tables |
 
-| backup-admin | `node scripts/smoke-backup-admin.mjs` | fresh `workerd`: blank retention refuses purge and import (`409 Retention · not configured`), six 72-month classes allow the purge gate (`Retention gate · no rows removed`), export format 2 carries 96 tables and a 64-hex checksum, audit export JSON `AUD-0001` and CSV attachment with checksum/rows headers and `422 Audit export · format invalid`, platform `GET /api/v1/ops/backup` verified row and both identity checks, tampered/wrong-tenant/blank imports refused, fresh-object import preserves both identities and reports schema 28/0 · 96 tables · SQLite 1164 KB |
+| backup-admin | `node scripts/smoke-backup-admin.mjs` | fresh `workerd`: blank retention refuses purge and import (`409 Retention · not configured`), six 72-month classes allow the purge gate (`Retention gate · no rows removed`), export format 2 carries 97 tables and a 64-hex checksum, audit export JSON `AUD-0001` and CSV attachment with checksum/rows headers and `422 Audit export · format invalid`, platform `GET /api/v1/ops/backup` verified row and both identity checks, tampered/wrong-tenant/blank imports refused, fresh-object import preserves both identities and reports schema 29/0 · 97 tables · SQLite 1164 KB |
 ## Acceptance gate — the 35 checks
 
 `scripts/assert-day.py --acceptance` reads the figures back from the tenant
@@ -169,7 +169,7 @@ price closing the open window and appending a scheduled row, tier/scope
 separation, the closed-window overlap refusal, tax-rate ordered parts (4 parts,
 sum `37.5%`), overlap refusal, window close and replacement, and append-only
 credit terms with forward-dated change, same-date correction reason, history
-order and `as_of` in-force read. It prints `PRICING SMOKE PASS` (schema 28/0 · 96
+order and `as_of` in-force read. It prints `PRICING SMOKE PASS` (schema 29/0 · 97
 tables; 1156 KB after the pricing rows on a freshly onboarded shop).
 
 ## Dispatch smoke scope
@@ -182,7 +182,7 @@ vehicle create/list/get and refusals, rider hire/correct/link/account-taken/
 account-not-found/retire-with-reason/reactivate and refusals, and route
 create/append-version with ordered stops, window/overlap/duplicate-stop/
 missing-customer refusals, route list totals and customer `routeName`. It
-prints `DISPATCH SMOKE PASS` (schema 28/0 · 96 tables; 1156 KB on a freshly
+prints `DISPATCH SMOKE PASS` (schema 29/0 · 97 tables; 1156 KB on a freshly
 onboarded shop after customers, vehicles, riders and routes).
 
 ## Production smoke scope
@@ -197,7 +197,7 @@ reject/product refusals, material issue MI-1201-2 totals (`224,700` minor, WIP
 61.616 g/bag and 2.7%, transition jump refusal, the six-state path to
 `qa_hold`, submit-twice and issue-after-submit refusals, and list totals (2
 runs, 1,000 produced, 22 rejected, 978 good, 445,800 cost). It prints
-`PRODUCTION SMOKE PASS` (schema 28/0 · 96 tables; 1156 KB on a freshly onboarded
+`PRODUCTION SMOKE PASS` (schema 29/0 · 97 tables; 1156 KB on a freshly onboarded
 shop after runs, issues and norm settings).
 
 ## Costing smoke scope
@@ -212,7 +212,7 @@ required`, `Run · rejects disagree`); material issues; `cost-lines/from-issues`
 idempotence; typed rate-card and allocation lines; R-0411/R-0412 totals
 `273,840`/`283,620` and CPGB `560`/`580`; next-day ECG 150; and the submitted
 run refusing cost append and from-issues (`422 Run · submitted`). It prints
-`COSTING SMOKE PASS` (schema 28/0 · 96 tables; 1156 KB on a freshly onboarded
+`COSTING SMOKE PASS` (schema 29/0 · 97 tables; 1156 KB on a freshly onboarded
 shop after rate cards, runs, issues, cost lines and rejects).
 
 ## QA smoke scope
@@ -226,7 +226,7 @@ gate/missing culture refusals; a valid 13-check release snapshots gates and
 culture due times, stamps expiry from release date + 90 days and sets the run
 released; correction preserves the signed decision snapshot; hold/release-from-
 held/hold/reject chain, reason/status refusals and status filters. It prints
-`QA SMOKE PASS` (schema 28/0 · 96 tables; 1164 KB on a freshly onboarded shop
+`QA SMOKE PASS` (schema 29/0 · 97 tables; 1164 KB on a freshly onboarded shop
 after the spec, run, costs and QA decisions).
 
 ## Batch smoke scope
@@ -245,7 +245,7 @@ visit`, told cover for both stops of one customer, unreachable check term,
 returned 60 and written-off 50 recovery and bag/note refusals; a second batch
 `B-0412-B` at CPGB 580 raises `RC-0002` with 16 delivered / 473 depot and
 `Check · 489 bags × 5.80 = 2,836.20`. It prints `BATCH SMOKE PASS` (schema
-28/0 · 96 tables; 1156 KB on a freshly onboarded shop after two batches,
+29/0 · 97 tables; 1156 KB on a freshly onboarded shop after two batches,
 recalls and notices).
 
 ## Recall credit smoke scope
@@ -261,7 +261,7 @@ and recovery 401 returned + 58 written off; closed response custody actions
 `recall_credit_missing` after closure and unblocked after credit; credit rows
 `CN-RC-0001-01` / `RF-RC-0001-02` with 112,000 + 145,040 gross, 18,667 + 24,173
 tax, 145,040 refunded and 257,040 loss at cost; and all three frame 77 checks
-hold. It prints `RECALL CREDIT SMOKE PASS` (schema 28/0 · 96 tables; 1164 KB on
+hold. It prints `RECALL CREDIT SMOKE PASS` (schema 29/0 · 97 tables; 1164 KB on
 a freshly onboarded shop with the fixture day, two stops, notices and
 credits).
 
@@ -282,7 +282,7 @@ and `Check · 0.0 + 32.0 − 31.0 = 1.0 kg`; accountant bill `FB-8841` linked to
 role/CSRF/malformed refusals, per-lot evidence received 32 / issued 31 / on
 hand 1 / balances / coveredByBill and `Check · issued + on hand = received`;
 linked delivery check holds; owner stock position raw lane 72.00 and one row
-1.0 kg at 7,200 minor; health schema `28/0 · 96 tables · SQLite 1156 KB`.
+1.0 kg at 7,200 minor; health schema `29/0 · 97 tables · SQLite 1156 KB`.
 
 ## Stock count and transfer smoke scope
 
@@ -299,7 +299,7 @@ required` and accepted with a note (counted `4,207.40`, difference `(36.00)`,
 `B-0412-B` 30 bags depot → quarantine (`473 → 443` depot, `0 → 30` quarantine,
 total `473 → 473`) with paired movement legs and custody lanes
 `473`/`0`/`30`; finished count and shortage/location refusals; transfer
-append-only triggers. Health schema `28/0 · 96 tables · SQLite 1156 KB`.
+append-only triggers. Health schema `29/0 · 97 tables · SQLite 1156 KB`.
 
 ## Load-out smoke scope
 
@@ -316,7 +316,7 @@ without writing a load-out, adds route version 2 and proves `T-1201-A` keeps
 version 1, Musah Ibrahim / GT-4521-24 and 12 stops; creates and confirms
 `T-1201-B` on version 2 (repeat 409); and creates an offline `T-OFFLINE` stop
 whose 4-bag credit fits (48.00) while a 1-bag extra request is blocked (4.00
-over limit) with source `offline` and `CR-0002`. Health schema `28/0 · 96
+over limit) with source `offline` and `CR-0002`. Health schema `29/0 · 97
 tables · SQLite 1156 KB`.
 
 ### Dispatch day smoke scope
@@ -335,7 +335,7 @@ delivered, 45 returned, 624000 loaded value and 24000 credit with all three
 checks holding; the `B-0412-A` delivery list returns 19 rows, 19 customers, 2
 trips, 2 vehicles, 459 bags and 19 documents, both checks, the first/last rows
 and purpose `Distribution record`; a QA recall changes the purpose to `Recall ·
-`RC-0001` without changing rows or totals. Health schema `28/0 · 96 tables ·
+`RC-0001` without changing rows or totals. Health schema `29/0 · 97 tables ·
 SQLite 1156 KB`. It prints `DISPATCH DAY SMOKE PASS`.
 
 ## Settlement smoke scope
@@ -356,7 +356,7 @@ variance reason; posts `T-1201-B` with signed `−85.00` (`cash_short`, note; 22
 264000; identity `2,555.00 + 85.00 short = 2,640.00`), asserts the batch split
 `A 19 · B 16` on stop 8 and the locked repeat `409 Settlement · already posted`;
 and proves the daily view projects cash 388000, MoMo 149500, credit 24000 and
-variance −8500. Health schema `28/0 · 96 tables · SQLite 1164 KB`. It prints
+variance −8500. Health schema `29/0 · 97 tables · SQLite 1164 KB`. It prints
 `SETTLEMENT SMOKE PASS`.
 
 ## Approvals smoke scope
@@ -373,7 +373,7 @@ unchanged limit, decision-document checks, a non-zero `T-1201-A` settlement
 resolved as `charged` by `AD-0003` without netting (signed variance and
 accounted unchanged, status `variance approved` in settlement and daily),
 append-only triggers, and the final queue pending 1 / decided 3 / held 1 with
-both checks. Health schema `28/0 · 96 tables · SQLite 1156 KB`. It prints
+both checks. Health schema `29/0 · 97 tables · SQLite 1156 KB`. It prints
 `APPROVALS SMOKE PASS`.
 
 ## Sale documents smoke scope
@@ -392,7 +392,7 @@ bags, 24.00, invoice left open 120.00, payment due 120.00, cash moved 0, other
 debtors 1 / 96.00), accountant-only credit note, owner-bridge payment,
 supervisor refusal, `PAY-0001` (MoMo, `MM-4502`, 120.00, applied 120.00,
 debtors 2 / 216.00 → 1 / 96.00), invoice and credit-note links, live delivery
-list document numbers and append-only refusals. Health schema `28/0 · 96 tables
+list document numbers and append-only refusals. Health schema `29/0 · 97 tables
 · SQLite 1156 KB`. It prints `SALE DOCUMENTS SMOKE PASS`.
 
 ## Cash book smoke scope
@@ -419,7 +419,7 @@ Cash book · period locked`; `MTN-02` movement `MV-0001` `1,495.00`, open view,
 `RC-0006` counted `1,483.00` difference `−12.00`, note required, lock, accountant
 accept `403 Access · not permitted`, owner accept `200`, repeat accept `409
 Reconciliation · already accepted`; and `MV-0002` Cash box `+50.00`
-`Adjustment` → `3,930.00` on 3 Dec. Health schema `28/0 · 96 tables ·
+`Adjustment` → `3,930.00` on 3 Dec. Health schema `29/0 · 97 tables ·
 SQLite 1164 KB`. It prints `CASH BOOK SMOKE PASS`.
 
 ## Receivables smoke scope
@@ -460,7 +460,7 @@ readback/list, invoice outstanding 74.00 with write-off link and check `Check ·
 customer` with 56.00 credits; Golden statement credited 12.00 / written off
 10.00 / closing 74.00 / aging 1–30 74.00; locked-period payment `409 Cash book
 · period locked` leaves `PAY-0002` absent. It prints `RECEIVABLES SMOKE PASS`
-(schema 28/0 · 96 tables · SQLite 1164 KB).
+(schema 29/0 · 97 tables · SQLite 1164 KB).
 
 ## Payables smoke scope
 
@@ -487,7 +487,7 @@ FB-8821, 16 m³, 64.00); November power `FB-8891` 446.00 with missing view
 to `UD-2611-01` +4.00 (duplicate bill 409) and arrived view `514.00 · 2 bills
 · 1 reversed`, water lane `FB-8921 · 17 m³ · issued 10 Jan 2027`, difference
 lane `bill above accrual · UD-2611-01`; payout `PV-0008` clearing FB-8891 so
-power rows read `Paid`; health `28/0 · 96 tables · SQLite 1164 KB`. It prints
+power rows read `Paid`; health `29/0 · 97 tables · SQLite 1164 KB`. It prints
 `PAYABLES SMOKE PASS`.
 
 ## Tax smoke scope
@@ -510,7 +510,7 @@ INV-0892` 2 count / 20 bags / `240.00`, `2 types` / 21 documents / 475 bags /
 `400 Tax return · unreadable` and missing-period `422 Tax return · period
 required` refusals; filing `TF-0001` (`Filed · locked`), duplicate `409 Tax
 return · already filed`, list/get readback and filed return/register views;
-health `28/0 · 96 tables · SQLite 1164 KB`. It prints `TAX SMOKE PASS`.
+health `29/0 · 97 tables · SQLite 1164 KB`. It prints `TAX SMOKE PASS`.
 
 ## Close smoke scope
 
@@ -537,7 +537,7 @@ audit accountant read with proof documents, day-close, `INV-0891`, settlement
 `T-1201-B` and period-reopen rows; backup schema 27 + probe reopen + restore
 removes probe and restores count; `adom-blocked` tenant with `T-1201-A`
 unsettled reads `blocked`, `tripsSettled: 1`/`2`, blocker naming `T-1201-A` and
-refuses close `409 Day close · blocked`; health 28/0 · 96 tables · SQLite 1356
+refuses close `409 Day close · blocked`; health 29/0 · 97 tables · SQLite 1356
 KB. It prints `CLOSE SMOKE PASS`.
 
 ## Reporting smoke scope
@@ -566,7 +566,7 @@ types, attachment disposition, `%PDF-1.4`, `6,155.00`, `6,240.00`, `Variance ·
 → `C-001`), refuses `422 Report · format invalid` and `404 Report · document
 not found`, closes the day, prepares as accountant and approves as owner, then
 reads the signed pack (`Closed`, Auntie Akos / Comfort Boateng / Auntie Akos),
-statements `closed period`, and health 28/0 · 96 tables · SQLite 1172 KB. It
+statements `closed period`, and health 29/0 · 97 tables · SQLite 1172 KB. It
 prints `REPORTING SMOKE PASS`.
 
 ## Rider smoke scope
@@ -608,7 +608,7 @@ revoked` on an active device, `422 Device · revoked` re-register, `409
 Device · already wiped` re-revoke); owner no-wipe revoke → `Revoked`,
 `wipeRequested:false`, its sync refused with `wipe:false`; device register
 `dev-03` and the final list 3 devices / 1 active / 1 revoked / 1 wiped; health
-`28/0 · 96 tables · SQLite 1156 KB`. It prints `RIDER SMOKE PASS`.
+`29/0 · 97 tables · SQLite 1156 KB`. It prints `RIDER SMOKE PASS`.
 
 ## Public passport smoke scope
 
@@ -625,7 +625,7 @@ page `GET /passport/adom-passport/B-0412-A` returns `200 text/html` with
 the next public JSON read is `miss` with `status: recalled`, `recallNo:
 RC-0001`, `recallReason: Coliform after release`, `actionLabel: Do not sell ·
 return to the shop`, the next read is `hit` with the recalled body, and the
-HTML page shows the recalled details. Health reads `28/0 · 96 tables · SQLite
+HTML page shows the recalled details. Health reads `29/0 · 97 tables · SQLite
 1156 KB`. It prints `PASSPORT SMOKE PASS`.
 
 ## Ops reminders smoke scope
@@ -651,8 +651,12 @@ order with `Check · 3 open + 2 clear = 5 alerts`, the frame's note and no
 device list are unchanged by the sweep; a second cron keeps three rows and
 each row's `raisedAt`; paying the bill, recording the recall notice and
 acknowledging the wipe then clears all three (`Check · 0 open + 3 clear = 3
-alerts`; platform `Check · 0 open + 5 clear = 5 alerts`); tenant health reads
-`28/0 · 96 tables · SQLite 1156 KB`. It prints `OPS SMOKE PASS`.
+alerts`; platform `Check · 0 open + 5 clear = 5 alerts`); the platform
+verification drill on the live day reads `13 checked · 0 failed · 1 not
+evaluable` (`source: live`), a refused payout (422) and a client error beacon
+are counted on `GET /api/v1/ops/errors` with the matching `x-request-id`, and
+tenant health reads `29/0 · 97 tables · SQLite 1156 KB`. It prints `OPS SMOKE
+PASS`.
 
 ## Factory-floor telemetry smoke scope
 
@@ -677,7 +681,7 @@ duplicate = 6 events`, `Check · 30.5 kg × 1000 ÷ 495 bags = 61.62 g/bag`). Th
 run filter, missing-run zeros, and platform `GET /api/v1/ops/telemetry` (six
 rows in `sealing_count → film_kg → water_pulse → ecg_pulse` order, duplicate
 last, one derivation, no `GH¢`/minor/amount/customer token, note `Append-only
-events · duplicate stream rejected`) are proved; health reads `28/0 · 96
+events · duplicate stream rejected`) are proved; health reads `29/0 · 97
 tables · SQLite 1156 KB`. It prints `TELEMETRY SMOKE PASS`.
 
 ## Backup admin smoke scope
@@ -689,19 +693,19 @@ object:
 1. Instance A onboards the shop, loads the fixture day and opens owner and
    accountant sessions. With the retention register blank, `POST
    /retention/purge` answers `409 Retention · not configured` while `GET
-   /backup/export` still returns format 2, 96 tables and a 64-hex checksum.
+   /backup/export` still returns format 2, 97 tables and a 64-hex checksum.
    The owner records six 72-month retention classes (one physical box per
    class, no fixture edit), after which the purge gate returns `state: ready`,
    six cutoff dates and `Retention gate · no rows removed` and touches no
    rows.
-2. The owner exports the tenant (`TenantExportPackage` format 2, schema 28),
+2. The owner exports the tenant (`TenantExportPackage` format 2, schema 29),
    and the accountant exports the audit trail as JSON (`AUD-0001`, row count
    equal to `rows.length`, checksum) and CSV (attachment `AUD-0001.csv`,
    `x-audit-checksum`/`x-audit-rows` matching) while the owner gets `403` on
    the export and `?format=xml` gets `422 Audit export · format invalid`.
    Platform `GET /api/v1/ops/backup` reports `tenantCount: 1`, `backupCount:
    1`, `verifiedCount: 1`, `auditExportCount: 1`, `retentionSetCount: 1`,
-   `blockedCount: 0` and the verified row (`format 2 · 96 tables`, `AUD-0001 ·
+   `blockedCount: 0` and the verified row (`format 2 · 97 tables`, `AUD-0001 ·
    N rows`, `6 of 6 set`, `Purge Allowed`, both identity checks holding).
 3. Instance B is started fresh with the same persisted OPS registry and has no
    fixture day (`404 Fixture · not loaded`). The blank-retention package is
@@ -713,7 +717,7 @@ object:
    `GET /close/day-close/2026-12-01` returns 1,000
    produced bags with both identities balanced, money left 624,000, positions
    424,340 / 537,500 / 24,000 and shop name `Ashaiman Pure Water`;
-   `/health` reads `28/0 · 96 tables` and restore ok; platform
+   `/health` reads `29/0 · 97 tables` and restore ok; platform
    `GET /api/v1/ops/backup` reports the restored tenant `Verified` with
    `6 of 6 set` and both checks holding. It prints `BACKUP ADMIN SMOKE PASS`.
 

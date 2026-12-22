@@ -309,8 +309,8 @@ async function main() {
   const blankExport = await call(base, tenantRoute('/backup/export'), { session: owner });
   assertEqual(blankExport.status, 200, 'blank retention export status');
   assertEqual(blankExport.body.format, 2, 'blank export format');
-  assertEqual(blankExport.body.tableCount, 96, 'blank export tables');
-  assertEqual(blankExport.body.tables.length, 96, 'blank export table rows');
+  assertEqual(blankExport.body.tableCount, 97, 'blank export tables');
+  assertEqual(blankExport.body.tables.length, 97, 'blank export table rows');
   assertEqual(blankExport.disposition, `attachment; filename="${SHOP_CODE}-export.json"`,
     'export disposition');
   assertEqual(blankExport.body.checksum.length, 64, 'blank export checksum');
@@ -369,15 +369,15 @@ async function main() {
   const packageBody = exported.body;
   assertEqual(packageBody.format, 2, 'full export format');
   assertEqual(packageBody.tenant, SHOP_CODE, 'full export tenant');
-  assertEqual(packageBody.schemaVersion, 28, 'full export schema version');
-  assertEqual(packageBody.tableCount, 96, 'full export table count');
-  assertEqual(packageBody.tables.length, 96, 'full export tables');
+  assertEqual(packageBody.schemaVersion, 29, 'full export schema version');
+  assertEqual(packageBody.tableCount, 97, 'full export table count');
+  assertEqual(packageBody.tables.length, 97, 'full export tables');
   assert(packageBody.rowCount > 0, 'full export rows');
   assertEqual(packageBody.checksum.length, 64, 'full export checksum');
   for (const table of ['fixture_days', 'production_runs', 'trip_settlements', 'configuration_retention_policies']) {
     assert(packageBody.tables.some((item) => item.name === table), `export table ${table}`);
   }
-  console.log('PASS full tenant export carries 96 tables and a checksum');
+  console.log('PASS full tenant export carries 97 tables and a checksum');
 
   const anonymousAudit = await call(base, tenantRoute('/audit/export'));
   assertState(anonymousAudit, 401, 'Session · signed out', 'anonymous audit export');
@@ -421,7 +421,7 @@ async function main() {
   assertEqual(overview.body.note, NOTE, 'ops backup note');
   const row = overview.body.rows[0];
   assertEqual(row.tenant, `tenant:${SHOP_CODE}`, 'ops backup row tenant');
-  assertEqual(row.snapshotLabel, 'format 2 · 96 tables', 'ops backup snapshot label');
+  assertEqual(row.snapshotLabel, 'format 2 · 97 tables', 'ops backup snapshot label');
   assert(row.backupLabel.endsWith(' · format 2'), 'ops backup backup label');
   assert(row.restoreLabel.endsWith(' · Verified'), 'ops backup restore label');
   assert(row.auditExportLabel.startsWith('AUD-0001 · '), 'ops backup audit label');
@@ -476,7 +476,7 @@ async function main() {
   assertEqual(imported.body.tenant, SHOP_CODE, 'import tenant');
   assertEqual(imported.body.sourceTenant, SHOP_CODE, 'import source tenant');
   assertEqual(imported.body.format, 2, 'import format');
-  assertEqual(imported.body.tables, 95, 'import tables');
+  assertEqual(imported.body.tables, 96, 'import tables');
   assert(imported.body.rows > 0, 'import rows');
   assertEqual(imported.body.verified, true, 'import verified');
   assertEqual(imported.body.checks.length, 2, 'import identity checks');
@@ -501,9 +501,9 @@ async function main() {
   assertEqual(restoredName.body.value, 'Ashaiman Pure Water', 'restored shop name');
   const health = await call(base, tenantRoute('/health'));
   assertEqual(health.status, 200, 'fresh object health status');
-  assertEqual(health.body.schema.applied, 28, 'fresh object schema applied');
+  assertEqual(health.body.schema.applied, 29, 'fresh object schema applied');
   assertEqual(health.body.schema.pending, 0, 'fresh object schema pending');
-  assertEqual(health.body.storage.tables, 96, 'fresh object tables');
+  assertEqual(health.body.storage.tables, 97, 'fresh object tables');
   assertEqual(health.body.backup.restoreOk, true, 'fresh object restore ok');
   console.log(`PASS restore into fresh object preserves both identities · schema ${health.body.schema.applied}/0 · ${health.body.storage.tables} tables · SQLite ${Math.round(health.body.storage.sqliteBytes / 1024)} KB`);
 

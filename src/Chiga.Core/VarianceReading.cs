@@ -21,6 +21,14 @@ internal static class VarianceReading
     public static string Direction(long variance)
         => variance < 0 ? "short" : variance > 0 ? "over" : "none";
 
+    // The direction read back from a printed term name, for the verification
+    // drill that has only the row (name, operator, amount) to go on.
+    public static string DirectionOf(string name)
+        => name == Name(-1) ? "short"
+            : name == Name(1) ? "over"
+            : name == Name(0) ? "none"
+            : "unknown";
+
     // Inline wording for a check line: ` + 85.00 short`, ` − 85.00 over`, or
     // empty when there is no variance.
     public static string Inline(long variance, Func<long, string> money)

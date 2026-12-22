@@ -2178,6 +2178,19 @@ public static class TenantMigrations
                     SELECT RAISE(ABORT, 'telemetry rejections are append-only');
                 END;
             """),
+        new(29, "ops_request_errors", new[] { "ops_request_errors" }, """
+            CREATE TABLE IF NOT EXISTS ops_request_errors (
+                day TEXT NOT NULL,
+                route TEXT NOT NULL,
+                status INTEGER NOT NULL,
+                count INTEGER NOT NULL,
+                last_at TEXT NOT NULL,
+                last_ref TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (day, route, status)
+            );
+            CREATE INDEX IF NOT EXISTS idx_ops_request_errors_day
+                ON ops_request_errors(day);
+            """),
     };
 
     public static int LatestVersion => All[All.Count - 1].Version;

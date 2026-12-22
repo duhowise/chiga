@@ -142,6 +142,8 @@ public class OpsReminderTests
         Assert.Equal(4, list.OpenCount);
         Assert.Equal(0, list.ClearCount);
         Assert.Equal("15 Dec 2026", list.AsOfLabel);
+        Assert.Equal(FixedNow.ToString("O"), list.LastSweptAt);
+        Assert.Equal("15 Dec 06:10", list.LastSweptLabel);
         Assert.Equal(
             "Check · 4 open + 0 clear = 4 alerts",
             list.Checks.Single().Label);
@@ -225,6 +227,8 @@ public class OpsReminderTests
         Assert.Equal(0, list.OpenCount);
         Assert.Equal(0, list.ClearCount);
         Assert.Empty(list.Rows);
+        Assert.Equal(string.Empty, list.LastSweptAt);
+        Assert.Equal("Never", list.LastSweptLabel);
         Assert.Equal("Check · 0 open + 0 clear = 0 alerts", list.Checks.Single().Label);
         Assert.True(list.Checks.Single().Holds);
     }
@@ -364,5 +368,100 @@ public class OpsReminderTests
         Assert.Equal("Failing", health.Checks[2].StateLabel);
         Assert.Equal("503", health.Checks[2].Observed);
         Assert.False(health.Checks[2].Ok);
+        Assert.Empty(health.Fleet);
+    }
+
+    [Fact]
+    public void Watchdog_Worker_Check_Fails_When_The_OPS_Store_Cannot_Be_Read()
+    {
+        var now = new DateTimeOffset(2026, 12, 15, 6, 10, 0, TimeSpan.Zero);
+        var health = OpsWatchdog.Evaluate(
+            now,
+            now,
+            "0 6 * * *",
+            "tenant:ashaiman",
+            1,
+            1,
+            0,
+            "ashaiman.example.test",
+            "2027-03-14",
+            workerOk: false);
+
+        Assert.Equal("degraded", health.State);
+        Assert.Equal("Worker", health.Checks[0].Check);
+        Assert.Equal("error", health.Checks[0].State);
+        Assert.Equal("Failing", health.Checks[0].StateLabel);
+        Assert.Equal("OPS KV unreachable", health.Checks[0].Observed);
+        Assert.False(health.Checks[0].Ok);
+    }
+
+    [Fact]
+    public void Watchdog_Fleet_Flags_Stale_Backups_Sweeps_Schema_And_A_Failed_Drill()
+    {
+        var now = new DateTimeOffset(2026, 12, 15, 6, 10, 0, TimeSpan.Zero);
+        var fleet = OpsWatchdog.EvaluateFleet(
+            now,
+            new[]
+            {
+                new OpsTenantSignal(
+                    "ashaiman", 0, now.AddHours(-1), now.AddHours(-1)),
+                new OpsTenantSignal(
+                    "tema", 2, null, now.AddHours(-30)),
+            },
+            new[]
+            {
+                new OpsVerificationSignal(
+                    "tema", "2026-12-14", "18 checked · 1 failed · 0 not evaluable", 1, true, false),
+            });
+
+        Assert.Equal(
+            new[] { "Backup", "Sweep", "Schema", "Verification" },
+            fleet.Checks.Select(check => check.Check).ToArray());
+        Assert.Equal("1 of 2 fresh", fleet.Checks[0].Observed);
+        Assert.False(fleet.Checks[0].Ok);
+        Assert.Equal("1 of 2 swept", fleet.Checks[1].Observed);
+        Assert.False(fleet.Checks[1].Ok);
+        Assert.Equal("2 pending · 1 tenants", fleet.Checks[2].Observed);
+        Assert.False(fleet.Checks[2].Ok);
+        Assert.Equal("0 of 1 hold", fleet.Checks[3].Observed);
+        Assert.False(fleet.Checks[3].Ok);
+        Assert.Equal(
+            new[] { "backup_stale", "sweep_missed", "schema_pending" },
+            fleet.Findings.Select(finding => finding.Kind).ToArray());
+        Assert.Equal("tema", fleet.Findings[0].Tenant);
+        Assert.Equal("Never backed up", fleet.Findings[0].Basis);
+        Assert.Equal("Last sweep 14 Dec 00:10 · 30 h", fleet.Findings[1].Basis);
+        Assert.Equal("2 pending", fleet.Findings[2].Basis);
+
+        var healthy = OpsWatchdog.EvaluateFleet(
+            now,
+            new[]
+            {
+                new OpsTenantSignal(
+                    "ashaiman", 0, now.AddHours(-1), now.AddHours(-1)),
+            },
+            new[]
+            {
+                new OpsVerificationSignal(
+                    "ashaiman", "2026-12-14", "18 checked · 0 failed · 0 not evaluable", 0, true, true),
+            });
+        Assert.All(healthy.Checks, check => Assert.True(check.Ok));
+        Assert.Empty(healthy.Findings);
+        Assert.Equal("1 of 1 hold", healthy.Checks[3].Observed);
+
+        var health = OpsWatchdog.Evaluate(
+            now,
+            now,
+            "0 6 * * *",
+            "tenant:tema",
+            1,
+            1,
+            0,
+            "ashaiman.example.test",
+            "2027-03-14",
+            fleet: fleet.Checks);
+        Assert.Equal("degraded", health.State);
+        Assert.Equal(4, health.Fleet.Count);
+        Assert.Equal(4, health.Checks.Count);
     }
 }

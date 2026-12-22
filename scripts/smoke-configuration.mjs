@@ -288,9 +288,9 @@ async function main() {
   const health = await call(base, `/api/v1/tenants/${SHOP_CODE}/health`);
   assertEqual(health.status, 200, 'tenant health status');
   assertEqual(health.body.name, 'Adom Nsuo Pure Water', 'tenant health name');
-  assertEqual(health.body.schema.applied, 28, 'tenant schema applied');
-  assertEqual(health.body.schema.latest, '0028 · production telemetry', 'tenant schema latest');
-  assertEqual(health.body.storage.tables, 96, 'tenant tables');
+  assertEqual(health.body.schema.applied, 29, 'tenant schema applied');
+  assertEqual(health.body.schema.latest, '0029 · ops request errors', 'tenant schema latest');
+  assertEqual(health.body.storage.tables, 97, 'tenant tables');
   console.log(
     `PASS tenant health · schema ${health.body.schema.applied}/${health.body.schema.pending}`
       + ` · ${health.body.storage.tables} tables · SQLite ${Math.round(health.body.storage.sqliteBytes / 1024)} KB`,

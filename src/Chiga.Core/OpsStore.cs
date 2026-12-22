@@ -16,6 +16,7 @@ public sealed class OpsStore
     public const string LowStockKind = "low_stock";
     public const int BillLeadDays = 30;
     public const string SweepActor = "Reminder sweep";
+    public const string LastSweepKey = "ops.last_sweep_at";
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private readonly ITenantSqlDatabase _db;
@@ -131,6 +132,15 @@ public sealed class OpsStore
         }
 
         var openRows = ReadRows("WHERE state = 'open'");
+        // The platform watchdog reads the last sweep time from here to flag a
+        // missed daily sweep; it lives in tenant_meta, not in a ledger table.
+        _db.Exec(
+            "INSERT INTO tenant_meta(key, value, updated_at) VALUES (?, ?, ?) " +
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, " +
+            "updated_at = excluded.updated_at",
+            LastSweepKey,
+            nowText,
+            nowText);
         return new OpsSweepResponse(
             string.IsNullOrWhiteSpace(schedule)
                 ? OpsWatchdog.ReminderSchedule
@@ -152,6 +162,7 @@ public sealed class OpsStore
         var open = rows.Count(row => row.State == "open");
         var clear = rows.Count - open;
         var total = rows.Count;
+        var lastSweptAt = ReadMeta(LastSweepKey);
         var checks = new List<OpsCheckResponse>
         {
             new(
@@ -164,8 +175,20 @@ public sealed class OpsStore
             today.ToString("d MMM yyyy", Inv),
             open,
             clear,
+            lastSweptAt,
+            string.IsNullOrWhiteSpace(lastSweptAt) ? "Never" : StoredTime(lastSweptAt),
             rows,
             checks);
+    }
+
+    private string ReadMeta(string key)
+    {
+        var rows = _db.Exec(
+            "SELECT value FROM tenant_meta WHERE key = ?",
+            key).Rows;
+        return rows.Count == 0
+            ? string.Empty
+            : rows[0].GetNullableString("value") ?? string.Empty;
     }
 
     private List<Candidate> BillCandidates(DateOnly today, string todayText, string leadText)

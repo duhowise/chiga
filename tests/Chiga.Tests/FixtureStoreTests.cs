@@ -34,10 +34,10 @@ public class FixtureStoreTests
 
         var health = new TenantStore(db, "ashaiman", () => FixedNow).Health();
         Assert.Equal("Ashaiman Pure Water", health.Name);
-        Assert.Equal(28, health.Schema.Applied);
+        Assert.Equal(29, health.Schema.Applied);
         Assert.Equal(0, health.Schema.Pending);
-        Assert.Equal("0028 · production telemetry", health.Schema.Latest);
-        Assert.Equal(96, health.Storage.Tables);
+        Assert.Equal("0029 · ops request errors", health.Schema.Latest);
+        Assert.Equal(97, health.Storage.Tables);
         var events = new TenantStore(db, "ashaiman", () => FixedNow).ListAuditEvents();
         Assert.Contains(events, row => row.Kind == "fixture"
             && row.Payload == "ashaiman-tuesday 2026-12-01");

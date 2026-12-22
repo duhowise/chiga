@@ -82,5 +82,21 @@ public class SecurityTests
             store.UpdateAdmin(new TenantAdminUpdateRequest { Name = "X" }, " "));
         Assert.Equal(422, noActor.Status);
         Assert.Equal("Tenant · actor required", noActor.State);
+
+        // Every platform edit lands in the shop's own audit trail.
+        var trail = new AuditTrailStore(db, () => now).List();
+        Assert.Equal(3, trail.Rows.Count);
+        Assert.All(trail.Rows, row =>
+        {
+            Assert.Equal("platform-operator", row.Actor);
+            Assert.Equal("Platform admin", row.Object);
+            Assert.Equal("platform_admin", row.Kind);
+        });
+        Assert.Contains(trail.Rows, row => row.Action == "Edited"
+            && row.Reason == "Name → Adom Nsuo Pure Water · Plan → pro");
+        Assert.Contains(trail.Rows, row => row.Action == "Suspended"
+            && row.Reason == "Suspended · non-payment");
+        Assert.Contains(trail.Rows, row => row.Action == "Resumed"
+            && row.Reason == "Name → Adom Nsuo Ltd · Resumed");
     }
 }

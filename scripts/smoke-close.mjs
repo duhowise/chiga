@@ -649,7 +649,7 @@ async function main() {
     csrf: platform.csrf,
   });
   assertEqual(backup.status, 200, 'backup status');
-  assertEqual(backup.body.schemaVersion, 28, 'backup schema version');
+  assertEqual(backup.body.schemaVersion, 29, 'backup schema version');
   const probe = await call(base, closeRoute(SHOP_CODE, '/period/reopen?month=2026-12'), {
     method: 'POST',
     session: owner,
@@ -719,10 +719,10 @@ async function main() {
 
   const health = await call(base, tenantRoute(SHOP_CODE, '/health'));
   assertEqual(health.status, 200, 'health status');
-  assertEqual(health.body.schema.applied, 28, 'schema applied');
+  assertEqual(health.body.schema.applied, 29, 'schema applied');
   assertEqual(health.body.schema.pending, 0, 'schema pending');
-  assertEqual(health.body.schema.latest, '0028 · production telemetry', 'schema latest');
-  assertEqual(health.body.storage.tables, 96, 'schema tables');
+  assertEqual(health.body.schema.latest, '0029 · ops request errors', 'schema latest');
+  assertEqual(health.body.storage.tables, 97, 'schema tables');
   console.log(
     `PASS close health · schema ${health.body.schema.applied}/${health.body.schema.pending}`
       + ` · ${health.body.storage.tables} tables`

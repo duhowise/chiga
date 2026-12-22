@@ -146,6 +146,7 @@ async function call(base, route, options = {}) {
     ok: response.ok,
     body: parsed,
     text,
+    requestId: response.headers.get('x-request-id') || '',
     setCookies: setCookiesFrom(response),
   };
 }
@@ -773,14 +774,60 @@ async function main() {
   });
   assertEqual(verification.status, 200, 'platform verification status');
   assertEqual(verification.body.tenant, SHOP_CODE, 'platform verification tenant');
-  assertEqual(verification.body.businessDate, '', 'platform verification date');
-  assertEqual(verification.body.evaluated, false, 'platform verification evaluated');
-  assertEqual(verification.body.holds, false, 'platform verification holds');
-  assertEqual(verification.body.checked, 0, 'platform verification checked');
-  assertEqual(verification.body.rows.length, 0, 'platform verification rows');
-  assertEqual(verification.body.summary, 'no fixture day loaded for this tenant',
+  assertEqual(verification.body.businessDate, todayIso, 'platform verification date');
+  assertEqual(verification.body.source, 'live', 'platform verification source');
+  assertEqual(verification.body.evaluated, true, 'platform verification evaluated');
+  assertEqual(verification.body.holds, true, 'platform verification holds');
+  assertEqual(verification.body.checked, 13, 'platform verification checked');
+  assertEqual(verification.body.failed, 0, 'platform verification failed');
+  assertEqual(verification.body.skipped, 1, 'platform verification skipped');
+  assert(verification.body.rows.some((row) => row.label === 'Dispatch · dispatch summary'
+    && row.state === 'n/a'), 'platform verification dispatch skipped');
+  assertEqual(verification.body.summary, '13 checked · 0 failed · 1 not evaluable',
     'platform verification summary');
-  console.log('PASS platform verification refuses anonymous and unknown tenants and reports no day loaded');
+  console.log('PASS platform verification refuses anonymous and unknown tenants and checks the live day');
+
+  assert(/^[0-9a-f]+$/.test(health.requestId), 'response carries x-request-id');
+
+  const refusedPayout = await call(base, payablesRoute('/payouts'), {
+    method: 'POST',
+    session: accountant,
+    csrf: accountant.csrf,
+    body: {},
+  });
+  assertState(refusedPayout, 422, 'Payout · bill required', 'refused payout');
+  const beacon = await call(base, '/api/v1/public/client-errors', {
+    method: 'POST',
+    body: { tenant: SHOP_CODE, surface: 'day-close', kind: 'exception' },
+  });
+  assertEqual(beacon.status, 204, 'client error beacon status');
+  const unknownBeacon = await call(base, '/api/v1/public/client-errors', {
+    method: 'POST',
+    body: { tenant: 'no-such-shop', surface: 'day-close', kind: 'exception' },
+  });
+  assertEqual(unknownBeacon.status, 204, 'unknown shop beacon status');
+  const errors = await call(base, '/api/v1/ops/errors', { session: platform });
+  assertEqual(errors.status, 200, 'platform errors status');
+  assertEqual(errors.body.days, 7, 'platform errors days');
+  assertEqual(errors.body.tenants, 1, 'platform errors tenants');
+  const payablesRow = errors.body.rows.find((row) => row.tenant === SHOP_CODE
+    && row.route === 'payables');
+  assert(payablesRow, 'payables refusal counted');
+  assertEqual(payablesRow.status, 422, 'payables refusal status');
+  assertEqual(payablesRow.statusLabel, '422', 'payables refusal status label');
+  assertEqual(payablesRow.count, 1, 'payables refusal count');
+  assertEqual(payablesRow.lastRef, refusedPayout.requestId, 'payables refusal ref');
+  const clientRow = errors.body.rows.find((row) => row.tenant === SHOP_CODE
+    && row.route === 'client:day-close');
+  assert(clientRow, 'client beacon counted');
+  assertEqual(clientRow.status, 0, 'client beacon status');
+  assertEqual(clientRow.statusLabel, 'Client', 'client beacon status label');
+  assertEqual(clientRow.lastRef, 'exception', 'client beacon kind');
+  assert(errors.body.total >= 2, 'errors total counts both rows');
+  for (const word of ['GH¢', 'minor', 'customer', 'Maame']) {
+    assert(!errors.text.includes(word), `platform errors leaked ${word}`);
+  }
+  console.log('PASS error counters count a refusal and a client beacon without a body');
 
   const registerAfter = await call(base, payablesRoute(`/register?asOf=${todayIso}`), {
     session: accountant,
@@ -862,10 +909,10 @@ async function main() {
 
   const tenantHealth = await call(base, tenantRoute('/health'));
   assertEqual(tenantHealth.status, 200, 'tenant health status');
-  assertEqual(tenantHealth.body.schema.applied, 28, 'tenant health schema applied');
+  assertEqual(tenantHealth.body.schema.applied, 29, 'tenant health schema applied');
   assertEqual(tenantHealth.body.schema.pending, 0, 'tenant health schema pending');
-  assertEqual(tenantHealth.body.schema.latest, '0028 · production telemetry', 'tenant health latest');
-  assertEqual(tenantHealth.body.storage.tables, 96, 'tenant health tables');
+  assertEqual(tenantHealth.body.schema.latest, '0029 · ops request errors', 'tenant health latest');
+  assertEqual(tenantHealth.body.storage.tables, 97, 'tenant health tables');
   assert(tenantHealth.body.storage.sqliteBytes > 0, 'tenant health sqlite bytes');
   console.log(`PASS tenant health · schema ${tenantHealth.body.schema.applied}/${tenantHealth.body.schema.pending}`
     + ` · ${tenantHealth.body.storage.tables} tables · SQLite ${Math.round(tenantHealth.body.storage.sqliteBytes / 1024)} KB`);
