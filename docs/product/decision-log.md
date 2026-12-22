@@ -5196,3 +5196,35 @@ remaining CLI/API until those routes are auth-gated.
   `stopWranglerTree` + 400 ms and the script ends naturally; `node --check`
   clean on every script; 34 callers of `stopWranglerTree(proc, 'SIGTERM')`;
   the old run's log shows the hang began exactly at the acceptance PASS line.
+
+## CHIGA-D-121 · First live deployment: build-once Deploy validated on the public hosted runner
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** after CHIGA-D-119 (copy and acceptance drills left the
+  deployment gate list) and CHIGA-D-120 (the wrangler stack stopped as a
+  process tree, explicit exits), CI run `50953276158` for `7c98dc1` passed
+  every gate on the public-repo 4 vCPU / 16 GB `ubuntu-latest` runner and the
+  build-once Deploy `50957955014` shipped the Worker to Cloudflare Workers
+  Free.
+- **Result:**
+  - CI `50953276158`: success in 30m18s — build gate 26m22s (02:23:12 →
+    02:49:34), format 23s, test 18s, the 33 runtime gates 2m15s in total
+    (3–4 s each), `worker-bundle` upload 3 s.
+  - Deploy `50957955014`: success in 37s — download artifact, freshen
+    timestamps, `--strip-build` render, preflight, `wrangler deploy`
+    (Upload 42,250.57 KiB / gzip 4,246.34 KiB, Worker Startup Time 3 ms,
+    Version ID `8957e129-721f-4c8a-a897-ae706ab25653`), verify step, deploy
+    log artifact.
+  - Live probes on `https://chiga-worker.duhowise.workers.dev`: `/health` 200
+    `{"status":"ok","service":"chiga-worker"}`; `/api/v1/ops/session` 401
+    `Platform · signed out`; `/api/v1/ops/tenants/probe-shop/verification`
+    401 `Platform · signed out` (the CHIGA-D-119 route is live and guarded);
+    `/api/v1/tenants/probe-shop/branding` 200; `/api/v1/tenants/probe-shop/health`
+    200 (`schema 28 / 0 pending`, SQLite Durable Object on Free); the
+    day-close route answers `404 Fixture · not loaded` (production leaves the
+    fixture unloaded); `/` serves the PWA.
+- **Open:** the Workers Free 10 ms CPU verdict for an authenticated tenant
+  request still needs a sign-in against the live Worker (the prehash design
+  of CHIGA-D-114 keeps PBKDF2 in the browser); it needs the seeded shop owner
+  credentials, which are not in the repo.

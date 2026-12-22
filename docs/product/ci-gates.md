@@ -27,6 +27,12 @@ Every gate script stops its `wrangler dev` stack as a process tree
 verdict on natural exit call `process.exit` explicitly, so a passing gate
 cannot hang the step on the Linux runner.
 
+Hosted timings from CI run `50953276158` on the 4 vCPU / 16 GB public-repo
+runner (CHIGA-D-121): build gate 26m22s, format 23s, test 18s, the 33 runtime
+gates 2m15s in total (3–4 s each), artifact upload 3 s — 30m18s end to end.
+The build-once Deploy (`50957955014`) ran in 37s: download artifact, freshen,
+render `--strip-build`, preflight, `wrangler deploy`, verify.
+
 ```sh
 sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure
