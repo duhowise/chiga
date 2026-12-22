@@ -22,6 +22,11 @@ by name when touching operator copy or the fixture day; the day checks are also
 the platform admin Verification screen
 (`GET /api/v1/ops/tenants/:tenant/verification`).
 
+Every gate script stops its `wrangler dev` stack as a process tree
+(`scripts/wrangler-worker.mjs`, CHIGA-D-120) and the gates that print their
+verdict on natural exit call `process.exit` explicitly, so a passing gate
+cannot hang the step on the Linux runner.
+
 ```sh
 sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure

@@ -7,6 +7,7 @@
 //   CHIGA_SMOKE_URL=http://127.0.0.1:8799 node scripts/smoke-access.mjs
 
 import { spawn } from 'node:child_process';
+import { stopWranglerTree } from './wrangler-worker.mjs';
 import { pbkdf2Sync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -153,10 +154,10 @@ async function stopWorker() {
     const proc = child;
     child = null;
     if (proc.exitCode === null) {
-      proc.kill('SIGTERM');
+      stopWranglerTree(proc, 'SIGTERM');
       await new Promise((resolve) => {
         const timer = setTimeout(() => {
-          try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+          stopWranglerTree(proc, 'SIGKILL');
           resolve();
         }, 3000);
         proc.once('exit', () => {

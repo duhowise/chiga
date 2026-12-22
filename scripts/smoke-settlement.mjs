@@ -7,6 +7,7 @@
 //   CHIGA_SETTLEMENT_URL=http://127.0.0.1:8799 node scripts/smoke-settlement.mjs
 
 import { spawn } from 'node:child_process';
+import { stopWranglerTree } from './wrangler-worker.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import net from 'node:net';
@@ -189,10 +190,10 @@ async function stopWorker() {
     const proc = child;
     child = null;
     if (proc.exitCode === null) {
-      proc.kill('SIGTERM');
+      stopWranglerTree(proc, 'SIGTERM');
       await new Promise((resolve) => {
         const timer = setTimeout(() => {
-          try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+          stopWranglerTree(proc, 'SIGKILL');
           resolve();
         }, 3000);
         proc.once('exit', () => {
@@ -882,3 +883,4 @@ try {
 } finally {
   await stopWorker();
 }
+process.exit(process.exitCode ?? 0);

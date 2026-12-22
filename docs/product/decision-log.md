@@ -5164,3 +5164,35 @@ remaining CLI/API until those routes are auth-gated.
   `node scripts/run-ui-tests.mjs` 22/22; `python3 scripts/ui-contract.py` →
   70 rail items · 51 SCREENS entries, PASS; `python3 scripts/copy-audit.py`
   0 findings; `sh -n scripts/ci.sh` clean.
+
+## CHIGA-D-120 · The wrangler dev stack is killed as a process tree, not by signalling npx
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** CI run 50923354734 on the 16 GB public hosted runner (`011d6c1`)
+  passed build, format, test, copy (00:02:30Z) and acceptance (00:02:49Z,
+  `ACCEPTANCE PASS — 35 checks in a fresh tenant`), then printed nothing for
+  2 h 15 min until the job hit `timeout-minutes: 180` and was cancelled at
+  02:17:47Z. The runner's orphan list at cancellation (`sh`, node ×3,
+  esbuild ×2, workerd ×2) shows the acceptance runner's `wrangler dev` stack
+  still alive after `run-acceptance.mjs` printed PASS: `proc.kill('SIGTERM')`
+  signalled only the npx (npm exec) process. On macOS the rest of the tree
+  dies with it; on Linux the `sh -c` shell and everything below survive, keep
+  the stdout/stderr pipes open, and node never drains its event loop — a gate
+  that already printed its verdict never exits.
+- **Decision:**
+  - `scripts/wrangler-worker.mjs` exports `stopWranglerTree(proc, signal)`:
+    walks `ps -A -o pid=,ppid=` and signals the descendants before the root.
+    All 34 gate scripts (`smoke-*.mjs`, `run-acceptance.mjs`) call it instead
+    of `proc.kill(...)`, so no wrangler/workerd stack is left behind either.
+  - The 11 gates that relied on natural exit (`run-acceptance`, approvals,
+    close, dispatch-day, loadout, passport, reporting, rider, sale-documents,
+    settlement, tax) call `process.exit(process.exitCode ?? 0)` after
+    `stopWorker()`.
+  - acceptance is already out of `sh scripts/ci.sh all` (CHIGA-D-119); this
+    makes the remaining gates safe on the hosted Linux runner.
+- **Evidence:** node test on macOS — a synthetic `sh → sleep ×2` tree and a
+  live `wrangler dev` stack (5 processes) are fully gone after
+  `stopWranglerTree` + 400 ms and the script ends naturally; `node --check`
+  clean on every script; 34 callers of `stopWranglerTree(proc, 'SIGTERM')`;
+  the old run's log shows the hang began exactly at the acceptance PASS line.

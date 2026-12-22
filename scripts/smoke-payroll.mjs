@@ -2,6 +2,7 @@
 // R-27 runtime smoke: staff register, advance, payroll run posting net pay,
 // deductions and employer cost, duplicate refusal, trial balance and P&L tie.
 import { spawn } from 'node:child_process';
+import { stopWranglerTree } from './wrangler-worker.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import net from 'node:net';
@@ -64,8 +65,9 @@ async function stopWorker() {
   if (child) {
     const proc = child;
     child = null;
-    proc.kill('SIGTERM');
+    stopWranglerTree(proc, 'SIGTERM');
     await sleep(500);
+    stopWranglerTree(proc, 'SIGKILL');
   }
   if (persistDir) {
     await rm(persistDir, { recursive: true, force: true }).catch(() => {});

@@ -7,6 +7,7 @@
 //   node scripts/smoke-close.mjs
 
 import { spawn } from 'node:child_process';
+import { stopWranglerTree } from './wrangler-worker.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import net from 'node:net';
@@ -168,10 +169,10 @@ async function stopWorker() {
     const proc = child;
     child = null;
     if (proc.exitCode === null) {
-      proc.kill('SIGTERM');
+      stopWranglerTree(proc, 'SIGTERM');
       await new Promise((resolve) => {
         const timer = setTimeout(() => {
-          try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+          stopWranglerTree(proc, 'SIGKILL');
           resolve();
         }, 3000);
         proc.once('exit', () => {
@@ -740,4 +741,5 @@ main()
   })
   .finally(async () => {
     await stopWorker();
+    process.exit(process.exitCode ?? 0);
   });
