@@ -1669,14 +1669,6 @@ textarea:focus-visible {
     line-height: 1.2;
 }
 
-.phone-topbar-shop {
-    font-size: 11px;
-    color: var(--muted-fg);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .phone-menu-button {
     flex: 0 0 auto;
     min-width: 64px;
@@ -1700,27 +1692,47 @@ textarea:focus-visible {
     font-weight: 500;
 }
 
+.date-stepper {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.date-step {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    font-size: 20px;
+    line-height: 1;
+}
+
 @media (max-width: 1023px) {
     html,
     body {
         min-height: 100dvh;
     }
 
-    /* The rail leaves the flow and becomes a slide-in drawer. */
+    /* The rail leaves the flow and slides in as a drawer from the Menu side. */
     .app-shell:not(.phone-shell) > .rail {
         position: fixed;
         top: 0;
+        right: 0;
         bottom: 0;
-        left: 0;
         z-index: 40;
         width: min(304px, 86vw);
         height: 100%;
         min-height: 0;
         padding: 16px;
         overflow-y: auto;
-        border-right: 1px solid var(--border);
-        box-shadow: 0 12px 32px rgba(9, 9, 11, 0.18);
-        transform: translateX(-105%);
+        border-left: 1px solid var(--border);
+        box-shadow: -12px 0 32px rgba(9, 9, 11, 0.18);
+        transform: translateX(105%);
         transition: transform 160ms ease;
     }
 
@@ -1758,6 +1770,22 @@ textarea:focus-visible {
         justify-content: space-between;
         gap: 12px;
         min-height: 48px;
+        position: sticky;
+        top: 0;
+        z-index: 15;
+        margin: -12px -12px 0;
+        padding: 8px 12px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--border);
+    }
+
+    .date-step {
+        display: inline-flex;
+    }
+
+    /* The fixed tab bar steps aside while the on-screen keyboard is open. */
+    .app-shell:not(.phone-shell).typing .phone-tabs {
+        display: none;
     }
 
     .app-shell:not(.phone-shell) .phone-tabs {

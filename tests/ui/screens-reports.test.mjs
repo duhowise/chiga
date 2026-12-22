@@ -127,3 +127,30 @@ test('management reports renders its empty registers when there is nothing to re
     assert.match(text(node), /No routes with settlements/);
     assert.match(text(node), /No variances/);
 });
+
+test('the business-date stepper moves the day back and forward by one', async () => {
+    const shifts = [];
+    const ui = createUi({
+        routes: {
+            'GET /reports/cost-trend': COST_TREND,
+            'GET /reports/route-margin': ROUTE_MARGIN,
+            'GET /reports/open-variances': OPEN_VARIANCES,
+        },
+    });
+    const { node } = await ui.render('Management reports', {
+        businessDate: '2026-12-31',
+        setBusinessDate(day) {
+            shifts.push(day);
+            this.businessDate = day;
+        },
+    });
+
+    const previous = node.querySelector('[aria-label="Previous day"]');
+    const next = node.querySelector('[aria-label="Next day"]');
+    assert.ok(previous, 'previous-day button missing');
+    assert.ok(next, 'next-day button missing');
+    next.click();
+    previous.click();
+    previous.click();
+    assert.deepEqual(shifts, ['2027-01-01', '2026-12-31', '2026-12-30']);
+});

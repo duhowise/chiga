@@ -2709,14 +2709,21 @@ shell, built from the FigCraft frames in
 `designs/mobile/nsuosika-mobile.figcraft` (390 × 844: Overview, Menu drawer,
 Day close cards, Access):
 
-- the rail leaves the page flow and slides in as a drawer behind the `Menu`
-  button in the phone top bar (`aria-controls="app-rail"`, `aria-expanded`,
-  `inert` + `aria-hidden` while closed; a `Close` button and a scrim button
-  dismiss it, Escape closes and returns focus to `Menu`, choosing a screen
-  closes it);
+- the rail leaves the page flow and slides in as a drawer from the right
+  (the Menu side) behind the `Menu` button in the sticky phone top bar
+  (`aria-controls="app-rail"`, `aria-expanded`, `inert` + `aria-hidden`
+  while closed; the drawer opens scrolled to the current screen; a `Close`
+  button and a scrim button dismiss it, Escape closes and returns focus to
+  `Menu`, choosing a screen closes it);
+- the top bar carries the wordmark and `Menu` only — the shop name and date
+  read once, in the screen subtitle;
 - the role's phone tabs (`ROLES[*].tabs`, at most four) sit in a fixed bottom
   tab bar with a fifth `More` tab that opens the drawer; the rider phone shell
-  keeps its own three tabs (`Today` · `Stops` · `Cash`);
+  keeps its own three tabs (`Today` · `Stops` · `Cash`); while an input,
+  select or textarea has focus the shell carries `typing` and the tab bar
+  steps aside for the on-screen keyboard;
+- the shared `toolbar()` adds `‹` / `›` day steps (`aria-label` Previous day /
+  Next day) around the business-date input on compact screens;
 - the content is laid out for a thumb: two-column stat cards, `.data-table`
   tables as stacked cards (every `td` carries `data-label` from its column,
   stamped by `table()` in `screens.js`), 44px controls and 16px input text

@@ -100,8 +100,7 @@ def chip(parent: int, x: int, y: int, w: int, h: int, label: str,
 def phone_topbar(parent: int) -> None:
     rect(parent, 0, 0, W, 60, BG, name="top bar")
     rect(parent, 0, 59, W, 1, BORDER, name="top bar border")
-    text(parent, 16, 13, "NsuoSika", 17, 600)
-    text(parent, 16, 36, "Ashaiman Pure Water", 11, 400, MUTED_FG)
+    text(parent, 16, 18, "NsuoSika", 17, 600)
     button(parent, W - 76, 12, 60, 36, "Menu", BG, FG, 13, 4, BORDER)
 
 
@@ -132,9 +131,11 @@ overview = frame("01 · Overview · phone", 0, 0)
 phone_topbar(overview)
 text(overview, 16, 72, "Overview", 22, 600)
 text(overview, 16, 100, "Ashaiman Pure Water · 1 Dec 2026", 12, 400, MUTED_FG)
-rect(overview, 16, 124, W - 32, 44, MUTED, 4, name="business date field")
-text(overview, 28, 131, "BUSINESS DATE", 9, 600, MUTED_FG)
-text(overview, 28, 145, "1 Dec 2026", 13, 500)
+button(overview, 16, 124, 44, 44, "‹", BG, FG, 20, 4, BORDER)
+rect(overview, 64, 124, 142, 44, MUTED, 4, name="business date field")
+text(overview, 76, 131, "BUSINESS DATE", 9, 600, MUTED_FG)
+text(overview, 76, 145, "1 Dec 2026", 13, 500)
+button(overview, 210, 124, 44, 44, "›", BG, FG, 20, 4, BORDER)
 button(overview, W - 120, 124, 104, 44, "Refresh", MUTED, FG, 13, 4, BORDER)
 status_strip(overview, 180, "BALANCED", "Bags and money agree")
 
@@ -176,21 +177,22 @@ bottom_tabs(overview, "Overview", ["Overview", "Approvals", "Debtors", "Day clos
 
 # --------------------------------------------------------------------------- 2
 menu = frame("02 · Menu · drawer", W + 40, 0)
+dx = 90  # the drawer slides in from the Menu side (right)
 rect(menu, 0, 0, W, H, MUTED, name="screen behind")
-rect(menu, 300, 0, 90, H, BORDER, name="scrim")
-rect(menu, 0, 0, 300, H, MUTED, name="drawer")
-rect(menu, 299, 0, 1, H, BORDER, name="drawer edge")
-text(menu, 20, 18, "NsuoSika", 19, 600)
-text(menu, 20, 44, "nsuo · sika", 10, 400, MUTED_FG)
-button(menu, 232, 16, 56, 36, "Close", MUTED, FG, 12, 4, BORDER)
+rect(menu, 0, 0, dx, H, BORDER, name="scrim")
+rect(menu, dx, 0, 300, H, MUTED, name="drawer")
+rect(menu, dx, 0, 1, H, BORDER, name="drawer edge")
+text(menu, dx + 20, 18, "NsuoSika", 19, 600)
+text(menu, dx + 20, 44, "nsuo · sika", 10, 400, MUTED_FG)
+button(menu, dx + 232, 16, 56, 36, "Close", MUTED, FG, 12, 4, BORDER)
 
-rect(menu, 16, 76, 268, 44, BG, 4, BORDER, name="role badge")
-text(menu, 28, 84, "OWNER", 10, 600)
-text(menu, 28, 100, "Auntie Akos", 11, 400, MUTED_FG)
+rect(menu, dx + 16, 76, 268, 44, BG, 4, BORDER, name="role badge")
+text(menu, dx + 28, 84, "OWNER", 10, 600)
+text(menu, dx + 28, 100, "Auntie Akos", 11, 400, MUTED_FG)
 
-button(menu, 16, 132, 268, 44, "Approvals", PRIMARY, PRIMARY_FG, 13)
+button(menu, dx + 16, 132, 268, 44, "Approvals", PRIMARY, PRIMARY_FG, 13)
 
-text(menu, 20, 192, "MONEY", 10, 600, MUTED_FG)
+text(menu, dx + 20, 192, "MONEY", 10, 600, MUTED_FG)
 items = [
     ("Overview", True), ("Approvals", False), ("Debtors", False),
     ("Cash book", False), ("Day close", False), ("Reports", False),
@@ -198,16 +200,16 @@ items = [
 for index, (label, active) in enumerate(items):
     y = 208 + index * 44
     if active:
-        rect(menu, 16, y, 268, 44, BG, 4, name="active item")
-    text(menu, 28, y + 14, label, 14, 600 if active else 400,
+        rect(menu, dx + 16, y, 268, 44, BG, 4, name="active item")
+    text(menu, dx + 28, y + 14, label, 14, 600 if active else 400,
          FG if active else FG)
 
-text(menu, 20, 486, "OPERATIONS", 10, 600, MUTED_FG)
+text(menu, dx + 20, 486, "OPERATIONS", 10, 600, MUTED_FG)
 for index, label in enumerate(["Production", "Load-out", "Dispatch", "Settlement"]):
-    text(menu, 28, 502 + index * 44, label, 14, 400)
-button(menu, 16, 690, 268, 36, "Setup · 11", MUTED, FG, 12)
-text(menu, 16, 754, "Not in this role · ledger reports · accountant", 10, 400, MUTED_FG)
-button(menu, 16, 776, 120, 36, "Sign out", MUTED, FG, 12, 4, BORDER)
+    text(menu, dx + 28, 502 + index * 44, label, 14, 400)
+button(menu, dx + 16, 690, 268, 36, "Setup · 11", MUTED, FG, 12)
+text(menu, dx + 16, 754, "Not in this role · ledger reports · accountant", 10, 400, MUTED_FG)
+button(menu, dx + 16, 776, 120, 36, "Sign out", MUTED, FG, 12, 4, BORDER)
 
 # --------------------------------------------------------------------------- 3
 day_close = frame("03 · Day close · cards", (W + 40) * 2, 0)

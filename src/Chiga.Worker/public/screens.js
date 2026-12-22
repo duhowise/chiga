@@ -320,11 +320,28 @@
         return el('p', 'empty-state', text);
     }
 
+    function shiftBusinessDate(iso, delta) {
+        const date = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+        if (Number.isNaN(date.getTime())) {
+            return null;
+        }
+        date.setUTCDate(date.getUTCDate() + delta);
+        return date.toISOString().slice(0, 10);
+    }
+
     function toolbar(ctx, options = {}) {
         const bar = el('div', 'toolbar');
         if (options.date !== false) {
             const field = el('label', 'date-field');
             field.append(el('span', 'date-label', 'Business date'));
+            const stepper = el('div', 'date-stepper');
+            const previous = button('‹', 'date-step', () => {
+                const day = shiftBusinessDate(ctx.businessDate, -1);
+                if (day) {
+                    ctx.setBusinessDate(day);
+                }
+            });
+            previous.setAttribute('aria-label', 'Previous day');
             const input = el('input', 'date-input');
             input.type = 'date';
             input.value = ctx.businessDate || '';
@@ -333,7 +350,15 @@
                     ctx.setBusinessDate(input.value);
                 }
             });
-            field.append(input);
+            const next = button('›', 'date-step', () => {
+                const day = shiftBusinessDate(ctx.businessDate, 1);
+                if (day) {
+                    ctx.setBusinessDate(day);
+                }
+            });
+            next.setAttribute('aria-label', 'Next day');
+            stepper.append(previous, input, next);
+            field.append(stepper);
             bar.append(field);
         }
         if (options.leading) {

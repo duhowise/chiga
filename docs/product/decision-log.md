@@ -5275,3 +5275,36 @@ remaining CLI/API until those routes are auth-gated.
   before the shop card at y = 589; at 1152 the desktop rail returns and
   tables are tables again. jsdom 23/23 (new `data-label` test), contract PASS
   (`tabs 19 phone tab screens across 5 roles`).
+
+## CHIGA-D-123 · Phone shell review: brand once, sticky top bar, right drawer, day stepper, keyboard-aware tab bar
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** a review of the CHIGA-D-122 phone shell against how the shop
+  actually works (a daily bookkeeping rhythm on phones): the top bar repeated
+  the shop name the screen subtitle also shows; the Menu button scrolled away
+  with the page; the drawer slid in from the opposite side of the Menu
+  button; flipping to yesterday — the most common date move — took a native
+  date picker; and a fixed bottom tab bar rides up over fields when the
+  on-screen keyboard opens.
+- **Decision:**
+  - Phone top bar keeps the wordmark and the Menu button only; the shop and
+    date appear once, in the screen subtitle.
+  - The compact top bar is sticky; the drawer slides in from the right (the
+    Menu side) and scrolls to the current screen when it opens.
+  - The shared `toolbar()` gains a business-date stepper (`‹` · date · `›`,
+    `aria-label` Previous day / Next day) shown on compact screens; one tap
+    moves a day and the native date input stays in the middle.
+  - While an input, select or textarea has focus the shell carries `typing`
+    and the fixed tab bar steps aside for the on-screen keyboard.
+  - `designs/mobile/build.py` and the FigCraft frames were updated to match
+    (frame 01: stepper; frame 02: drawer on the right).
+- **Evidence:** jsdom 24/24 (new stepper test: next crosses the year
+  boundary, previous returns 31 Dec then 30 Dec); contract PASS; design
+  re-rendered to `designs/mobile/renders/`.
+- **Open (recommended next, not done):** dense multi-column report grids
+  still use the card layout at ≤ 700px (consider an opt-out scroll mode);
+  owner/accountant screens still need the network (only the rider handset is
+  offline-capable); iOS has no install prompt (add-to-home-screen hint);
+  `Tenant health` and `Health` are the same platform screen listed twice;
+  the drawer has no filter for the 28-item owner list.

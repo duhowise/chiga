@@ -453,14 +453,7 @@
     function renderPhoneTopbar() {
         const bar = el('header', 'phone-topbar');
         const titles = el('div', 'phone-topbar-titles');
-        titles.append(
-            el('div', 'phone-topbar-wordmark', 'NsuoSika'),
-            el(
-                'div',
-                'phone-topbar-shop',
-                state.shopName || state.branding?.name || titleCase(state.tenant),
-            ),
-        );
+        titles.append(el('div', 'phone-topbar-wordmark', 'NsuoSika'));
         const menu = button(
             'phone-menu-button',
             state.menuOpen ? 'Close' : 'Menu',
@@ -675,6 +668,14 @@
         }
 
         root.replaceChildren(shell);
+
+        if (compactShell() && state.menuOpen) {
+            const rail = root.querySelector('.rail');
+            const current = rail ? rail.querySelector('.rail-item[aria-current="page"]') : null;
+            if (rail && current) {
+                rail.scrollTop = Math.max(0, current.offsetTop - Math.round(rail.clientHeight / 2));
+            }
+        }
 
         if (isLiveSurface() && surface) {
             void window.ChigaScreens.mount(surface, screenContext());
@@ -2502,6 +2503,24 @@
     function wireShellEvents() {
         const root = document.getElementById('root');
         root.addEventListener('click', onRootClick);
+
+        // On phones a fixed tab bar rides up over the fields when the on-screen
+        // keyboard opens; while an input is focused the bar steps aside.
+        root.addEventListener('focusin', (event) => {
+            const target = event.target;
+            if (target instanceof Element && target.closest('input, select, textarea')) {
+                const shell = root.querySelector('.app-shell');
+                if (shell) {
+                    shell.classList.add('typing');
+                }
+            }
+        });
+        root.addEventListener('focusout', () => {
+            const shell = root.querySelector('.app-shell');
+            if (shell) {
+                shell.classList.remove('typing');
+            }
+        });
 
         window.addEventListener('beforeinstallprompt', (event) => {
             event.preventDefault();
