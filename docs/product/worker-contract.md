@@ -2702,38 +2702,39 @@ the page shows `Update available` and only the operator's `Reload` posts
 `chiga-shell-` prefix and older names are deleted on activate. No ledger data is
 embedded in the shell.
 
-### Compact shell · phone-first layout (CHIGA-D-122)
+### Compact shell · phone-first layout (CHIGA-D-122 · CHIGA-D-124)
 
 Below 1024px (CSS `max-width: 1023px`) every non-rider role runs the compact
-shell, built from the FigCraft frames in
-`designs/mobile/nsuosika-mobile.figcraft` (390 × 844: Overview, Menu drawer,
-Day close cards, Access):
+shell instead of the rail, built from the FigCraft frames in
+`designs/mobile/nsuosika-mobile.figcraft` (390 × 844: Overview, More sheet,
+Day close cards, Access). `render()` chooses it from `compactShell()` and the
+breakpoint listener re-renders on resize; on desktop (≥ 1024px) the rail,
+header and tables are unchanged and the compact pieces are not rendered.
 
-- the rail leaves the page flow and slides in as a drawer from the right
-  (the Menu side) behind the `Menu` button in the sticky phone top bar
-  (`aria-controls="app-rail"`, `aria-expanded`, `inert` + `aria-hidden`
-  while closed; the drawer opens scrolled to the current screen; a `Close`
-  button and a scrim button dismiss it, Escape closes and returns focus to
-  `Menu`, choosing a screen closes it);
-- the top bar carries the wordmark and `Menu` only — the shop name and date
-  read once, in the screen subtitle;
-- the role's phone tabs (`ROLES[*].tabs`, at most four) sit in a fixed bottom
-  tab bar with a fifth `More` tab that opens the drawer; the rider phone shell
-  keeps its own three tabs (`Today` · `Stops` · `Cash`); while an input,
-  select or textarea has focus the shell carries `typing` and the tab bar
-  steps aside for the on-screen keyboard;
+- a sticky wordmark bar (no menu button — the More tab is the menu) and the
+  screen header below it carry the title, shop and date once;
+- a floating pill tab bar: the role's `ROLES[*].tabs` (at most four) with an
+  inline SVG icon above the label, plus a three-dot `More` tab; the rider
+  phone shell keeps its own three text tabs (`Today` · `Stops` · `Cash`);
+  while an input, select or textarea has focus the shell carries `typing` and
+  the pill steps aside for the on-screen keyboard;
+- `More` opens a sheet (`role="dialog"`, `aria-modal="true"`): X close,
+  `Pinned` (the role's pinned screen), `All` with one captioned card per rail
+  group (Setup keeps its disclosure), the current screen marked
+  `aria-current="page"`, the withheld note and Sign out. The main content is
+  `inert` while it is open; focus goes to the close button and returns to the
+  `More` tab; scrim, X and Escape close it; it opens scrolled to the current
+  screen. Icons: `ICONS` (tabs, More, Close) and `GROUP_ICONS` fallbacks;
 - the shared `toolbar()` adds `‹` / `›` day steps (`aria-label` Previous day /
   Next day) around the business-date input on compact screens;
 - the content is laid out for a thumb: two-column stat cards, `.data-table`
   tables as stacked cards (every `td` carries `data-label` from its column,
   stamped by `table()` in `screens.js`), 44px controls and 16px input text
-  (no iOS zoom on focus), full-width search and fields, wrapping status
-  strip, safe-area padding under the fixed tab bar;
-- `/login` shows the sign-in card first and the shop card second;
-- on desktop (≥ 1024px) the rail, header and tables are unchanged; the top
-  bar, tab bar, backdrop and drawer close are `display: none`.
+  (no iOS zoom on focus), full-width fields, wrapping status strip, safe-area
+  padding under the pill;
+- `/login` shows the sign-in card first and the shop card second.
 
-`sw.js` cache name is `chiga-shell-v4`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v5`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 

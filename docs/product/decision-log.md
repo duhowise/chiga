@@ -5308,3 +5308,43 @@ remaining CLI/API until those routes are auth-gated.
   offline-capable); iOS has no install prompt (add-to-home-screen hint);
   `Tenant health` and `Health` are the same platform screen listed twice;
   the drawer has no filter for the 28-item owner list.
+
+## CHIGA-D-124 · Phone menu: floating pill tab bar with icons and a More sheet
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator shared the Microsoft Teams phone pattern: a
+  floating pill tab bar (four icons + three-dot More) and a sheet titled
+  `More` that lists the rest of the functions by group, with a close button
+  and a Pinned row. CHIGA-D-122/123 had a text-only bottom bar and a side
+  drawer.
+- **Decision:**
+  - The compact shell (≤ 1023px) now renders *instead of* the rail: sticky
+    wordmark bar, a floating pill tab bar with inline SVG icons above the
+    labels (the four `ROLES[*].tabs` plus the three-dot `More`), and the More
+    sheet. `render()` decides from `compactShell()`; the breakpoint listener
+    re-renders, so desktop keeps the rail unchanged and renders neither
+    compact element.
+  - `renderMoreSheet()`: `role="dialog"`, `aria-modal="true"`, scrim button,
+    round X close, title `More`, `Pinned` (the role's pinned screen), `All`
+    with one captioned card per rail group (Setup keeps its disclosure),
+    current screen `aria-current="page"`, withheld note and Sign out. Main
+    content is `inert` while open; focus moves to the close button and
+    returns to `More`; scrim, X and Escape close; opens scrolled to the
+    current screen.
+  - The Menu button is gone from the phone top bar; the side drawer, backdrop
+    and rail close are removed from `app.js`/`app.css`.
+  - `ICONS` (one line icon per tab screen, `More`, `Close`) and
+    `GROUP_ICONS` (a fallback glyph per rail group) are inline SVG — no new
+    assets, CSP-clean.
+  - `designs/mobile/build.py` frames 01 and 02 redesigned: pill bar with
+    icon + label slots; `02 · More sheet` (close, Pinned, All).
+  - `sw.js` cache name `chiga-shell-v5`.
+- **Evidence:** browser run (mocked API, 312 CSS px): compact shell, no rail,
+  pill 292 × 66 with r999, five tabs each svg + label with Overview current;
+  More opens the dialog (role, aria-modal, main inert, focus `more-close`,
+  captions Pinned/All/Money/Operations/Books/Staff, current row marked);
+  picking Day close closes the sheet and highlights the tab; Escape and the
+  scrim close and return focus to More; the date stepper stays 44 / 44 px
+  with the input at 192 px; desktop at 1152 px renders the rail with no
+  topbar or tabs. jsdom 24/24, contract PASS.

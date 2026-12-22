@@ -287,17 +287,12 @@
     function renderRail(roleKey) {
         const role = ROLES[roleKey];
         const rail = el('aside', 'rail');
-        rail.id = 'app-rail';
         rail.setAttribute('aria-label', 'Rail');
 
-        const head = el('div', 'rail-head');
-        const wordmark = el('div');
-        wordmark.append(
+        rail.append(
             el('div', 'wordmark', 'NsuoSika'),
             el('div', 'wordmark-sub', 'nsuo · sika'),
         );
-        head.append(wordmark, button('rail-close', 'Close', 'close-menu', 'rail-close'));
-        rail.append(head);
 
         const badge = el('div', 'role-badge');
         badge.append(
@@ -446,33 +441,73 @@
         return header;
     }
 
-    // The compact shell (CHIGA-D-122): below 1024px the rail becomes a drawer
-    // behind the Menu button and the role's top screens sit in a bottom tab
-    // bar. Both structures are always rendered; app.css decides which one is
-    // visible, so a resize needs no re-render.
-    function renderPhoneTopbar() {
-        const bar = el('header', 'phone-topbar');
-        const titles = el('div', 'phone-topbar-titles');
-        titles.append(el('div', 'phone-topbar-wordmark', 'NsuoSika'));
-        const menu = button(
-            'phone-menu-button',
-            state.menuOpen ? 'Close' : 'Menu',
-            'toggle-menu',
-            'menu-button',
-        );
-        menu.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
-        menu.setAttribute('aria-controls', 'app-rail');
-        bar.append(titles, menu);
-        return bar;
+    // The compact shell (CHIGA-D-122 · CHIGA-D-124). Below 1024px the desktop
+    // rail is not rendered at all. The role's top screens sit in a floating
+    // pill tab bar with icons; the three-dot More tab opens a sheet that lists
+    // the rest of the functions by group (pinned first) — the phone pattern
+    // Teams uses. render() decides from compactShell(); the breakpoint listener
+    // re-renders, so both layouts follow the viewport.
+    const ICONS = {
+        Overview: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+        Approvals: '<path d="M12 3l7 3v6c0 4-3 6.5-7 9-4-2.5-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
+        Debtors: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 8.2a3 3 0 010 5.6"/><path d="M18 20c0-2.4-.9-4.3-2.5-5.3"/>',
+        'Day close': '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M9 15l2 2 4-4"/>',
+        'Cash book': '<path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+        Reports: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V7M17 16v-3"/>',
+        Production: '<path d="M3 20V10l6 3V10l6 3V6l6 3v11z"/><path d="M8 20v-3M13 20v-3"/>',
+        'Load-out': '<path d="M3 7h11v8H3z"/><path d="M14 10h4l3 3v2h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+        Dispatch: '<path d="M12 21s-6-5.2-6-10a6 6 0 1112 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+        Settlement: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5h.01M17.5 14.5h.01"/>',
+        'Release queue': '<path d="M12 3l8 3v6c0 4.5-3.4 7.5-8 9-4.6-1.5-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+        Batches: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13.5l9 5 9-5"/>',
+        Tenants: '<path d="M4 21V5a2 2 0 012-2h8a2 2 0 012 2v16"/><path d="M16 10h3a1 1 0 011 1v10"/><path d="M8 7h4M8 11h4M8 15h4"/><path d="M2 21h20"/>',
+        Alerts: '<path d="M6 16V11a6 6 0 1112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/>',
+        Health: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
+        Verification: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h9"/>',
+        More: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
+        Close: '<path d="M6 6l12 12M18 6L6 18"/>',
+        GroupMoney: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5v9M9.5 10c0-1 1.1-1.8 2.5-1.8s2.5.8 2.5 1.8-1.1 1.6-2.5 1.9-2.5.9-2.5 1.9 1.1 1.8 2.5 1.8 2.5-.8 2.5-1.8"/>',
+        GroupOperations: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>',
+        GroupBooks: '<path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+        GroupSetup: '<path d="M4 7h8M16 7h4M4 17h4M12 17h8M4 12h2M10 12h10"/><circle cx="14" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><circle cx="8" cy="12" r="2"/>',
+        GroupStaff: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 8.2a3 3 0 010 5.6"/><path d="M18 20c0-2.4-.9-4.3-2.5-5.3"/>',
+        GroupQuality: '<path d="M12 3l8 3v6c0 4.5-3.4 7.5-8 9-4.6-1.5-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+        GroupTax: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+        GroupReadonly: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
+        GroupPlatform: '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+    };
+
+    const GROUP_ICONS = {
+        Money: 'GroupMoney',
+        Operations: 'GroupOperations',
+        Books: 'GroupBooks',
+        Setup: 'GroupSetup',
+        Staff: 'GroupStaff',
+        Quality: 'GroupQuality',
+        Tax: 'GroupTax',
+        'Read only': 'GroupReadonly',
+        Platform: 'GroupPlatform',
+    };
+
+    function icon(name) {
+        const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        node.setAttribute('viewBox', '0 0 24 24');
+        node.setAttribute('width', '20');
+        node.setAttribute('height', '20');
+        node.setAttribute('fill', 'none');
+        node.setAttribute('stroke', 'currentColor');
+        node.setAttribute('stroke-width', '1.8');
+        node.setAttribute('stroke-linecap', 'round');
+        node.setAttribute('stroke-linejoin', 'round');
+        node.setAttribute('aria-hidden', 'true');
+        node.innerHTML = ICONS[name] ?? '<circle cx="12" cy="12" r="3"/>';
+        return node;
     }
 
-    function renderNavBackdrop() {
-        const backdrop = el('button', 'nav-backdrop');
-        backdrop.type = 'button';
-        backdrop.dataset.action = 'close-menu';
-        backdrop.tabIndex = -1;
-        backdrop.setAttribute('aria-label', 'Close menu');
-        return backdrop;
+    function renderPhoneTopbar() {
+        const bar = el('header', 'phone-topbar');
+        bar.append(el('div', 'phone-topbar-wordmark', 'NsuoSika'));
+        return bar;
     }
 
     function phoneTabItems(roleKey) {
@@ -483,29 +518,125 @@
         return role.tabs ?? [];
     }
 
+    function compactTab(item) {
+        const tab = button('phone-tab', '', 'screen', `tab:${item}`);
+        tab.dataset.screen = item;
+        tab.append(icon(item), el('span', 'phone-tab-label', item));
+        tab.setAttribute('aria-label', item);
+        if (item === state.activeScreen) {
+            tab.setAttribute('aria-current', 'page');
+        }
+        return tab;
+    }
+
     function renderPhoneTabs(roleKey) {
         const role = ROLES[roleKey];
         const tabs = el('nav', 'phone-tabs');
         tabs.setAttribute('aria-label', 'Phone tabs');
         const items = phoneTabItems(roleKey);
+        if (role.phone) {
+            for (const item of items) {
+                const tab = button('phone-tab', item, 'screen', `tab:${item}`);
+                tab.dataset.screen = item;
+                if (item === state.activeScreen) {
+                    tab.setAttribute('aria-current', 'page');
+                }
+                tabs.append(tab);
+            }
+            return tabs;
+        }
         for (const item of items) {
-            const tab = button('phone-tab', item, 'screen', `tab:${item}`);
-            tab.dataset.screen = item;
-            if (item === state.activeScreen) {
-                tab.setAttribute('aria-current', 'page');
-            }
-            tabs.append(tab);
+            tabs.append(compactTab(item));
         }
-        if (!role.phone && items.length > 0) {
-            const more = button('phone-tab', 'More', 'toggle-menu', 'tab:more');
-            more.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
-            more.setAttribute('aria-controls', 'app-rail');
-            if (!items.includes(state.activeScreen)) {
-                more.setAttribute('aria-current', 'page');
-            }
-            tabs.append(more);
+        const more = button('phone-tab phone-tab-more', '', 'toggle-menu', 'tab:more');
+        more.append(icon('More'), el('span', 'phone-tab-label', 'More'));
+        more.setAttribute('aria-label', 'More');
+        more.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
+        more.setAttribute('aria-controls', 'more-sheet');
+        if (!items.includes(state.activeScreen)) {
+            more.setAttribute('aria-current', 'page');
         }
+        tabs.append(more);
         return tabs;
+    }
+
+    function moreRow(item, groupLabel) {
+        const row = button('more-item', '', 'screen', `more:${item}`);
+        row.dataset.screen = item;
+        const glyph = Object.prototype.hasOwnProperty.call(ICONS, item)
+            ? item
+            : (GROUP_ICONS[groupLabel] ?? null);
+        row.append(icon(glyph ?? item), el('span', 'more-item-label', item));
+        if (item === state.activeScreen) {
+            row.setAttribute('aria-current', 'page');
+        }
+        return row;
+    }
+
+    function renderMoreSheet(roleKey) {
+        const role = ROLES[roleKey];
+        const layer = el('div', 'more-layer');
+        const scrim = button('more-scrim', '', 'close-menu');
+        scrim.tabIndex = -1;
+        scrim.setAttribute('aria-label', 'Close menu');
+        layer.append(scrim);
+
+        const sheet = el('div', 'more-sheet');
+        sheet.id = 'more-sheet';
+        sheet.setAttribute('role', 'dialog');
+        sheet.setAttribute('aria-modal', 'true');
+        sheet.setAttribute('aria-label', 'More');
+
+        const head = el('div', 'more-head');
+        const close = button('more-close', '', 'close-menu', 'more-close');
+        close.append(icon('Close'));
+        close.setAttribute('aria-label', 'Close');
+        head.append(close, el('h2', 'more-title', 'More'), el('span', 'more-head-spacer'));
+        sheet.append(head);
+
+        const body = el('div', 'more-body');
+        if (role.pinned !== null) {
+            body.append(el('div', 'more-caption', 'Pinned'));
+            const card = el('div', 'more-card');
+            card.append(moreRow(role.pinned, 'Pinned'));
+            body.append(card);
+        }
+        body.append(el('div', 'more-caption', 'All'));
+        for (const [groupLabel, items] of role.groups) {
+            if (items.length === 0) {
+                continue;
+            }
+            if (groupLabel === 'Setup') {
+                const open = state.openSetup;
+                const toggle = button('more-item more-toggle', '', 'toggle-setup', 'setup-disclosure');
+                toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                toggle.append(
+                    icon('GroupSetup'),
+                    el('span', 'more-item-label', `Setup · ${items.length}`),
+                    el('span', 'more-toggle-caret', open ? '▾' : '▸'),
+                );
+                const card = el('div', 'more-card');
+                card.append(toggle);
+                if (open) {
+                    for (const item of items) {
+                        card.append(moreRow(item, groupLabel));
+                    }
+                }
+                body.append(card);
+                continue;
+            }
+            body.append(el('div', 'more-group-label', groupLabel));
+            const card = el('div', 'more-card');
+            for (const item of items) {
+                card.append(moreRow(item, groupLabel));
+            }
+            body.append(card);
+        }
+        body.append(el('p', 'more-note', `Not in this role · ${role.withheld}`));
+        body.append(button('more-item more-signout', 'Sign out', 'sign-out', 'more-signout'));
+        sheet.append(body);
+        layer.append(sheet);
+        return layer;
     }
 
     function renderSurface() {
@@ -644,9 +775,6 @@
 
         const shell = el('div', 'app-shell');
         shell.dataset.role = state.role;
-        if (state.menuOpen) {
-            shell.classList.add('menu-open');
-        }
         let surface;
         if (ROLES[state.role].phone) {
             shell.classList.add('phone-shell');
@@ -654,26 +782,32 @@
             surface = renderSurface();
             main.append(renderPhoneHeader(), surface, renderPhoneTabs(state.role));
             shell.append(main);
-        } else {
-            const rail = renderRail(state.role);
-            if (compactShell() && !state.menuOpen) {
-                rail.setAttribute('aria-hidden', 'true');
-                rail.inert = true;
-            }
-            shell.append(rail, renderNavBackdrop());
+        } else if (compactShell()) {
+            shell.classList.add('compact-shell');
             const main = el('main', 'main');
             surface = renderSurface();
-            main.append(renderPhoneTopbar(), renderHeader(), surface, renderPhoneTabs(state.role));
+            main.append(renderPhoneTopbar(), renderHeader(), surface);
+            if (state.menuOpen) {
+                main.inert = true;
+            }
+            shell.append(main, renderPhoneTabs(state.role));
+            if (state.menuOpen) {
+                shell.append(renderMoreSheet(state.role));
+            }
+        } else {
+            shell.append(renderRail(state.role));
+            const main = el('main', 'main');
+            surface = renderSurface();
+            main.append(renderHeader(), surface);
             shell.append(main);
         }
 
         root.replaceChildren(shell);
 
         if (compactShell() && state.menuOpen) {
-            const rail = root.querySelector('.rail');
-            const current = rail ? rail.querySelector('.rail-item[aria-current="page"]') : null;
-            if (rail && current) {
-                rail.scrollTop = Math.max(0, current.offsetTop - Math.round(rail.clientHeight / 2));
+            const current = root.querySelector('.more-sheet .more-item[aria-current="page"]');
+            if (current) {
+                current.scrollIntoView({ block: 'center' });
             }
         }
 
@@ -1081,11 +1215,11 @@
                 break;
             case 'toggle-menu':
                 state.menuOpen = !state.menuOpen;
-                render(state.menuOpen ? 'rail-close' : 'menu-button');
+                render(state.menuOpen ? 'more-close' : 'tab:more');
                 break;
             case 'close-menu':
                 state.menuOpen = false;
-                render('menu-button');
+                render('tab:more');
                 break;
             case 'install':
                 void promptInstall();
@@ -2558,13 +2692,16 @@
             if (event.key === 'Escape' && state.menuOpen) {
                 event.preventDefault();
                 state.menuOpen = false;
-                render('menu-button');
+                render('tab:more');
             }
         });
 
         try {
             const compact = window.matchMedia('(max-width: 1023px)');
-            compact.addEventListener('change', () => render());
+            compact.addEventListener('change', () => {
+                state.menuOpen = false;
+                render();
+            });
         } catch {
             // matchMedia listeners are best-effort; the CSS still switches.
         }

@@ -1635,61 +1635,21 @@ textarea:focus-visible {
     }
 }
 
-/* Mobile-first shell and phone layout (CHIGA-D-122) -------------------------
+/* Mobile-first shell and phone layout (CHIGA-D-122 · CHIGA-D-124) ----------
  *
  * The design frames are designs/mobile/nsuosika-mobile.figcraft (390 x 844):
- * 01 Overview, 02 Menu drawer, 03 Day close cards, 04 Access. Below 1024px the
- * rail leaves the page and slides in as a drawer behind the Menu button, the
- * role's top screens sit in a fixed bottom tab bar, and the content is laid
+ * 01 Overview, 02 More sheet, 03 Day close cards, 04 Access. Below 1024px the
+ * compact shell renders instead of the rail: a sticky wordmark bar, a floating
+ * pill tab bar with icons (four role tabs + the three-dot More), and a More
+ * sheet that lists the rest of the functions by group. The content is laid
  * out for a thumb: two-column stats, tables as stacked cards, 44px targets and
  * 16px inputs (no iOS zoom on focus). On desktop the rail is unchanged.
  */
-
-.rail-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.app-shell:not(.phone-shell) .rail-close,
-.app-shell:not(.phone-shell) .phone-topbar,
-.app-shell:not(.phone-shell) .nav-backdrop,
-.app-shell:not(.phone-shell) .phone-tabs {
-    display: none;
-}
-
-.phone-topbar-titles {
-    min-width: 0;
-}
 
 .phone-topbar-wordmark {
     font-size: 17px;
     font-weight: 600;
     line-height: 1.2;
-}
-
-.phone-menu-button {
-    flex: 0 0 auto;
-    min-width: 64px;
-    height: 44px;
-    padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
-    font-size: 13px;
-    font-weight: 500;
-}
-
-.rail-close {
-    flex: 0 0 auto;
-    height: 36px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
-    font-size: 12px;
-    font-weight: 500;
 }
 
 .date-stepper {
@@ -1718,63 +1678,15 @@ textarea:focus-visible {
         min-height: 100dvh;
     }
 
-    /* The rail leaves the flow and slides in as a drawer from the Menu side. */
-    .app-shell:not(.phone-shell) > .rail {
-        position: fixed;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 40;
-        width: min(304px, 86vw);
-        height: 100%;
-        min-height: 0;
-        padding: 16px;
-        overflow-y: auto;
-        border-left: 1px solid var(--border);
-        box-shadow: -12px 0 32px rgba(9, 9, 11, 0.18);
-        transform: translateX(105%);
-        transition: transform 160ms ease;
-    }
-
-    .app-shell.menu-open:not(.phone-shell) > .rail {
-        transform: none;
-    }
-
-    .app-shell:not(.phone-shell) .rail-close {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .app-shell:not(.phone-shell) .nav-backdrop {
-        display: block;
-        position: fixed;
-        inset: 0;
-        z-index: 30;
-        padding: 0;
-        border: 0;
-        background: rgba(9, 9, 11, 0.42);
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 160ms ease;
-    }
-
-    .app-shell.menu-open:not(.phone-shell) .nav-backdrop {
-        opacity: 1;
-        pointer-events: auto;
-    }
-
-    .app-shell:not(.phone-shell) .phone-topbar {
+    .compact-shell .phone-topbar {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        min-height: 48px;
+        min-height: 44px;
         position: sticky;
         top: 0;
         z-index: 15;
         margin: -12px -12px 0;
-        padding: 8px 12px;
+        padding: 6px 12px;
         background: var(--bg);
         border-bottom: 1px solid var(--border);
     }
@@ -1783,49 +1695,215 @@ textarea:focus-visible {
         display: inline-flex;
     }
 
-    /* The fixed tab bar steps aside while the on-screen keyboard is open. */
-    .app-shell:not(.phone-shell).typing .phone-tabs {
+    .compact-shell .date-step {
+        flex: 0 0 44px;
+    }
+
+    .compact-shell .date-stepper .date-input {
+        flex: 1 1 auto;
+        width: 100%;
+        min-width: 0;
+    }
+
+    /* The floating pill tab bar steps aside while the on-screen keyboard is open. */
+    .compact-shell.typing .phone-tabs {
         display: none;
     }
 
-    .app-shell:not(.phone-shell) .phone-tabs {
+    .compact-shell .phone-tabs {
+        position: fixed;
+        right: 10px;
+        bottom: calc(10px + env(safe-area-inset-bottom));
+        left: 10px;
+        z-index: 20;
         display: grid;
         grid-auto-flow: column;
         grid-auto-columns: minmax(0, 1fr);
-        gap: 4px;
-        position: fixed;
-        right: 0;
-        bottom: 0;
-        left: 0;
-        z-index: 20;
+        gap: 2px;
         margin: 0;
-        padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+        padding: 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
         background: var(--bg);
-        border-top: 1px solid var(--border);
+        box-shadow: 0 8px 24px rgba(9, 9, 11, 0.14);
     }
 
-    .app-shell:not(.phone-shell) .phone-tab {
+    .compact-shell .phone-tab {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
         min-width: 0;
-        height: 44px;
-        padding: 0 2px;
+        height: 52px;
+        padding: 4px 2px;
         border: 0;
-        border-radius: var(--radius);
+        border-radius: 999px;
         background: transparent;
-        font-size: 11px;
+        color: var(--muted-fg);
+        font-size: 10px;
         font-weight: 500;
+        line-height: 1.1;
         white-space: nowrap;
+    }
+
+    .compact-shell .phone-tab svg {
+        display: block;
+    }
+
+    .compact-shell .phone-tab-label {
+        max-width: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
     }
 
-    .app-shell:not(.phone-shell) .phone-tab[aria-current="page"] {
+    .compact-shell .phone-tab[aria-current="page"] {
         background: var(--primary);
         color: var(--primary-fg);
     }
 
-    .app-shell:not(.phone-shell) > .main {
-        padding: 12px 12px calc(88px + env(safe-area-inset-bottom));
+    .compact-shell > .main {
+        padding: 12px 12px calc(96px + env(safe-area-inset-bottom));
         gap: 14px;
+    }
+
+    /* The More sheet (CHIGA-D-124): every function by group, pinned first. */
+    .more-layer {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+    }
+
+    .more-scrim {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: rgba(9, 9, 11, 0.45);
+    }
+
+    .more-sheet {
+        position: absolute;
+        top: 8vh;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--bg);
+        border-radius: 16px 16px 0 0;
+        box-shadow: 0 -8px 32px rgba(9, 9, 11, 0.22);
+    }
+
+    .more-head {
+        display: grid;
+        grid-template-columns: 44px 1fr 44px;
+        align-items: center;
+        padding: 10px 10px 6px;
+    }
+
+    .more-title {
+        margin: 0;
+        text-align: center;
+        font-size: 17px;
+        font-weight: 600;
+    }
+
+    .more-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--bg);
+    }
+
+    .more-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 2px 16px calc(24px + env(safe-area-inset-bottom));
+    }
+
+    .more-caption,
+    .more-group-label {
+        margin: 10px 4px 6px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: var(--muted-fg);
+    }
+
+    .more-card {
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 6px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg);
+    }
+
+    .more-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 50px;
+        padding: 0 14px;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        font-size: 15px;
+        text-align: left;
+    }
+
+    .more-card .more-item + .more-item {
+        border-top: 1px solid var(--border);
+    }
+
+    .more-item[aria-current="page"] {
+        background: var(--muted);
+        font-weight: 600;
+    }
+
+    .more-item svg {
+        flex: 0 0 20px;
+        color: var(--muted-fg);
+    }
+
+    .more-item[aria-current="page"] svg {
+        color: var(--fg);
+    }
+
+    .more-item-label {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .more-toggle-caret {
+        color: var(--muted-fg);
+        font-size: 12px;
+    }
+
+    .more-note {
+        margin: 14px 4px 8px;
+        font-size: 11px;
+        color: var(--muted-fg);
+    }
+
+    .more-signout {
+        justify-content: center;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        font-weight: 500;
     }
 
     /* Touch targets on compact screens. */
@@ -1907,7 +1985,11 @@ textarea:focus-visible {
         min-width: 0;
     }
 
-    .date-field,
+    .date-field {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
     .inline-details .inline-form .inline-field {
         flex: 1 1 140px;
         min-width: 0;
@@ -2077,9 +2159,3 @@ textarea:focus-visible {
     }
 }
 
-@media (max-width: 380px) {
-    .app-shell:not(.phone-shell) .phone-tab {
-        font-size: 10px;
-        padding: 0;
-    }
-}
