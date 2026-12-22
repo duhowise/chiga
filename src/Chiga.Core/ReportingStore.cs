@@ -1060,7 +1060,9 @@ public sealed class ReportingStore
         var momo = close.Money.Terms.FirstOrDefault(term => term.Name == "MTN MoMo confirmed")?.Value ?? 0;
         var credit = close.Money.Terms.FirstOrDefault(term => term.Name == "On credit")?.Value ?? 0;
         var unsold = close.Money.Terms.FirstOrDefault(term => term.Name == "Unsold stock returned")?.Value ?? 0;
-        var variance = close.Money.Terms.FirstOrDefault(term => term.Name == "Variance")?.Value ?? 0;
+        var varianceTerm = close.Money.Terms.FirstOrDefault(term =>
+            term.Name.StartsWith("Variance", StringComparison.Ordinal));
+        var variance = varianceTerm?.Value ?? 0;
         var accounted = cash + momo + credit + unsold;
         var moneyRows = new List<ReportDocumentRowResponse>
         {
@@ -1075,7 +1077,7 @@ public sealed class ReportingStore
         var varianceNote = variance == 0
             ? string.Concat("Variance · none · Value loaded out ", FormatAmount(loadedOut))
             : string.Concat("Variance · ", FormatAmount(variance),
-                loadedOut - accounted > 0 ? " short" : " over",
+                varianceTerm?.Operator == "+" ? " short" : " over",
                 " · Value loaded out ", FormatAmount(loadedOut));
         var moneySection = new ReportDocumentSectionResponse(
             $"Money · {mark}",
@@ -2786,8 +2788,16 @@ public sealed class ReportingStore
 
     private static string MoneyIdentity(CloseCheckResponse check, string currency)
     {
-        var terms = string.Join(" + ", check.Terms.Select(term =>
-            term.Operator == "−" ? $"({FormatAmount(term.Value)})" : FormatAmount(term.Value)));
+        var terms = string.Concat(check.Terms.Select((term, index) =>
+        {
+            var word = term.Name.EndsWith("· short", StringComparison.Ordinal) ? " short"
+                : term.Name.EndsWith("· over", StringComparison.Ordinal) ? " over"
+                : string.Empty;
+            var amount = string.Concat(FormatAmount(term.Value), word);
+            return index == 0
+                ? amount
+                : string.Concat(term.Operator == "−" ? " − " : " + ", amount);
+        }));
         return string.Concat(FormatAmount(check.LeftMinorOrQty), " = ", terms,
             " · difference ", FormatAmount(check.DifferenceMinorOrQty));
     }

@@ -30,7 +30,7 @@ const ACCOUNTANT_LOGIN = 'accountant@nsuosika.local';
 const ACCOUNTANT_PASSWORD = 'accountant-pass-1';
 const NOTE = 'Restore preserves both identities · blank retention withholds purge';
 const BAGS_CHECK = 'Check · 475 + 45 + 22 + 0 + 458 = 1,000 bags';
-const MONEY_CHECK = 'Check · 6,155.00 − (−85.00) = 6,240.00 value loaded';
+const MONEY_CHECK = 'Check · 6,155.00 + 85.00 short = 6,240.00 value loaded';
 
 function assert(condition, message) {
   if (!condition) {

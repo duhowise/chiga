@@ -235,7 +235,7 @@ status_strip(day_close, 180, "BALANCED", "Bags and money agree")
 # stacked card rows replacing a five-column table
 cards3 = [
     ("Bags check", [("Bags left", "1,000"), ("Bags right", "1,000"), ("Difference", "0")], "PASS", None),
-    ("Money check", [("Value loaded", "6,240.00"), ("Variance", "−85.00")], "PASS", None),
+    ("Money check", [("Value loaded", "6,240.00"), ("Variance · short", "85.00")], "PASS", None),
     ("MoMo wallets reconciled", [("Check", "2 of 3")], "OPEN", WARN),
 ]
 y = 236

@@ -112,7 +112,7 @@ public class BackupTransferTests
             "Check · 475 + 45 + 22 + 0 + 458 = 1,000 bags",
             sourceSummary.Checks[0].Label);
         Assert.Equal(
-            "Check · 6,155.00 − (−85.00) = 6,240.00 value loaded",
+            "Check · 6,155.00 + 85.00 short = 6,240.00 value loaded",
             sourceSummary.Checks[1].Label);
         Assert.All(sourceSummary.Checks, check => Assert.True(check.Holds));
 
@@ -130,7 +130,7 @@ public class BackupTransferTests
             import.Checks[0].Label);
         Assert.Equal("1,000", import.Checks[0].Value);
         Assert.Equal(
-            "Check · 6,155.00 − (−85.00) = 6,240.00 value loaded",
+            "Check · 6,155.00 + 85.00 short = 6,240.00 value loaded",
             import.Checks[1].Label);
         Assert.Equal("6,240.00", import.Checks[1].Value);
         Assert.All(import.Checks, check => Assert.True(check.Holds));

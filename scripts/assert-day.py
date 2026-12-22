@@ -121,13 +121,22 @@ def assert_identities(gate: Gate, business_date: str):
     gate.check("Money check · value left", money.get("leftMinorOrQty"),
                money.get("rightMinorOrQty"), money.get("balanced") is True)
     gate.check("Money check · difference", money.get("differenceMinorOrQty"), 0)
+    # The money card reads as a sum: a short adds, an over subtracts, and the
+    # amounts stay positive (no `− −85.00`, no subtracting an absolute value).
     variance = next((t for t in money.get("terms", [])
-                     if t.get("name") == "Variance"), None)
+                     if str(t.get("name", "")).startswith("Variance")), None)
     if variance is None:
-        gate.skipped("Money check · variance is signed", "not reported on this day")
+        gate.skipped("Money check · variance direction", "not reported on this day")
     else:
-        gate.check("Money check · variance is signed", variance.get("value"), None,
-                   variance.get("operator") == "−" or variance.get("value", 0) <= 0)
+        name = str(variance.get("name", ""))
+        direction = ("short" if name.endswith("· short")
+                     else "over" if name.endswith("· over")
+                     else "none" if name == "Variance" else "unknown")
+        amount = variance.get("value", 0)
+        holds = (direction != "unknown"
+                 and variance.get("operator") == ("−" if direction == "over" else "+")
+                 and (amount > 0 if direction in ("short", "over") else amount == 0))
+        gate.check("Money check · variance direction", amount, None, holds)
 
     gate.check("in stock is a figure", positions.get("inStockMinor"), None,
                positions.get("inStockMinor") is not None)

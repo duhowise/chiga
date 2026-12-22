@@ -117,15 +117,19 @@ public class FixtureStoreTests
 
         var bags = close!.Bags;
         var money = close.Money;
-        var varianceTerm = money.Terms.Single(term => term.Name == "Variance");
+        var varianceTerm = money.Terms.Single(term =>
+            term.Name.StartsWith("Variance", StringComparison.Ordinal));
         Check("Bags check · bags left", bags.Balanced, bags.LeftMinorOrQty, bags.RightMinorOrQty);
         Check("Bags check · difference", bags.DifferenceMinorOrQty == 0, bags.DifferenceMinorOrQty, 0);
         Check("Bags check · terms", bags.Terms.Count > 0, bags.Terms.Count);
         Check("Money check · value left", money.Balanced, money.LeftMinorOrQty, money.RightMinorOrQty);
         Check("Money check · difference", money.DifferenceMinorOrQty == 0, money.DifferenceMinorOrQty, 0);
-        Check("Money check · variance is signed",
-            varianceTerm.Operator == "−" || varianceTerm.Value <= 0,
-            varianceTerm.Value, "<= 0");
+        Check("Money check · variance direction",
+            varianceTerm.Name == "Variance · short" && varianceTerm.Operator == "+"
+                && varianceTerm.Value == 8_500,
+            varianceTerm.Value, 8_500);
+        Assert.Equal(money.RightMinorOrQty,
+            money.Terms.Sum(term => term.Operator == "−" ? -term.Value : term.Value));
         Check("in stock is a figure", close.Positions.InStockMinor > 0, close.Positions.InStockMinor);
         Check("in cash is not negative", close.Positions.InCashMinor >= 0, close.Positions.InCashMinor);
         Check("in debt", close.Positions.InDebtMinor >= 0, close.Positions.InDebtMinor);
@@ -274,9 +278,11 @@ public class FixtureStoreTests
         Assert.Contains("\"customer\":\"Maame Serwaa Provisions\"", json);
         var roundtrip = JsonSerializer.Deserialize(json, FixtureJsonContext.Default.DayCloseResponse);
         Assert.NotNull(roundtrip);
-        var variance = roundtrip!.Money.Terms.Single(term => term.Name == "Variance");
-        Assert.Equal("−", variance.Operator);
-        Assert.Equal(-8_500, variance.Value);
+        var variance = roundtrip!.Money.Terms.Single(term =>
+            term.Name.StartsWith("Variance", StringComparison.Ordinal));
+        Assert.Equal("Variance · short", variance.Name);
+        Assert.Equal("+", variance.Operator);
+        Assert.Equal(8_500, variance.Value);
     }
 
     private static AshaimanFixtureDocument ReadFixture()

@@ -278,7 +278,7 @@ public class SettlementTests
             check.Label == "Check · 1,980.00 + 1,020.00 + 240.00 + 360.00 = 3,600.00 accounted"
             && check.Value == "3,600.00");
         Assert.Contains(posted.Checks, check =>
-            check.Label == "Check · 3,600.00 accounted − 0.00 = 3,600.00 loaded"
+            check.Label == "Check · 3,600.00 accounted = 3,600.00 loaded"
             && check.Value == "3,600.00");
 
         var fetched = store.Get("T-1201-A");
@@ -357,7 +357,7 @@ public class SettlementTests
         Assert.Equal(10, stop9.Batches[0].ReturnedBags);
         Assert.All(posted.Checks, check => Assert.True(check.Holds));
         var identity = posted.Checks.Single(check =>
-            check.Label == "Check · 2,555.00 accounted − (−85.00) = 2,640.00 loaded");
+            check.Label == "Check · 2,555.00 accounted + 85.00 short = 2,640.00 loaded");
         Assert.Equal("2,640.00", identity.Value);
         Assert.True(identity.Holds);
     }
@@ -389,7 +389,7 @@ public class SettlementTests
         Assert.Equal(12_000, over.ValueLoadedMinor);
         Assert.Equal("120.00", over.Checks.Last().Value);
         Assert.Contains(over.Checks, check =>
-            check.Label == "Check · 130.00 accounted − 10.00 = 120.00 loaded"
+            check.Label == "Check · 130.00 accounted − 10.00 over = 120.00 loaded"
             && check.Value == "120.00" && check.Holds);
 
         settlement.Post("T-1201-A", ARequest(), "Yaw Mensah");

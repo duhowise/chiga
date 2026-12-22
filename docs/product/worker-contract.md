@@ -277,7 +277,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `POST /api/v1/ops/sign-out` | platform operator sign-out; CSRF required; deletes the session record and clears the cookie (`204`) or `401 Platform · signed out` / `403 Platform · not permitted` |
 | `GET /api/v1/ops/health` | platform operator session read (no shop session, no amounts or customers); `OpsHealthResponse { state, stateLabel, checkedAt, checkedAtLabel, healthTarget, cron, ssl, tenants, tenantsHealthy, openAlerts, checks, note }`; four checks `Worker`, `Cron` (`Current`/`Stale` after 26 h or `Never`), `Health check` (`Passing`/`Failing` across every registered tenant DO), `SSL certificate` (`Valid`/`Expiring` within 30 days/`Expired`/`Unknown`) read from `WATCHDOG_TLS_HOST` and `WATCHDOG_TLS_EXPIRES_ON` (`yyyy-MM-dd`); overall `healthy`/`degraded`; note `External watchdog · health and SSL checks · no ledger writes` |
 | `GET /api/v1/ops/alerts` | platform operator session read; aggregates every registered tenant's alert rows plus platform `health_check` and `ssl_expiry` rows; `PlatformAlertsResponse { asOf, asOfLabel, openCount, clearCount, schedule, lastSweepAt, lastSweepLabel, nextSweepLabel, rows, checks, note }`; row `kind`, `kindLabel` (`Bill due`, `Recall follow-up`, `Revocation expiry`, `Health check`, `SSL expiry`), `tenant`, `subject`, `basis`, `state`, `stateLabel`; check `Check · N open + M clear = T alerts`; note `Queue · EVENTS · no ledger writes from cron`; no `GH¢`, minor amount or customer field |
-| `GET /api/v1/ops/tenants/:tenant/verification[?date=yyyy-MM-dd]` | platform operator session read; forwards to the tenant DO's `GET /internal/verification` and runs the day-verification drill on the tenant's fixture-loaded day (blank date = latest day loaded); `VerificationResponse { tenant, businessDate, evaluated, checked, failed, skipped, holds, summary, rows }`; each row `{ label, value, expected, state }` with `state` `PASS` / `FAIL` / `n/a`; the same bags-check, money-check, positions/debtors, dispatch and cost-per-good-bag checks as `scripts/assert-day.py` (19 checked · 0 failed · 0 not evaluable on the Ashaiman Tuesday fixture); no fixture day → `evaluated: false`, `summary` `no fixture day loaded for this tenant`; `404 Tenant · not found`, `503 Tenant · not reachable` |
+| `GET /api/v1/ops/tenants/:tenant/verification[?date=yyyy-MM-dd]` | platform operator session read; forwards to the tenant DO's `GET /internal/verification` and runs the day-verification drill on the tenant's fixture-loaded day (blank date = latest day loaded); `VerificationResponse { tenant, businessDate, evaluated, checked, failed, skipped, holds, summary, rows }`; each row `{ label, value, expected, state }` with `state` `PASS` / `FAIL` / `n/a`; the same bags-check, money-check, positions/debtors, dispatch and cost-per-good-bag checks as `scripts/assert-day.py` (20 checked · 0 failed · 0 not evaluable on the Ashaiman Tuesday fixture); no fixture day → `evaluated: false`, `summary` `no fixture day loaded for this tenant`; `404 Tenant · not found`, `503 Tenant · not reachable` |
 | `GET /api/v1/tenants/:tenant/telemetry[?runNo=]` | session + one of `Production.Runs.Read`, `Production.Batches.Read`, `Overview.Read`, `Close.DayClose.Read`; `TelemetryResponse { asOf, asOfLabel, acceptedCount, duplicateCount, rows, runs, checks, note }`; rows accepted first then duplicate rejections (`eventId`, `machine`, `channel`, `channelLabel`, `sequence`, `reading`, `readingLabel`, `unit`, `runNo`, `state` `accepted`/`duplicate`, `stateLabel` `Accepted`/`Duplicate`, `recordedAt`, `recordedLabel`); `runs[]` carries `runNo`, `batchCode`, `machine`, `bags`, `filmKg`, `filmGramsPerBag`, `filmNormGramsPerBag`, `tolerancePercent`, `deviationPercent`, `normState` (`flagged`/`in_norm`/`no_norm`/`no_reading`), `normStateLabel`, `waterPulses`, `ecgPulses`, `acceptedEvents`; checks `Check · A accepted + D duplicate = T events` and `Check · F kg × 1000 ÷ B bags = G g/bag`; note `Append-only events · duplicate stream rejected` |
 | `POST /api/v1/tenants/:tenant/telemetry/events` | session + CSRF + `Production.Runs.Write`; body `TelemetryEventRequest { eventId, machine, channel, sequence, reading, runNo, occurredAt? }`; validates fields and the run's machine before queueing a `production.telemetry` `TenantEventEnvelope` to `EVENTS`; returns `202 TelemetryQueuedResponse { queued:true, eventId, machine, channel, sequence }`; malformed `400 Telemetry · unreadable`; validation refusals `422 Telemetry · event required/too long`, `Telemetry · machine required/too long`, `Telemetry · channel invalid`, `Telemetry · sequence invalid`, `Telemetry · reading required/invalid`, `Telemetry · run required/not found`, `Telemetry · machine mismatch`, `Telemetry · occurred invalid`; a repeat returns `202` and the DO records a duplicate rejection instead of a second event |
 | `GET /api/v1/tenants/:tenant/telemetry/connect` | WebSocket upgrade; session + `Production.Runs.Write` (anonymous `401`, rider/owner/QA `403`); each text frame is a `TelemetryEventRequest` JSON and is answered with one `TelemetryIngestResponse { accepted, duplicate, state, stateLabel, error?, eventId, machine, channel, channelLabel, sequence, reading, readingLabel, unit, runNo, filmGramsPerBag, receivedAt }`; a duplicate answers `accepted:false`, `duplicate:true`, `state:"duplicate"`, `error:"Telemetry · duplicate"`; a refusal answers `state:"refused"`, `error` = the refusal state |
@@ -604,7 +604,7 @@ The W0-02 `POST …/backup` and `POST …/restore` routes keep R2 snapshot forma
    `backup_checks(kind='restore', object_key='ops/import/{tenant}')` row and
    reads the fixture day back: both identity checks must hold for
    `verified: true` (`Check · 475 + 45 + 22 + 0 + 458 = 1,000 bags`,
-   `Check · 6,155.00 − (−85.00) = 6,240.00 value loaded`). A successful import
+   `Check · 6,155.00 + 85.00 short = 6,240.00 value loaded`). A successful import
    registers the tenant in the `OPS` KV registry.
 3. **Retention gate** — `POST /api/v1/tenants/:tenant/retention/purge` returns
    the six record classes with their `cutoffDate` once all classes carry a
@@ -1763,8 +1763,11 @@ amounts, reason/label/note, `varianceState` (`none`, `pending_approval` or
 resolved), `loadBatches[]`,
 `stops[]` with batch snapshots and `checks[]`: `Check · {loaded} loaded = {sold}
 sold + {returned} returned`, `Check · {cash} + {momo} + {credit} + {unsold} =
-{accounted} accounted` and `Check · {accounted} accounted − {variance} =
-{valueLoaded} loaded` (negative variance shown as `(−85.00)`).
+{accounted} accounted` and `Check · {accounted} accounted [+ {n} short | − {n} over]
+= {valueLoaded} loaded` — the variance is written as its direction on a positive
+amount (`+ 85.00 short` when the rider is short, `− 85.00 over` when over) and
+dropped when zero (`Check · 3,600.00 accounted = 3,600.00 loaded`), never as
+`− (−85.00)`.
 
 **Daily projection and deferrals.** `DispatchOpsStore.GetDaily` projects a
 posted settlement's cash, MoMo, credit and signed variance into the daily row
@@ -1880,8 +1883,9 @@ slices first, remainder to the receipt) into one line per document with
 `costMinor`, `grossMarginMinor`, `batchCodes`, both counterpart doc numbers,
 credit-note/payment links on invoices, and checks:
 `Check · {qty} bags × {price} = {total}`, `Check · {qty} bags allocated = {qty}
-sold|credited`, the receipt tender check (`Check · {cash} + {momo} [− (variance)]
-= {total}`), and the invoice limit and outstanding checks. The fixture day
+sold|credited`, the receipt tender check (`Check · {cash} + {momo} [+ {n} short |
+− {n} over] = {total}`, the variance term dropped when zero), and the invoice
+limit and outstanding checks. The fixture day
 therefore posts 19 receipts + 2 invoices = 21 documents, 475 bags,
 546,000.00 receipts + 24,000.00 invoices = 570,000.00 revenue.
 
@@ -2332,7 +2336,13 @@ sold + returned + rejected + on vehicle + undispatched; `money` loaded =
 accounted − variance and accounted = cash + MoMo + credit + unsold, with
 explicit `none`/`—` terms), positions, debtors tie, routes/runs/profit labels,
 `documentsRead` (`Runs 2 · trips 2 · receipts 19 · invoices 2`) and blockers
-from the stored day, posted documents, cash book and settlements. Blocker
+from the stored day, posted documents, cash book and settlements. The money
+targets list reads as a sum of positive amounts: `Cash collected`,
+`MTN MoMo confirmed`, `On credit`, `Unsold stock returned` and the variance row
+written as its direction — `Variance · short` with `+` when the rider is short,
+`Variance · over` with `−` when over, `Variance` with `+ 0.00` when none — so
+the rows add up to the right-hand total and the card never shows `− −85.00`
+(CHIGA-D-125). Blocker
 codes include `trips_not_settled` (open fixture trip/load-out), MoMo awaiting
 confirmation, variances awaiting approval, uninvoiced credit sales, cash-box
 uncounted, debtors tie mismatch and recall-credit missing. Status is `closed`
@@ -3024,7 +3034,7 @@ unreadable`, the zero-variance `T-1201-A` document (300 loaded / 270 sold / 30
 returned, 198000 cash + 102000 MoMo + 24000 credit + 36000 unsold = 360000
 accounted, all three checks), the `T-1201-B` signed `−85.00` cash short (220 /
 205 / 15, 190000 + 47500 + 18000 = 255500 accounted, 264000 loaded, reason
-required, identity `2,555.00 − (−85.00) = 2,640.00`), repeat post 409, and the
+required, identity `2,555.00 + 85.00 short = 2,640.00`), repeat post 409, and the
 daily projection (cash 388000, MoMo 149500, credit 24000, variance −8500). It
 prints `SETTLEMENT SMOKE PASS` (schema 17/0 · 64 tables; 700 KB on a freshly
 onboarded shop after two batches, two load-outs and both posted settlements).

@@ -43,6 +43,9 @@ public class ReportingTests
         Assert.Equal(303_680, owner.MoneyIn.GrossMinor);
         Assert.Equal(295_180, owner.MoneyIn.NetMinor);
         Assert.All(owner.Blockers, blocker => Assert.True(blocker.Clear));
+        Assert.Equal(
+            "6,240.00 = 3,880.00 + 1,495.00 + 240.00 + 540.00 + 85.00 short · difference 0.00",
+            owner.MoneyIdentityLabel);
 
         var trial = store.GetTrialBalance("2026-12-01", null);
         Assert.Equal(9, trial.AccountCount);
@@ -154,6 +157,9 @@ public class ReportingTests
         Assert.Equal("Auntie Akos", signOff["Approved by"]);
         Assert.Contains(pack.Sections, section =>
             section.Title == "Money · GH¢" && section.Totals!.Contains("6,155.00"));
+        Assert.Contains(pack.Sections, section =>
+            section.Title == "Money · GH¢"
+            && section.FooterNote == "Variance · 85.00 short · Value loaded out 6,240.00");
         Assert.Contains(pack.Sections, section =>
             section.Title == "Bags · this day" && section.Rows.Any(row => row.Cells[0] == "Sold to customers"));
         var packParity = Parity(pack);

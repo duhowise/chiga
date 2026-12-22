@@ -107,15 +107,33 @@ public static class DayVerification
             Figure(money.RightMinorOrQty), money.Balanced);
         Add(rows, "Money check · difference", Figure(money.DifferenceMinorOrQty),
             "0", money.DifferenceMinorOrQty == 0);
-        var variance = money.Terms.FirstOrDefault(term => term.Name == "Variance");
+        // The card is read as a sum: every term adds, or subtracts, to the
+        // right-hand side. A short is a positive row that adds.
+        var moneyTerms = money.Terms.Sum(term =>
+            term.Operator == "\u2212" ? -term.Value : term.Value);
+        Add(rows, "Money check · terms add up", Figure(moneyTerms),
+            Figure(money.RightMinorOrQty), moneyTerms == money.RightMinorOrQty);
+        var variance = money.Terms.FirstOrDefault(term =>
+            term.Name.StartsWith("Variance", StringComparison.Ordinal));
         if (variance is null)
         {
-            Skip(rows, "Money check · variance is signed", "not reported on this day");
+            Skip(rows, "Money check · variance direction", "not reported on this day");
         }
         else
         {
-            Add(rows, "Money check · variance is signed", Figure(variance.Value), null,
-                variance.Operator == "\u2212" || variance.Value <= 0);
+            var direction = variance.Name.EndsWith("· short", StringComparison.Ordinal) ? "short"
+                : variance.Name.EndsWith("· over", StringComparison.Ordinal) ? "over"
+                : variance.Name == "Variance" ? "none"
+                : "unknown";
+            var holds = direction switch
+            {
+                "short" => variance.Operator == "+" && variance.Value > 0,
+                "over" => variance.Operator == "\u2212" && variance.Value > 0,
+                "none" => variance.Operator == "+" && variance.Value == 0,
+                _ => false,
+            };
+            Add(rows, "Money check · variance direction",
+                $"{direction} {Figure(variance.Value)}", "short adds · over subtracts", holds);
         }
 
         var positions = close.Positions;

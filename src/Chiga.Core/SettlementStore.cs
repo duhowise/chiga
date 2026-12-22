@@ -684,8 +684,7 @@ public sealed class SettlementStore
                 Money(accounted),
                 cash + momo + credit + unsold + discounts + priceOverrides == accounted),
             new(
-                $"Check · {Money(accounted)} accounted − " +
-                $"{(variance < 0 ? $"({SignedMoney(variance)})" : SignedMoney(variance))} = " +
+                $"Check · {Money(accounted)} accounted{VarianceReading.Inline(variance, Money)} = " +
                 $"{Money(valueLoaded)} loaded",
                 Money(valueLoaded),
                 accounted - variance == valueLoaded),
@@ -775,12 +774,6 @@ public sealed class SettlementStore
 
     private static string Money(long minor)
         => (minor / 100m).ToString("N2", CultureInfo.InvariantCulture);
-
-    private static string SignedMoney(long minor)
-    {
-        var text = (Math.Abs(minor) / 100m).ToString("N2", CultureInfo.InvariantCulture);
-        return minor < 0 ? $"−{text}" : text;
-    }
 
     private void EnsureReady() => TenantMigrations.ApplyPending(_db, _clock);
 

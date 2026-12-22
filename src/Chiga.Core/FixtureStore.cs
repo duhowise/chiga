@@ -489,7 +489,8 @@ public sealed class FixtureStore
                 new("MTN MoMo confirmed", "+", momo),
                 new("Credit invoiced", "+", credit),
                 new("Unsold stock returned", "+", unsold),
-                new("Variance", "−", variance),
+                new(VarianceReading.Name(variance), VarianceReading.Operator(variance),
+                    VarianceReading.Amount(variance)),
             });
 
         var positions = new DayClosePositions(

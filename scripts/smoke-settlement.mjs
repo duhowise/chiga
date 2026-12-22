@@ -747,7 +747,7 @@ async function main() {
     'Check · 1,980.00 + 1,020.00 + 240.00 + 360.00 = 3,600.00 accounted').holds, true,
   'T-1201-A accounted check');
   const identityA = findCheck(postedA.body.checks,
-    'Check · 3,600.00 accounted − 0.00 = 3,600.00 loaded');
+    'Check · 3,600.00 accounted = 3,600.00 loaded');
   assertEqual(identityA.value, '3,600.00', 'T-1201-A identity value');
   assertEqual(identityA.holds, true, 'T-1201-A identity check');
 
@@ -829,7 +829,7 @@ async function main() {
   assertEqual(findCheck(postedB.body.checks, 'Check · 220 loaded = 205 sold + 15 returned').holds, true,
     'T-1201-B bags check');
   const identityB = findCheck(postedB.body.checks,
-    'Check · 2,555.00 accounted − (−85.00) = 2,640.00 loaded');
+    'Check · 2,555.00 accounted + 85.00 short = 2,640.00 loaded');
   assertEqual(identityB.value, '2,640.00', 'T-1201-B identity value');
   assertEqual(identityB.holds, true, 'T-1201-B identity check');
   console.log('PASS signed variance T-1201-B and no-netting money identity');

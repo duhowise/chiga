@@ -1912,7 +1912,7 @@
             rows.append(row);
         }
         node.append(rows);
-        const footer = el('div', 'identity-total');
+        const footer = el('div', 'identity-total identity-equation');
         const leftValue = moneyMode ? plainMoney(identity.leftMinorOrQty) : qty(identity.leftMinorOrQty);
         const rightValue = moneyMode ? plainMoney(identity.rightMinorOrQty) : qty(identity.rightMinorOrQty);
         add(

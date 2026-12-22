@@ -371,7 +371,8 @@ public sealed class CloseStore
                 new("MTN MoMo confirmed", "+", momo),
                 new("On credit", "+", credit),
                 new("Unsold stock returned", "+", unsold),
-                new("Variance", "−", Math.Abs(variance)),
+                new(VarianceReading.Name(variance), VarianceReading.Operator(variance),
+                    VarianceReading.Amount(variance)),
             });
         var positions = new ClosePositionsResponse(
             fixtureRow?.GetInt64("in_stock_minor") ?? fixture?.Positions.InStockMinor ?? 0,
@@ -683,7 +684,8 @@ public sealed class CloseStore
                 new("MTN MoMo confirmed", "+", momo),
                 new("On credit", "+", credit),
                 new("Unsold stock returned", "+", unsold),
-                new("Variance", "−", Math.Abs(variance)),
+                new(VarianceReading.Name(variance), VarianceReading.Operator(variance),
+                    VarianceReading.Amount(variance)),
             });
 
         var stock = new StockStore(_db, _clock).GetPosition(businessDate);

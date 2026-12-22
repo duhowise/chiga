@@ -23,15 +23,17 @@ public class DayVerificationTests
         Assert.True(result.Holds);
         Assert.Equal(0, result.Failed);
         Assert.Equal(0, result.Skipped);
-        Assert.Equal(19, result.Checked);
-        Assert.Equal(19, result.Rows.Count);
-        Assert.Equal("19 checked · 0 failed · 0 not evaluable", result.Summary);
+        Assert.Equal(20, result.Checked);
+        Assert.Equal(20, result.Rows.Count);
+        Assert.Equal("20 checked · 0 failed · 0 not evaluable", result.Summary);
         Assert.All(result.Rows, row => Assert.Equal(DayVerification.Pass, row.State));
 
         Assert.Contains(result.Rows, row => row.Label == "Bags check · bags left"
             && row.Value == row.Expected);
-        Assert.Contains(result.Rows, row => row.Label == "Money check · variance is signed"
-            && row.State == DayVerification.Pass);
+        Assert.Contains(result.Rows, row => row.Label == "Money check · terms add up"
+            && row.Value == row.Expected && row.State == DayVerification.Pass);
+        Assert.Contains(result.Rows, row => row.Label == "Money check · variance direction"
+            && row.Value == "short 8500" && row.State == DayVerification.Pass);
         Assert.Contains(result.Rows, row => row.Label == "Positions · debtors tie to in debt"
             && row.Value == row.Expected);
         Assert.Contains(result.Rows, row => row.Label == "Dispatch · stops reconcile"

@@ -1046,9 +1046,8 @@ public sealed class SaleDocumentStore
             var cash = row.GetInt64("cash_minor");
             var momo = row.GetInt64("momo_minor");
             var variance = row.GetInt64("variance_minor");
-            var label = variance == 0
-                ? $"Check · {Money(cash)} + {Money(momo)} = {Money(total)}"
-                : $"Check · {Money(cash)} + {Money(momo)} − ({SignedMoney(variance)}) = {Money(total)}";
+            var label = $"Check · {Money(cash)} + {Money(momo)}" +
+                $"{VarianceReading.Inline(variance, Money)} = {Money(total)}";
             checks.Add(new SaleDocumentCheckResponse(
                 label,
                 Money(total),
@@ -1440,12 +1439,6 @@ public sealed class SaleDocumentStore
 
     private static string Money(long minor)
         => (minor / 100m).ToString("N2", CultureInfo.InvariantCulture);
-
-    private static string SignedMoney(long minor)
-    {
-        var text = (Math.Abs(minor) / 100m).ToString("N2", CultureInfo.InvariantCulture);
-        return minor < 0 ? $"−{text}" : text;
-    }
 
     private void EnsureReady() => TenantMigrations.ApplyPending(_db, _clock);
 

@@ -34,6 +34,15 @@ public class CloseAuditTests
         Assert.Equal(624_000, report.Money.LeftMinorOrQty);
         Assert.Equal(624_000, report.Money.RightMinorOrQty);
         Assert.Equal(0, report.Money.DifferenceMinorOrQty);
+        // The money rows add up to the right-hand total: the 85.00 short is a
+        // positive row, never a minus in front of a negative amount.
+        var varianceRow = Assert.Single(report.Money.Terms,
+            term => term.Name.StartsWith("Variance", StringComparison.Ordinal));
+        Assert.Equal("Variance · short", varianceRow.Name);
+        Assert.Equal("+", varianceRow.Operator);
+        Assert.Equal(8_500, varianceRow.Value);
+        Assert.Equal(624_000, report.Money.Terms.Sum(term =>
+            term.Operator == "−" ? -term.Value : term.Value));
         Assert.Equal(424_340, report.Positions.InStockMinor);
         Assert.Equal(537_500, report.Positions.InCashMinor);
         Assert.Equal(24_000, report.Positions.InDebtMinor);

@@ -5348,3 +5348,58 @@ remaining CLI/API until those routes are auth-gated.
   scrim close and return focus to More; the date stepper stays 44 / 44 px
   with the input at 192 px; desktop at 1152 px renders the rail with no
   topbar or tabs. jsdom 24/24, contract PASS.
+
+## CHIGA-D-125 · Money identity: the variance row reads by direction, never `− −85.00`
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the operator looked at the Day close Money card and asked
+  "double negatives?": the row read `Variance − −85.00`. That particular
+  card was the local preview mock, but the real API had the mirror problem:
+  `CloseStore` emitted `("Variance", "−", |variance|)`, so the Ashaiman card
+  showed `3,880.00 + 1,495.00 + 240.00 + 540.00 − 85.00` (6,070.00) under a
+  footer reading `Value loaded out 6,240.00 = 6,240.00`. The variance is
+  signed in the domain (`variance = accounted − value loaded`, negative = the
+  rider is short, `value loaded = accounted − variance`), so subtracting its
+  absolute value is wrong when short, and `− (−85.00)` reads as a double
+  negative. The same wording was in the settlement trip check, the sale
+  receipt check, the backup identity check and the owner identity label.
+- **Decision:**
+  - One rule, `VarianceReading` (`src/Chiga.Core/VarianceReading.cs`): the
+    identity reads as a sum of positive amounts. A short adds to the
+    accounted side (`Variance · short`, operator `+`, amount 85.00); an over
+    subtracts (`Variance · over`, `−`, 85.00); zero is `Variance`, `+`,
+    0.00. The rows now add up to the right-hand total on the fixture day
+    close, the live day close and the legacy `DayCloseResponse`.
+  - Check lines use ` + 85.00 short` / ` − 85.00 over`, dropped when zero:
+    `Check · 2,555.00 accounted + 85.00 short = 2,640.00 loaded`,
+    `Check · 3,600.00 accounted = 3,600.00 loaded`,
+    `Check · 335.00 + 0.00 + 85.00 short = 420.00`,
+    `Check · 6,155.00 + 85.00 short = 6,240.00 value loaded`.
+  - The owner `MoneyIdentityLabel` reads `6,240.00 = 3,880.00 + 1,495.00 +
+    240.00 + 540.00 + 85.00 short · difference 0.00`; the day-close pack
+    footer keeps `Variance · 85.00 short · Value loaded out 6,240.00` (the
+    variance term is found by prefix so both directions work).
+  - `DayVerification` gains `Money check · terms add up` — the check that
+    would have caught the absolute-value subtraction — and replaces
+    `Money check · variance is signed` with `Money check · variance
+    direction` (`short 8500` · expected `short adds · over subtracts`); 20
+    rows on the Ashaiman fixture. `scripts/assert-day.py` follows with the
+    same one-for-one swap and stays at 35 checks.
+  - Day close compact layout: the identity total stays on one line
+    (`Value loaded out 6,240.00 = 6,240.00`); a compact grid replaces the
+    desktop flex rules whose 80px minimums pushed the right-hand amount onto
+    a second line. `identityPanel` marks the footer `identity-equation`.
+  - `designs/mobile/build.py` frame 03 (Money check) shows
+    `Variance · short 85.00`; FigCraft file and renders rebuilt.
+  - `scripts/smoke-settlement.mjs` and `scripts/smoke-backup-admin.mjs` expect
+    the new wording. No variance amount changed anywhere — only how it is
+    written.
+- **Evidence:** `dotnet test` 179/179 (FixtureStoreTests, DayVerificationTests,
+  SettlementTests, SaleDocumentTests, BackupTransferTests and ReportingTests
+  updated; new assertions: money terms sum to the right total, owner identity
+  label, pack footer note); local preview at 312 and 374 CSS px with the
+  five-term card: `Cash collected + 3,880.00`, `MTN MoMo confirmed +
+  1,495.00`, `On credit + 240.00`, `Unsold stock returned + 540.00`,
+  `Variance · short + 85.00`, `Value loaded out 6,240.00 = 6,240.00` on one
+  line, no horizontal overflow; jsdom 24/24.

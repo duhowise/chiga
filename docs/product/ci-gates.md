@@ -71,7 +71,7 @@ to read a wall of output to find the one line that matters.
 | stock-count | `node scripts/smoke-stock-count.mjs` | fresh `workerd`: opening count `SC-0001` and goods receipt, two released batches and fixture position `4,243.40` (`503 bags · 18.5 kg`), tie count `SC-0002` checks holding with zero movements, variance `SC-0003` requires a reason and posts append-only adjustment, `ST-0001` transfer pairs depot/quarantine custody (`473 → 443` / `0 → 30`, total `473`), shortage refusal and append-only triggers |
 | loadout | `node scripts/smoke-loadout.mjs` | fresh `workerd`: route-version snapshot, FEFO `B-0412-A` 300 bags, credit gate 20 credit / 13 blocked with `CR-0001` pending, `Check 144.00 + 156.00 = 300.00 · 25 bags`, over-limit refusal, snapshot preserved after route v2, ready confirm, offline pending request `CR-0002` |
 | dispatch-day | `node scripts/smoke-dispatch-day.mjs` | fresh `workerd`: two loaded trips, FEFO split, 19 of 21 stops, 520 loaded / 475 delivered / 45 returned, `Check · 19 served + 2 skipped = 21 stops`, `Check · 475 delivered + 45 returned = 520 loaded`, `B-0412-A` delivery list 459 bags to 19 customers with both checks, recall purpose `Recall · RC-0001` |
-| settlement | `node scripts/smoke-settlement.mjs` | fresh `workerd`: stop outcomes, cash/MoMo/credit/unsold, `T-1201-A` zero-variance posted document (300 / 270 / 30, 3,600.00 accounted), `T-1201-B` signed −85.00 cash short with reason and note, identity `2,555.00 − (−85.00) = 2,640.00`, locked repeat 409, daily projection cash 388000 / MoMo 149500 / variance −8500 |
+| settlement | `node scripts/smoke-settlement.mjs` | fresh `workerd`: stop outcomes, cash/MoMo/credit/unsold, `T-1201-A` zero-variance posted document (300 / 270 / 30, 3,600.00 accounted), `T-1201-B` signed −85.00 cash short with reason and note, identity `2,555.00 + 85.00 short = 2,640.00`, locked repeat 409, daily projection cash 388000 / MoMo 149500 / variance −8500 |
 | approvals | `node scripts/smoke-approvals.mjs` | fresh `workerd`: pending credit requests `CR-0001`/`CR-0002`, approval `AD-0001` projects blocked bags to cash and makes the load-out `ready`/confirmable, decline `AD-0002` with `cash_at_stop` and unchanged limit, self-approval refused on `CR-0003`, variance resolution `AD-0003` as `charged` without netting (`variance approved` in settlement and daily), final queue pending 1 / decided 3 / held 1 with both checks, append-only decisions |
 | sale-documents | `node scripts/smoke-sale-documents.mjs` | fresh `workerd`: two sales post four documents (`SR-1201-A01`, `INV-0891`, `SR-1201-A02`, `INV-0892`), 2 receipts + 2 invoices = 4 documents with 53 bags / 636.00, receipt batch cost and invoice limit checks, repeat sale-document POST returns first document, CN-0001 2 bags / 24.00 with 144 − 24 = 120 left open and zero cash moved, PAY-0001 120.00 MoMo allocates oldest invoice and moves debtors from 2 / 216.00 to 1 / 96.00, invoice/credit-note links and live delivery-list document numbers |
 | cashbook | `node scripts/smoke-cashbook.mjs` | fresh `workerd`: fixture cash book 3 accounts / 4 movements / 5,375.00 and float above target 1,295.00, `MTN-02` account open and duplicate refusal, `TR-0001` paired transfer with opposite legs and unchanged total, `RC-0004`/`RC-0005` zero-difference locks, `RC-0006` −12.00 difference lock and owner acceptance, period overlap 409 and locked-period movement/transfer 409, `MV-0002` Cash box +50.00 Adjustment → 3,930.00 |
@@ -115,7 +115,7 @@ The first three groups — day-close identities, dispatch reconciliation and
 run-cost checks — are also ported to `Chiga.Core.DayVerification` and run on
 demand inside the tenant Durable Object for the platform admin Verification
 screen (`GET /api/v1/ops/tenants/:tenant/verification` → `GET
-/internal/verification`; CHIGA-D-119): 19 checks on the Ashaiman Tuesday
+/internal/verification`; CHIGA-D-119): 20 checks on the Ashaiman Tuesday
 fixture, reported as `PASS` / `FAIL` / `n/a` rows. The 16 fixture-exact
 expectation checks stay in `scripts/assert-day.py --acceptance`. `scripts/run-acceptance.mjs` starts a fresh
 tenant with a temporary persistence directory, loads the fixture through
@@ -353,7 +353,7 @@ owner-post, missing-CSRF, malformed, unknown-trip and unposted refusals; posts
 accounted 360000, variance 0; all three checks); refuses `T-1201-B` without a
 variance reason; posts `T-1201-B` with signed `−85.00` (`cash_short`, note; 220 /
 205 / 15, cash 190000, MoMo 47500, unsold 18000, accounted 255500, loaded
-264000; identity `2,555.00 − (−85.00) = 2,640.00`), asserts the batch split
+264000; identity `2,555.00 + 85.00 short = 2,640.00`), asserts the batch split
 `A 19 · B 16` on stop 8 and the locked repeat `409 Settlement · already posted`;
 and proves the daily view projects cash 388000, MoMo 149500, credit 24000 and
 variance −8500. Health schema `28/0 · 96 tables · SQLite 1164 KB`. It prints

@@ -238,14 +238,15 @@ const VERIFIED_DAY = {
     tenant: 'ashaiman',
     businessDate: '2026-12-01',
     evaluated: true,
-    checked: 19,
+    checked: 20,
     failed: 0,
     skipped: 0,
     holds: true,
-    summary: '19 checked · 0 failed · 0 not evaluable',
+    summary: '20 checked · 0 failed · 0 not evaluable',
     rows: [
         { label: 'Bags check · bags left', value: '489', expected: '489', state: 'PASS' },
-        { label: 'Money check · variance is signed', value: '-8500', expected: null, state: 'PASS' },
+        { label: 'Money check · terms add up', value: '624000', expected: '624000', state: 'PASS' },
+        { label: 'Money check · variance direction', value: 'short 8500', expected: 'short adds · over subtracts', state: 'PASS' },
         { label: 'Cost per good bag', value: 'no run dated 2026-12-02', expected: null, state: 'n/a' },
     ],
 };
@@ -289,14 +290,15 @@ test('platform verification runs the day checks for a shop and shows every row',
     assert.equal(first.method, 'GET');
     assert.deepEqual(first.query, {});
 
-    assert.match(text(stat(node, 'Checked')), /Checked 19 2026-12-01/);
+    assert.match(text(stat(node, 'Checked')), /Checked 20 2026-12-01/);
     assert.match(text(stat(node, 'Failed')), /Failed 0/);
     assert.match(text(stat(node, 'Not evaluable')), /Not evaluable 0/);
     const day = panel(node, 'Day checks · ashaiman · 2026-12-01');
     assert.ok(day, 'day-checks panel missing');
-    assert.match(text(day), /19 checked · 0 failed · 0 not evaluable/);
+    assert.match(text(day), /20 checked · 0 failed · 0 not evaluable/);
     assert.match(text(day), /Bags check · bags left 489 489 PASS/);
-    assert.match(text(day), /Money check · variance is signed -8500 — PASS/);
+    assert.match(text(day), /Money check · terms add up 624000 624000 PASS/);
+    assert.match(text(day), /Money check · variance direction short 8500 short adds · over subtracts PASS/);
     assert.match(text(day), /Cost per good bag no run dated 2026-12-02 — n\/a/);
 
     const dateInput = node.querySelector('#platform-verification-date');

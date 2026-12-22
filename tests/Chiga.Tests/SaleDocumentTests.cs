@@ -328,7 +328,7 @@ public class SaleDocumentTests
         Assert.Contains(splitReceipt.Checks, check =>
             check.Label == "Check · 35 bags × 12.00 = 420.00" && check.Value == "420.00");
         Assert.Contains(splitReceipt.Checks, check =>
-            check.Label == "Check · 335.00 + 0.00 − (−85.00) = 420.00" && check.Value == "420.00");
+            check.Label == "Check · 335.00 + 0.00 + 85.00 short = 420.00" && check.Value == "420.00");
 
         var all = sales.ListSaleDocuments(null, null, null, null);
         Assert.Equal(21, all.TotalDocuments);

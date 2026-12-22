@@ -377,14 +377,18 @@ public sealed class TenantTransferStore
                 bags.Balanced));
             var money = close.Money;
             var accounted = money.Terms
-                .Where(term => !string.Equals(term.Name, "Variance", StringComparison.OrdinalIgnoreCase))
+                .Where(term => !term.Name.StartsWith("Variance", StringComparison.OrdinalIgnoreCase))
                 .Sum(term => term.Value);
-            var variance = money.Terms
-                .FirstOrDefault(term => string.Equals(
-                    term.Name, "Variance", StringComparison.OrdinalIgnoreCase))?.Value ?? 0;
+            var varianceTerm = money.Terms.FirstOrDefault(term =>
+                term.Name.StartsWith("Variance", StringComparison.OrdinalIgnoreCase));
+            // The row is written as a sum (a short adds, an over subtracts);
+            // the signed variance is `accounted − value loaded` again.
+            var variance = varianceTerm is null
+                ? 0
+                : varianceTerm.Operator == "−" ? varianceTerm.Value : -varianceTerm.Value;
             var loaded = money.LeftMinorOrQty;
             checks.Add(new BackupIdentityCheckResponse(
-                $"Check · {Money(accounted)} − ({SignedMoney(variance)}) = " +
+                $"Check · {Money(accounted)}{VarianceReading.Inline(variance, Money)} = " +
                 $"{Money(loaded)} value loaded",
                 Money(loaded),
                 money.Balanced && accounted - variance == loaded));
@@ -619,9 +623,4 @@ public sealed class TenantTransferStore
 
     private static string Money(long minor)
         => (minor / 100m).ToString("N2", Inv);
-
-    private static string SignedMoney(long minor)
-        => minor < 0
-            ? "−" + Money(Math.Abs(minor))
-            : "+" + Money(minor);
 }
