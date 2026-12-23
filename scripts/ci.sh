@@ -85,7 +85,9 @@ test_dotnet() {
 }
 
 format_dotnet() {
-    dotnet format Chiga.slnx --verify-no-changes --no-restore
+    # Restore first so the gate also works as the first gate of a clean clone
+    # (CHIGA-D-145 moved it ahead of the build).
+    dotnet restore Chiga.slnx --nologo -v q && dotnet format Chiga.slnx --verify-no-changes --no-restore
 }
 
 copy_gate() {
@@ -280,9 +282,15 @@ case "$GATE" in
         # deployment gates. Run them by name (`sh scripts/ci.sh copy`,
         # `sh scripts/ci.sh acceptance`); the day checks are also an admin
         # Verification screen (CHIGA-D-119).
-        gate "build · Chiga.slnx" build_solution
+        #
+        # The cheap gates run first: format, xUnit and the UI contract answer
+        # in about a minute, so a typo fails the run before the ~30-minute
+        # Worker Release compile starts (CHIGA-D-145). The build runs before
+        # the runtime gates because they exercise its bundle.
         gate "format · dotnet format --verify-no-changes" format_dotnet
         gate "test · xUnit" test_dotnet
+        gate "ui · screens render, forms post, contract audit" ui_gate
+        gate "build · Chiga.slnx" build_solution
         gate "backup · R2 backup/restore smoke" backup_gate
         gate "tenant · DO migrations, isolation, queue, websocket, cron" tenant_smoke
         gate "access · sessions, CSRF, permissions, roles" access_smoke
@@ -312,7 +320,6 @@ case "$GATE" in
         gate "extensions · returnables, finance, pricing guardrails, tax breadth, reports, statement imports, replenishment, security" extensions_smoke
         gate "consignment · custody, settlement, return, aging and refusals" consignment_smoke
         gate "rider · handset today, stop capture, pending credit and replay" rider_smoke
-        gate "ui · screens render, forms post, contract audit" ui_gate
         gate "passport · public batch status, KV cache invalidation and no PII/ledger" passport_smoke
         gate "ops · cron heartbeat, queue reminder sweep, idempotence and watchdog" ops_smoke
         gate "telemetry · websocket/queue ingest, duplicate rejected, film g/bag" telemetry_smoke

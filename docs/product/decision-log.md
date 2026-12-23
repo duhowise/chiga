@@ -6231,3 +6231,62 @@ remaining CLI/API until those routes are auth-gated.
 - **Not changed:** any route path, KV key, planned record-number prefix
   (`SC-`, `INC-`, `DR-`, `AP-`), handler name, env operator, or shipped
   refusal other than the panel labels; gate BO-G0 unchanged.
+
+## CHIGA-D-145 · CI build time: cached Worker Release build, cheap gates first
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** a push to `main` took ~41 min in CI. Run `51288935983` (commit
+  `ecfcdc3`) spent 40m36s in `sh scripts/ci.sh all`, of which the build gate —
+  one `dotnet build Chiga.slnx -c Release`, i.e. the NetWasm Release compile —
+  was 2 230 s (37m10s); format 36.8 s, xUnit 24.6 s, ui 1.7 s and the 33
+  `wrangler dev` gates about 2 min in total. A local M1 Max build of the same
+  commit: C# compile 11:06:32, `Chiga.Worker.core.wasm` (nwc) 11:28:42, final
+  `Chiga.Worker.wasm` 11:35:47 — nwc 22m10s, link/optimize/bundle 7m05s. Every
+  push paid the full compile even when no C# changed, and a format or test
+  failure was only reported after 37 minutes of compiling.
+- **Decision:**
+  - `.github/workflows/ci.yml` caches the Worker Release build tree
+    (`src/Chiga.Core` and `src/Chiga.Worker` `obj/Release`, `bin/Release`,
+    `build/worker`) under the key
+    `worker-release-v1-<os>-<dotnet --version>-<hashFiles(src/Chiga.Core/**,
+    src/Chiga.Worker/*.cs, *.csproj, wrangler.jsonc)>`, with
+    `restore-keys: worker-release-v1-<os>-`. On an exact hit the restored tree
+    is restamped to one timestamp (so MSBuild's own up-to-date check skips
+    CoreCompile, nwc and the wasm-opt packaging — the build gate still runs
+    and proves it in seconds); a fallback restore is left untouched so a C#
+    change still compiles in full; the cache is saved on push only when the
+    exact key missed. `actions/setup-dotnet` now caches NuGet packages.
+  - `scripts/ci.sh all` runs the cheap gates first — format → xUnit → ui →
+    build → the runtime gates — and `format_dotnet` restores the solution
+    itself, so a typo fails a clean clone in about a minute instead of after
+    the compile (the build still precedes the runtime gates that exercise its
+    bundle).
+  - nwc incremental compile was investigated and rejected for this program:
+    `NetWasmCompiledUnits=true` at Release `Oz` fails after 22m21s with
+    `NW1011 System.OutOfMemoryException: Cannot allocate a buffer of size
+    2147483592` during emission — the same 2 GiB compiler ceiling as the
+    Debug profile (CHIGA-D-096) — and nwc's own stage timings show
+    method-level reuse could not address the cost anyway: **analysis
+    1 274 691 ms of a 1 341 220 ms failed compile (95 %)**, layouts 4 477 ms,
+    root maps 10 278 ms, emission 51 356 ms. No compiled-units store is kept.
+  - The MSBuild target-level incrementality stays as is: `NetWasmCompileCoreModule`
+    is skipped whenever its inputs are not newer than its outputs, which is
+    what makes the 33 `wrangler dev` gates finish in 3–4 s after the build
+    gate.
+  - `NetWasmOptimizerConverge=true` in `Chiga.Worker.csproj` was left alone:
+    NetWasm documents it as about twice the wasm-opt time for a module 0.04 %
+    smaller at `Oz`; it is the next candidate (~3–4 min of the 37) if the
+    operator accepts the size trade.
+- **Evidence:** CI run `51288935983` gate timings (from the job log
+  timestamps) and `nwc` stage timings from the local build
+  (`/tmp/nwc-units-build1.log`: `analysis 1,274,691 ms … total 1,341,220 ms
+  (failed)`); the failed compiled-units attempt left `obj/Release/net10.0-netwasm`
+  at 796 MB before the `netwasm-units` store was removed; `sh -n scripts/ci.sh`
+  and `sh scripts/ci.sh ui` green; workflow YAML parsed (12 steps). The push
+  that carries this change is the first run of the new workflow: a cache miss
+  (no cache exists yet) that compiles and saves the tree; the next push whose
+  C# is unchanged hits it.
+- **Not changed:** the csproj compiler switches, the deploy workflow
+  (it already downloads CI's bundle), the gate list and its count, or any C#
+  source.

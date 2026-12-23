@@ -47,6 +47,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: |
+            src/Chiga.Core/Chiga.Core.csproj
+            src/Chiga.Worker/Chiga.Worker.csproj
+            tests/Chiga.Tests/Chiga.Tests.csproj
 
       - uses: actions/setup-node@v4
         with:
@@ -56,8 +61,69 @@ jobs:
       - name: Install UI test dependencies
         run: npm ci --prefix tests/ui
 
+      # The NetWasm Release compile is the long pole (~37 min on
+      # ubuntu-latest: nwc compiles the whole program, then wasm-opt runs over
+      # the linked module). Its outputs depend only on the C# sources, the
+      # project files and the pinned SDK/compiler versions, so cache the
+      # Release build tree under a key made of exactly those inputs
+      # (CHIGA-D-145). A push that only touches docs, scripts, tests or public
+      # assets restores the built Worker and the build gate proves it
+      # up to date in seconds; a C# change misses the key and compiles in
+      # full (a fallback restore leaves the outputs older than the checkout,
+      # so MSBuild still rebuilds).
+      - name: Compute the Worker build cache key
+        id: worker-key
+        run: |
+          key="worker-release-v1-${{ runner.os }}-$(dotnet --version)-${{ hashFiles('src/Chiga.Core/**', 'src/Chiga.Worker/*.cs', 'src/Chiga.Worker/*.csproj', 'src/Chiga.Worker/wrangler.jsonc') }}"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Worker Release build cache
+        id: worker-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            src/Chiga.Core/bin/Release
+            src/Chiga.Core/obj/Release
+            src/Chiga.Worker/bin/Release
+            src/Chiga.Worker/obj/Release
+            src/Chiga.Worker/build/worker
+          key: ${{ steps.worker-key.outputs.key }}
+          restore-keys: |
+            worker-release-v1-${{ runner.os }}-
+
+      - name: Restore NuGet packages
+        run: dotnet restore Chiga.slnx --nologo -v q
+
+      # A restored build tree carries the timestamps it was saved with, and the
+      # checkout's sources are newer, so MSBuild would recompile. An exact
+      # cache hit is the same inputs: freshen the tree to ONE timestamp and let
+      # MSBuild's own up-to-date check prove the build (the gate still runs).
+      # One timestamp, not `touch` in sequence: MSBuild skips a target when no
+      # input is newer than its outputs, and inputs and outputs live in the
+      # same restored tree. A fallback hit is left untouched — its outputs stay
+      # older than the sources and the build runs in full.
+      - name: Freshen the cached Worker build outputs
+        if: steps.worker-cache.outputs.cache-hit == 'true'
+        run: |
+          stamp=$(date +%s)
+          find src/Chiga.Core/bin/Release src/Chiga.Core/obj/Release \
+               src/Chiga.Worker/bin/Release src/Chiga.Worker/obj/Release \
+               src/Chiga.Worker/build/worker -type f -exec touch -c -d "@$stamp" {} +
+
       - name: Run every Chiga gate
         run: sh scripts/ci.sh all
+
+      - name: Save the Worker Release build cache
+        if: success() && github.event_name == 'push' && steps.worker-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.worker-key.outputs.key }}
+          path: |
+            src/Chiga.Core/bin/Release
+            src/Chiga.Core/obj/Release
+            src/Chiga.Worker/bin/Release
+            src/Chiga.Worker/obj/Release
+            src/Chiga.Worker/build/worker
 
       # The gates just built and exercised this exact bundle; Deploy hands it
       # to `wrangler deploy` instead of compiling the Worker a second time.

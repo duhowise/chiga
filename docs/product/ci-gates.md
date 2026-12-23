@@ -15,6 +15,14 @@ built and exercised (`src/Chiga.Worker/build/worker`) as the `worker-bundle`
 artifact (retained 3 days); `deploy.yml` downloads that artifact on its
 `workflow_run` path instead of rebuilding the Worker (`CHIGA-D-115`).
 
+The workflow caches the Worker Release build tree (`src/Chiga.Worker` and
+`src/Chiga.Core` `obj/Release`, `bin/Release` and `build/worker`) under a key
+hashed from the C# sources, project files, `wrangler.jsonc` and the .NET SDK
+version (CHIGA-D-145). A push that changes none of those (docs, scripts, tests,
+public assets) restores the tree, freshens its timestamps and lets the build
+gate's own up-to-date check pass in seconds; a C# change misses the key and
+compiles in full. NuGet packages are cached by `actions/setup-dotnet`.
+
 `copy` and `acceptance` stay in the script but are no longer part of `all`
 (CHIGA-D-119): they answer "is the operator copy clean?" and "do the Ashaiman
 Tuesday books balance?" — verification drills, not deployment gates. Run them
@@ -32,6 +40,17 @@ runner (CHIGA-D-121): build gate 26m22s, format 23s, test 18s, the 33 runtime
 gates 2m15s in total (3–4 s each), artifact upload 3 s — 30m18s end to end.
 The build-once Deploy (`50957955014`) ran in 37s: download artifact, freshen,
 render `--strip-build`, preflight, `wrangler deploy`, verify.
+
+Later sample, run `51288935983` (commit `ecfcdc3`, 2026-12-23, 41m34s): the
+build gate was 37m10s of the 40m36s gate step; format 36.8s, xUnit 24.6s, ui
+1.7s, the 33 runtime gates about 2 min in total. nwc's own timings for a clean
+Release compile (`NetWasmCompileTimings=true`): **analysis 1 274.7 s of
+1 341.2 s** (95 %), layouts 4.5s, GC root maps 10.3s, emission 51.4s — the
+whole-program analysis is the cost. `NetWasmCompiledUnits=true` at `Oz` was
+tried and rejected the same day: nwc failed after 22m21s with `NW1011`
+`OutOfMemoryException: Cannot allocate a buffer of size 2147483592` during
+emission (the same 2 GiB ceiling as the Debug profile, CHIGA-D-096), and
+method-level reuse would not shorten the analysis stage anyway (CHIGA-D-145).
 
 ```sh
 sh scripts/ci.sh                 # every gate, stopping at the first failure
@@ -807,9 +826,11 @@ handset vault — recorded in CHIGA-D-105.
   container daemon is required.
 - The UI tests need `jsdom` only (no browser download): install
   `tests/ui` dependencies first (`npm ci --prefix tests/ui`).
-- `sh scripts/ci.sh all` builds before the format gate, so a clean clone has
-  restore assets for `dotnet format --no-restore`; running `sh scripts/ci.sh
-  format` alone needs a prior `dotnet build Chiga.slnx -c Release` (or restore).
+- `sh scripts/ci.sh all` runs the cheap gates first (format, xUnit, ui) and
+  restores what `dotnet format --no-restore` needs itself, so a typo fails a
+  clean clone in about a minute, before the Worker Release compile starts
+  (CHIGA-D-145). The build gate then compiles the Worker before the runtime
+  gates exercise its bundle.
 
 ## Evidence (2026-12-21, R-54/R-55)
 
