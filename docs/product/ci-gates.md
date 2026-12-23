@@ -99,9 +99,13 @@ local would save ~2.3 min (≈6 % of time-to-deploy) and leave the deployed
 bundle without an end-to-end check. Time-to-deploy is the NetWasm Release
 compile: the levers are the Release build cache (CHIGA-D-145 / CHIGA-D-147 —
 a push whose C# is unchanged restores the bundle, the build gate prints
-`cached` and returns in ~2 s, so the gates step is format + xUnit + the 33
-smokes ≈ 3 min 20 s), `NetWasmOptimizerConverge=false` (~3–4 min, module
-+0.04 %) and a larger paid runner (nwc's analysis uses ~4.8 cores).
+`cached` and returns at once, and the gates step is format + xUnit + the 33
+smokes: run `51365969037`, the first exact hit, took **2m 35s** of gates
+(format 28 s, xUnit 19 s, build 0 s, 33 smokes 108 s), **3m 42s** job and
+**~4m 40s** push-to-live including Deploy, against **44m 20s** of gates
+(build 40m 29s) in the cold run `51356035785`), `NetWasmOptimizerConverge=false`
+(~3–4 min, module +0.04 %) and a larger paid runner (nwc's analysis uses
+~4.8 cores).
 
 ## The gates
 

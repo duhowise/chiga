@@ -6381,11 +6381,21 @@ remaining CLI/API until those routes are auth-gated.
     production config still strips the block with `--strip-build` in CI.
   - A prefix-only fallback restore is unmarked (`cache-hit` is false): the
     build gate and wrangler's build command both compile in full, and the save
-    step stores the new tree.
+    step stores the new tree (seen in run `51356035785`: the restore step
+    logged `Cache hit for restore-key: worker-release-v1-…-b716…` for the
+    previous key, the mark step was skipped and the gates compiled).
   - The cache key is unchanged except that it hashes `wrangler.jsonc` (whose
-    build command changed), so the push carrying this decision misses and
-    compiles once (~37 min); the next doc-only push is the first hit that
-    should land the gates step in ~3–4 min.
+    build command changed), so the push carrying this decision (`8251bd6`)
+    missed and compiled once in full: run `51356035785`, gates 44m 20s —
+    format 44 s, xUnit 26 s, build 2 429 s (40m 29s), 33 smokes 2m 41s — and
+    saved `worker-release-v1-Linux-11.0.101-cf2d…`. The next push, the
+    docs/CI-only job-name fix `d93961d` (run `51365969037`), was the first
+    exact hit: `Cache hit for: …cf2d…`, *Mark the restored Worker bundle as
+    prebuilt* succeeded, the build gate printed `cached  Worker Release bundle
+    (Chiga.Worker.wasm, shim.mjs, sharpflare-manifest.json)` and took **0 s**,
+    the gates step **2m 35s** (format 28 s, xUnit 19 s, 33 smokes 108 s, 36
+    gates all `ok`, `failed: none`), job **3m 42s**, Deploy `51366814620`
+    45 s — push-to-live under 5 minutes instead of ~46.
 - **Observed but not addressed:** the runner's `dotnet --version` is
   `11.0.101` (the image's SDK) although `setup-dotnet` installs 10.0.405 —
   the cache key records the version actually selected, so an image SDK change
@@ -6399,7 +6409,10 @@ remaining CLI/API until those routes are auth-gated.
   scripts/worker-build.sh`; workflow YAML and both `wrangler*.jsonc` parse;
   `build_solution()` skip exercised locally with a marker present, and the
   `wrangler dev` build command exercised through `scripts/worker-build.sh`
-  (skipped) and directly (runs `dotnet build`).
+  (skipped) and directly (runs `dotnet build`). CI: cold run `51356035785`
+  (36 gates, success, 44m 20s gates, cache saved), Deploy `51365735857`
+  success; hit run `51365969037` (success, 2m 35s gates, build 0 s cached),
+  Deploy `51366814620` success, live `/health` 200 and `/sw.js` 200.
 - **Not changed:** the 33 smokes and their scope, the xUnit and format gates,
   `deploy.yml` (it already strips the build block and deploys the artifact),
   the `NetWasmCompileCoreModule` incrementality that makes the smokes take
