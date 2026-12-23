@@ -67,10 +67,11 @@ jobs:
       # project files and the pinned SDK/compiler versions, so cache the
       # Release build tree under a key made of exactly those inputs
       # (CHIGA-D-145). A push that only touches docs, scripts, tests or public
-      # assets restores the built Worker and the build gate proves it
-      # up to date in seconds; a C# change misses the key and compiles in
-      # full (a fallback restore leaves the outputs older than the checkout,
-      # so MSBuild still rebuilds).
+      # assets hits the key and skips the compile: the gates step is told the
+      # bundle is prebuilt, and wrangler's build command
+      # (scripts/worker-build.sh) sees the marker. A C# change misses the key
+      # and compiles in full; a fallback restore is left unmarked, so MSBuild
+      # rebuilds.
       - name: Compute the Worker build cache key
         id: worker-key
         run: |
@@ -94,23 +95,27 @@ jobs:
       - name: Restore NuGet packages
         run: dotnet restore Chiga.slnx --nologo -v q
 
-      # A restored build tree carries the timestamps it was saved with, and the
-      # checkout's sources are newer, so MSBuild would recompile. An exact
-      # cache hit is the same inputs: freshen the tree to ONE timestamp and let
-      # MSBuild's own up-to-date check prove the build (the gate still runs).
-      # One timestamp, not `touch` in sequence: MSBuild skips a target when no
-      # input is newer than its outputs, and inputs and outputs live in the
-      # same restored tree. A fallback hit is left untouched — its outputs stay
-      # older than the sources and the build runs in full.
-      - name: Freshen the cached Worker build outputs
+      # A restored Release tree is NOT trusted to be up to date: the gates
+      # that run first (format, xUnit) touch the tree enough that MSBuild
+      # re-entered nwc on a cache hit (CHIGA-D-147, attempt 2 of run
+      # 51335618051). So an exact hit skips the compile outright: verify the
+      # bundle exists, mark it, and tell the gates step (CHIGA_WORKER_PREBUILT)
+      # and wrangler's build command (the marker) to reuse it. A fallback hit
+      # (prefix key, not exact) is left unmarked and builds in full.
+      - name: Mark the restored Worker bundle as prebuilt
         if: steps.worker-cache.outputs.cache-hit == 'true'
         run: |
-          stamp=$(date +%s)
-          find src/Chiga.Core/bin/Release src/Chiga.Core/obj/Release \
-               src/Chiga.Worker/bin/Release src/Chiga.Worker/obj/Release \
-               src/Chiga.Worker/build/worker -type f -exec touch -c -d "@$stamp" {} +
+          cd src/Chiga.Worker/build/worker
+          if [ -s shim.mjs ] && [ -s sharpflare-manifest.json ] && [ -s Chiga.Worker.wasm ]; then
+            touch .from-cache
+            echo "restored Worker bundle marked prebuilt — the build gate and wrangler skip the compile"
+          else
+            echo "::warning::restored Worker bundle is incomplete — the build gate compiles in full"
+          fi
 
       - name: Run every Chiga gate
+        env:
+          CHIGA_WORKER_PREBUILT: ${{ steps.worker-cache.outputs.cache-hit }}
         run: sh scripts/ci.sh all
 
       - name: Save the Worker Release build cache

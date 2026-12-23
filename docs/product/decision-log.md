@@ -6319,3 +6319,88 @@ remaining CLI/API until those routes are auth-gated.
   parses with 11 steps and no `npm ci --prefix tests/ui`.
 - **Not changed:** the gate commands themselves, the contract audit, the jsdom
   suite, any runtime smoke, or the build cache/freshen steps of CHIGA-D-145.
+
+## CHIGA-D-147 · Which gates run on GitHub and which run locally
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** after CHIGA-D-146 the operator asked for the split to be settled
+  outright — which tests can run on GitHub, which are relegated to local only —
+  to shorten the pipeline and the time to deploy, with the UI-rendering tests
+  part of a documented local check list. Separately, attempt 2 of run
+  `51335618051` (a rerun on the cached commit) showed that CHIGA-D-145's
+  freshen-the-restored-tree step did **not** skip the compile: the cache
+  restored at 13:28:58, the gates step ran from 13:29:01, reached `=== build ·
+  Chiga.slnx ===` after format (40.1 s), xUnit (24.8 s) and ui (2.2 s), and was
+  still compiling when the run was cancelled at 14:04:10 (orphan `wasm-opt`
+  terminated in cleanup) — 35 minutes into a step that should have been ~4.
+- **Decision — the split:**
+  - **CI (GitHub), `sh scripts/ci.sh all` — the deployment gates, 36:** format
+    (40.1 s), xUnit 195 tests (24.8 s), the build gate
+    (`dotnet build Chiga.slnx -c Release`, the bundle Deploy ships), and the
+    33 runtime smokes (134.1 s, 2m14s total, 3–8 s each) — the only
+    end-to-end exercise of the built bundle on `workerd`.
+  - **Local only, `sh scripts/ci.sh local` — the dev process, 3:** the `ui`
+    gate (`scripts/ui-contract.py` + 39 jsdom screen tests, 2.2 s), the
+    operator copy audit (`scripts/copy-audit.py`, ~1 s) and the Ashaiman
+    fixture day (`scripts/run-acceptance.mjs`, ~20 s, 35 checks).
+  - Why the smokes stay: everything after the build gate costs ~3m20s of a
+    ~41 min push-to-live run; relegating the smokes would save ~2.3 min (≈6 %)
+    and remove the only check that the bundle about to deploy boots and keeps a
+    day's books. The cost of a deploy is the NetWasm Release compile (36m20s),
+    so the lever is the build cache, not the small gates.
+  - `scripts/ci.sh local` added (runs ui → copy → acceptance, prints
+    `local gates green`); `docs/product/ci-gates.md` §"Which gates run where"
+    and `docs/product/local-dev.md` §"Local check list" record the split and
+    the before-push commands (`npm ci --prefix tests/ui` once, then
+    `sh scripts/ci.sh local`).
+- **Decision — the cache-hit path now skips the compile instead of trusting
+  MSBuild:**
+  - A restored Release tree is not proven up to date by timestamps (attempt 2
+    above; locally, a `dotnet build` that re-enters CoreCompile leaves
+    `Chiga.Worker.dll` different from the one nwc compiled and the next build
+    fails `NWSDK003 … artifact manifest is stale because
+    obj/Release/net10.0-netwasm/Chiga.Worker.dll changed since the build` —
+    NetWasm pins the assembly hash in the artifact manifest). The exact
+    invalidator among the pre-build gates (format's restore, xUnit's Debug
+    build) was not isolated; the hit path no longer depends on it.
+  - `.github/workflows/ci.yml`: the Freshen step is replaced by **Mark the
+    restored Worker bundle as prebuilt** — on `cache-hit == 'true'`, `test -s`
+    on `shim.mjs`, `sharpflare-manifest.json` and `Chiga.Worker.wasm` in
+    `src/Chiga.Worker/build/worker`, then `touch .from-cache`. The gates step
+    gets `CHIGA_WORKER_PREBUILT: ${{ steps.worker-cache.outputs.cache-hit }}`.
+  - `scripts/ci.sh` `build_solution()`: when `CHIGA_WORKER_PREBUILT=true` and
+    the marker exists, print `cached  Worker Release bundle (…)` and succeed
+    without invoking MSBuild; otherwise the plain
+    `dotnet build Chiga.slnx -c Release`.
+  - `scripts/worker-build.sh` (new) is `wrangler`'s `build.command` in both
+    `src/Chiga.Worker/wrangler.jsonc` and `wrangler.production.jsonc`: it exits
+    0 when `build/worker/.from-cache` exists, else runs
+    `dotnet build Chiga.Worker.csproj -c Release`. So the 33 smokes' and the
+    acceptance gate's `wrangler dev` do not re-enter nwc on a cache hit; the
+    production config still strips the block with `--strip-build` in CI.
+  - A prefix-only fallback restore is unmarked (`cache-hit` is false): the
+    build gate and wrangler's build command both compile in full, and the save
+    step stores the new tree.
+  - The cache key is unchanged except that it hashes `wrangler.jsonc` (whose
+    build command changed), so the push carrying this decision misses and
+    compiles once (~37 min); the next doc-only push is the first hit that
+    should land the gates step in ~3–4 min.
+- **Observed but not addressed:** the runner's `dotnet --version` is
+  `11.0.101` (the image's SDK) although `setup-dotnet` installs 10.0.405 —
+  the cache key records the version actually selected, so an image SDK change
+  misses the key; pinning the SDK would need a `global.json`. Locally, a commit
+  changes `AssemblyInformationalVersion` (`1.0.0+<sha>`) in the generated
+  `AssemblyInfo.cs`, so the first Release build after a commit recompiles the
+  Worker; the CI key ignores the SHA.
+- **Evidence:** `sh scripts/ci.sh local` → `UI CONTRACT PASS`, `# pass 39 /
+  # fail 0`, copy ok, `ACCEPTANCE PASS — 35 checks in a fresh tenant`, `local
+  gates green`; attempt-2 job log (`158621534492`); `sh -n scripts/ci.sh
+  scripts/worker-build.sh`; workflow YAML and both `wrangler*.jsonc` parse;
+  `build_solution()` skip exercised locally with a marker present, and the
+  `wrangler dev` build command exercised through `scripts/worker-build.sh`
+  (skipped) and directly (runs `dotnet build`).
+- **Not changed:** the 33 smokes and their scope, the xUnit and format gates,
+  `deploy.yml` (it already strips the build block and deploys the artifact),
+  the `NetWasmCompileCoreModule` incrementality that makes the smokes take
+  3–4 s after a real build, or any C# source.

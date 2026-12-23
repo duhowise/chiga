@@ -16,7 +16,10 @@
     "CHIGA_MAIL_SINK": "true",
   },
   "build": {
-    "command": "dotnet build Chiga.Worker.csproj -c Release",
+    // The Release build, run from this directory: scripts/worker-build.sh is
+    // `dotnet build Chiga.Worker.csproj -c Release` unless CI restored the
+    // bundle from the build cache and marked it (CHIGA-D-145).
+    "command": "sh ../../scripts/worker-build.sh",
     "watch_dir": [
       "Worker.cs",
       "TenantDurableObject.cs",

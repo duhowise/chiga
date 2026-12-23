@@ -30,7 +30,7 @@
   // config drops this block with --strip-build and Wrangler does not rebuild.
   // A local operator deploy keeps the command below.
   "build": {
-    "command": "dotnet build Chiga.Worker.csproj -c Release",
+    "command": "sh ../../scripts/worker-build.sh",
   },
   // </render:strip>
   "assets": {

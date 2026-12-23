@@ -4,6 +4,7 @@
 #   sh scripts/ci.sh              # everything
 #   sh scripts/ci.sh test         # one gate (see the case below)
 #   sh scripts/ci.sh --keep-going # run every gate and report every failure
+#   sh scripts/ci.sh local        # the local dev gates: ui, copy, acceptance
 #   CHIGA_SKIP="access tenant" sh scripts/ci.sh all
 #                                 # skip named gates
 #
@@ -77,6 +78,14 @@ report() {
 # --- build and static gates -------------------------------------------------
 
 build_solution() {
+    # CI restored the Release bundle from the build cache (CHIGA-D-145) and
+    # marked it: the cache key hashes every C# input, so the ~30-minute
+    # NetWasm compile is skipped and the runtime gates test the restored
+    # bundle. Locally the marker is absent and this is the plain build.
+    if [ "${CHIGA_WORKER_PREBUILT:-}" = "true" ] && [ -f src/Chiga.Worker/build/worker/.from-cache ]; then
+        printf '  cached  Worker Release bundle (Chiga.Worker.wasm, shim.mjs, sharpflare-manifest.json)\n'
+        return 0
+    fi
     dotnet build Chiga.slnx --nologo -v q -c Release
 }
 
@@ -333,8 +342,20 @@ case "$GATE" in
             printf '\nall gates green\n'
         fi
         ;;
+    local)
+        # The local / dev gates, not deployment gates (CHIGA-D-119,
+        # CHIGA-D-146): the screen rendering tests and the client ↔ worker
+        # contract audit (jsdom), the operator copy lint and the Ashaiman
+        # fixture day. CI runs `all`; `npm ci --prefix tests/ui` once first.
+        gate "ui · screens render, forms post, contract audit" ui_gate
+        gate "copy · operator copy audit" copy_gate
+        gate "acceptance · Ashaiman fixture day, 35 checks" acceptance_gate
+        report
+        [ -z "$FAILED" ] || exit 1
+        printf '\nlocal gates green\n'
+        ;;
     *)
-        printf 'unknown gate: %s (build, test, format, copy, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, passport, ops, telemetry, backup-admin, all)\n' "$GATE" >&2
+        printf 'unknown gate: %s (build, test, format, copy, ui, acceptance, backup, tenant, access, configuration, products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, passport, ops, telemetry, backup-admin, local, all)\n' "$GATE" >&2
         exit 2
         ;;
 esac

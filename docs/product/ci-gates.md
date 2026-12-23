@@ -18,10 +18,16 @@ artifact (retained 3 days); `deploy.yml` downloads that artifact on its
 The workflow caches the Worker Release build tree (`src/Chiga.Worker` and
 `src/Chiga.Core` `obj/Release`, `bin/Release` and `build/worker`) under a key
 hashed from the C# sources, project files, `wrangler.jsonc` and the .NET SDK
-version (CHIGA-D-145). A push that changes none of those (docs, scripts, tests,
-public assets) restores the tree, freshens its timestamps and lets the build
-gate's own up-to-date check pass in seconds; a C# change misses the key and
-compiles in full. NuGet packages are cached by `actions/setup-dotnet`.
+version (CHIGA-D-145). An exact hit — a push that changes none of those (docs,
+scripts, tests, public assets) — is not left to MSBuild's timestamp check (a
+freshened restore still re-entered nwc: run `51335618051` attempt 2,
+CHIGA-D-147): the workflow checks the restored `shim.mjs`,
+`sharpflare-manifest.json` and `Chiga.Worker.wasm`, marks
+`build/worker/.from-cache`, and the gates step runs with
+`CHIGA_WORKER_PREBUILT=true` — the build gate reuses the bundle and wrangler's
+build command (`scripts/worker-build.sh`) exits without compiling. A C# change
+misses the key and compiles in full; a prefix-only fallback restore is left
+unmarked and also compiles. NuGet packages are cached by `actions/setup-dotnet`.
 
 `copy` and `acceptance` stay in the script but are no longer part of `all`
 (CHIGA-D-119): they answer "is the operator copy clean?" and "do the Ashaiman
@@ -33,7 +39,8 @@ the platform admin Verification screen
 The `ui` gate — `scripts/ui-contract.py` plus the jsdom `tests/ui` suite — is
 also manual (CHIGA-D-146): it is the local dev process for the screens, not a
 deployment gate. Run it by name: `npm ci --prefix tests/ui` once, then
-`sh scripts/ci.sh ui`. CI installs no npm dependencies for it.
+`sh scripts/ci.sh ui` (`sh scripts/ci.sh local` runs it with `copy` and
+`acceptance`). CI installs no npm dependencies for it.
 
 Every gate script stops its `wrangler dev` stack as a process tree
 (`scripts/wrangler-worker.mjs`, CHIGA-D-120) and the gates that print their
@@ -61,14 +68,40 @@ method-level reuse would not shorten the analysis stage anyway (CHIGA-D-145).
 sh scripts/ci.sh                 # every gate, stopping at the first failure
 sh scripts/ci.sh --keep-going    # run them all, report every failure
 CHIGA_SKIP="access tenant" sh scripts/ci.sh all   # skip the named gates
+sh scripts/ci.sh local           # the local dev gates: ui, copy, acceptance
 sh scripts/ci.sh copy            # a verification drill (not in `all`)
 sh scripts/ci.sh test            # one gate (build, test, format, copy,
                                  # acceptance, backup, tenant, access, configuration,
-                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, ui, passport, ops, telemetry, backup-admin)
+                                 # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, ui, passport, ops, telemetry, backup-admin, local)
 ```
 
 A red run names the gate that failed and prints it in the summary, so nobody has
 to read a wall of output to find the one line that matters.
+
+## Which gates run where
+
+CI runs the **deployment gates** — `sh scripts/ci.sh all`, on the artifact that
+ships. The **local dev gates** run by name (`sh scripts/ci.sh local`):
+
+| Suite | Where | Cost (run `51335618051`) | Why |
+| --- | --- | --- | --- |
+| build · `dotnet build Chiga.slnx -c Release` | CI | 2 179.7 s (36m 20s) | produces the bundle Deploy ships; the clean-room build is the artifact |
+| format · `dotnet format --verify-no-changes` | CI | 40.1 s | drift guard, cheap |
+| test · xUnit 195 (`tests/Chiga.Tests`) | CI | 24.8 s | bookkeeping rules in-process, no server, cheap |
+| 33 runtime smokes (`scripts/smoke-*.mjs`) | CI | 134.1 s (2m 14s, 3–8 s each) | the only end-to-end exercise of the built bundle on `workerd`: DO migrations, CSRF/RBAC, day close, backup/restore, passport, ops, telemetry |
+| ui · UI contract + jsdom 39 (`tests/ui`) | local | 2.2 s | screen rendering and the client ↔ worker contract — the dev process (CHIGA-D-146) |
+| copy · `scripts/copy-audit.py` | local | ~1 s | operator-copy lint (CHIGA-D-119) |
+| acceptance · `run-acceptance.mjs` | local | ~20 s | Ashaiman fixture day, 35 checks (also the admin Verification screen) |
+
+The 33 runtime smokes stay on GitHub because the whole `all` list after the
+build gate costs about 3 min 20 s of a ~41 min run: relegating the smokes to
+local would save ~2.3 min (≈6 % of time-to-deploy) and leave the deployed
+bundle without an end-to-end check. Time-to-deploy is the NetWasm Release
+compile: the levers are the Release build cache (CHIGA-D-145 / CHIGA-D-147 —
+a push whose C# is unchanged restores the bundle, the build gate prints
+`cached` and returns in ~2 s, so the gates step is format + xUnit + the 33
+smokes ≈ 3 min 20 s), `NetWasmOptimizerConverge=false` (~3–4 min, module
++0.04 %) and a larger paid runner (nwc's analysis uses ~4.8 cores).
 
 ## The gates
 
@@ -839,7 +872,9 @@ handset vault — recorded in CHIGA-D-105.
   restores what `dotnet format --no-restore` needs itself, so a typo fails a
   clean clone in about a minute, before the Worker Release compile starts
   (CHIGA-D-145). The build gate then compiles the Worker before the runtime
-  gates exercise its bundle.
+  gates exercise its bundle — or, on an exact build-cache hit, reuses the
+  restored bundle (`CHIGA_WORKER_PREBUILT=true`, `build/worker/.from-cache`;
+  CHIGA-D-147) and the runtime gates exercise that.
 
 ## Evidence (2026-12-21, R-54/R-55)
 

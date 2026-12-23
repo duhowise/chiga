@@ -40,8 +40,10 @@ Or through the SharpFlare MSBuild wrapper:
 dotnet build src/Chiga.Worker/Chiga.Worker.csproj -t:WranglerDev
 ```
 
-`wrangler.jsonc` carries `build.command: "dotnet build Chiga.Worker.csproj -c Release"`,
-so `wrangler dev` builds the worker itself on startup. `Chiga.Worker.csproj` pins
+`wrangler.jsonc` carries `build.command: "sh ../../scripts/worker-build.sh"`
+(the Release build, `dotnet build Chiga.Worker.csproj -c Release`), so
+`wrangler dev` builds the worker itself on startup — unless the bundle is
+marked prebuilt from the CI build cache (CHIGA-D-145/147). `Chiga.Worker.csproj` pins
 NetWasm.Sdk 0.17.1 ahead of the SharpFlare 0.2.1 default (0.16.1) — see decision
 CHIGA-D-096. `build.watch_dir`
 covers `Worker.cs`, `TenantDurableObject.cs`, `SharpFlareTenantDatabase.cs`
@@ -157,6 +159,22 @@ python3 scripts/assert-day.py --acceptance \
 The deployment gate suite (`sh scripts/ci.sh all`) builds the worker, runs the
 xUnit tests and every smoke; it uses its own temporary `wrangler dev`
 instances on free ports, so it can run while `./scripts/dev.sh` holds 8787.
-The local gates run by name: `sh scripts/ci.sh ui` (UI contract audit + jsdom
-screen tests; `npm ci --prefix tests/ui` once — CHIGA-D-146), `copy`
-(`scripts/copy-audit.py`) and `acceptance` (`scripts/run-acceptance.mjs`).
+
+## Local check list
+
+Before pushing, the local dev gates — not part of CI (CHIGA-D-119,
+CHIGA-D-146):
+
+```sh
+npm ci --prefix tests/ui     # once: jsdom for the screen tests
+sh scripts/ci.sh local       # ui (contract audit + 39 jsdom screen tests) · copy · acceptance
+sh scripts/ci.sh format      # optional quick checks; CI runs these too
+sh scripts/ci.sh test
+```
+
+`sh scripts/ci.sh ui` runs only the screen gate (contract audit
+`scripts/ui-contract.py` + `tests/ui` in jsdom), `copy` only the operator-copy
+lint and `acceptance` only the Ashaiman fixture day (`ACCEPTANCE PASS — 35
+checks`). `sh scripts/ci.sh all` runs the deployment gates CI runs on every
+push (build, format, xUnit, the 33 runtime smokes) — see `ci-gates.md` for
+which suite runs where and why.
