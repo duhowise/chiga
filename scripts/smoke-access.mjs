@@ -815,8 +815,14 @@ async function main() {
     .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'Chiga · Verify email');
   assert(verifyMail, 'verify mail in the sink');
   assert(verifyMail.text.includes('Ashaiman Pure Water'), 'verify mail names the shop');
+  assert(verifyMail.html.startsWith('<!doctype html>'), 'verify mail carries the HTML template');
+  assert(verifyMail.html.includes('<title>Verify your email</title>'), 'verify mail template title');
+  assert(verifyMail.html.includes('Ashaiman Pure Water'), 'verify mail html names the shop');
+  assert(!verifyMail.html.includes('href=') && !verifyMail.html.includes('<script'),
+    'verify mail template carries no link or script');
 
   const verifyCode = sixDigitCode(verifyMail);
+  assert(verifyMail.html.includes(verifyCode), 'verify mail html carries the code');
   const wrongVerify = await call(base, tenantRoute('/access/email/verify'), {
     method: 'POST',
     session: ownerAgain,
@@ -861,7 +867,13 @@ async function main() {
     .find((mail) => mail.to === 'owner@ashaiman.water' && mail.subject === 'Chiga · Reset password');
   assert(resetMail, 'reset mail in the sink');
   assert(resetMail.text.includes(ownerLogin), 'reset mail names the login');
+  assert(resetMail.html.startsWith('<!doctype html>'), 'reset mail carries the HTML template');
+  assert(resetMail.html.includes('Reset your password'), 'reset mail template heading');
+  assert(resetMail.html.includes(ownerLogin), 'reset mail html names the login');
+  assert(!resetMail.html.includes('href=') && !resetMail.html.includes('<script'),
+    'reset mail template carries no link or script');
   const resetCode = sixDigitCode(resetMail);
+  assert(resetMail.html.includes(resetCode), 'reset mail html carries the code');
 
   const wrongReset = await call(base, tenantRoute('/access/password/reset'), {
     method: 'POST',

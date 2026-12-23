@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createUi, panel, stat, openDetails, fill, submit, text, settle } from './harness.mjs';
+import { createUi, panel, stat, openDetails, fill, select, submit, text, settle } from './harness.mjs';
 
 // ------------------------------------------------------ R-53 platform tenants
 
@@ -510,4 +510,139 @@ test('platform mail shows delivery status, saves sender and key, clears and send
     assert.deepEqual(testCall.body, { to: 'owner@adomnsuo.gh' });
     assert.equal(testCall.csrf, 'platform-csrf');
     assert.match(text(node.querySelector('.screen-feedback')), /Test email sent · Dev sink/);
+});
+
+// -------------------------------------------------- R-138 platform settings
+
+const SETTINGS = {
+    onboardingMode: 'open',
+    inviteCode: '',
+    defaultPlan: 'standard',
+    plans: ['standard', 'pro'],
+    maintenance: false,
+    maintenanceNotice: '',
+    announcement: '',
+    tlsHost: '',
+    tlsExpiresOn: '',
+    updatedAt: '2026-12-22T10:00:00+00:00',
+    updatedBy: 'platform@chiga.local',
+};
+
+test('platform settings manages operators, onboarding, monitoring and maintenance', async () => {
+    let settings = { ...SETTINGS };
+    const operators = [{
+        login: 'owner@chiga.app',
+        name: 'Ama Mensah',
+        active: true,
+        createdAt: '2026-12-20T09:00:00+00:00',
+        updatedAt: '2026-12-22T10:00:00+00:00',
+        updatedBy: 'platform@chiga.local',
+    }];
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/settings': () => settings,
+            'PUT /api/v1/ops/settings': (call) => {
+                settings = { ...settings, ...call.body };
+                return settings;
+            },
+            'GET /api/v1/ops/operators': () => ({
+                count: operators.length,
+                environmentOperator: true,
+                operators,
+            }),
+            'POST /api/v1/ops/operators': (call) => ({
+                login: call.body.login,
+                name: call.body.name,
+                active: true,
+                createdAt: '2026-12-23T06:00:00+00:00',
+                updatedAt: '2026-12-23T06:00:00+00:00',
+                updatedBy: 'platform@chiga.local',
+            }),
+            'PUT /api/v1/ops/operators/owner%40chiga.app': () => ({
+                ...operators[0],
+                active: false,
+            }),
+            'POST /api/v1/ops/sessions/sign-out-all': { status: 204, body: null },
+        },
+    });
+    Object.defineProperty(ui.window, 'crypto', {
+        configurable: true,
+        value: {
+            subtle: {
+                importKey: async () => ({}),
+                deriveBits: async () => new Uint8Array(32).buffer,
+            },
+        },
+    });
+    const { node } = await ui.render('Settings', PLATFORM_CTX);
+
+    assert.match(text(node), /Platform settings · operators · onboarding · monitoring/);
+    const operatorPanel = panel(node, 'Operators');
+    assert.ok(operatorPanel, 'operators panel missing');
+    assert.match(text(operatorPanel), /owner@chiga\.app Ama Mensah Active 22 Dec 2026 Disable/);
+    assert.match(text(operatorPanel), /Deploy operator still signs in · add a named operator before rotating the deploy secret/);
+
+    press(operatorPanel, 'Disable');
+    await settle(ui.window);
+    const disable = ui.calls.find((call) => call.method === 'PUT' && call.path === '/api/v1/ops/operators/owner%40chiga.app');
+    assert.ok(disable, 'disable operator PUT missing');
+    assert.deepEqual(disable.body, { active: false });
+    assert.equal(disable.csrf, 'platform-csrf');
+
+    const add = openDetails(operatorPanel, 'Add operator');
+    fill(add, 'Login', 'second@chiga.app');
+    fill(add, 'Name', 'Kofi Boateng');
+    fill(add, 'Initial password', 'Second pass 2026');
+    await submit(add);
+    const created = ui.calls.find((call) => call.method === 'POST' && call.path === '/api/v1/ops/operators');
+    assert.ok(created, 'create operator POST missing');
+    assert.equal(created.body.login, 'second@chiga.app');
+    assert.equal(created.body.name, 'Kofi Boateng');
+    assert.match(created.body.prehash, /^[0-9a-f]{64}$/);
+    assert.equal(created.csrf, 'platform-csrf');
+
+    const onboarding = panel(node, 'Onboarding');
+    assert.match(text(onboarding), /Mode Open Invite code — Default plan standard Plans standard · pro/);
+    const onboardingForm = openDetails(onboarding, 'Onboarding policy');
+    select(onboardingForm, 'Mode', 'invite');
+    fill(onboardingForm, 'Invite code', 'ASH-2026');
+    fill(onboardingForm, 'Default plan', 'starter');
+    fill(onboardingForm, 'Plans', 'starter, pro');
+    await submit(onboardingForm);
+    const onboardingPut = ui.calls.find((call) => call.method === 'PUT' && call.path === '/api/v1/ops/settings' && call.body.onboardingMode);
+    assert.ok(onboardingPut, 'onboarding PUT missing');
+    assert.deepEqual(onboardingPut.body, {
+        onboardingMode: 'invite',
+        inviteCode: 'ASH-2026',
+        defaultPlan: 'starter',
+        plans: ['starter', 'pro'],
+    });
+
+    const monitoring = panel(node, 'Monitoring');
+    const monitoringForm = openDetails(monitoring, 'Watchdog certificate');
+    fill(monitoringForm, 'TLS host', 'shop.example.com');
+    fill(monitoringForm, 'Certificate expires', '2027-01-31');
+    await submit(monitoringForm);
+    const monitoringPut = ui.calls.find((call) => call.method === 'PUT' && call.path === '/api/v1/ops/settings' && call.body.tlsHost !== undefined);
+    assert.ok(monitoringPut, 'monitoring PUT missing');
+    assert.deepEqual(monitoringPut.body, { tlsHost: 'shop.example.com', tlsExpiresOn: '2027-01-31' });
+
+    const maintenance = panel(node, 'Maintenance and notice');
+    const maintenanceForm = openDetails(maintenance, 'Maintenance and notice');
+    fill(maintenanceForm, 'Announcement', 'Tax filing closes Friday');
+    await submit(maintenanceForm);
+    const maintenancePut = ui.calls.find((call) => call.method === 'PUT' && call.path === '/api/v1/ops/settings' && call.body.maintenance !== undefined);
+    assert.ok(maintenancePut, 'maintenance PUT missing');
+    assert.deepEqual(maintenancePut.body, {
+        maintenance: false,
+        maintenanceNotice: '',
+        announcement: 'Tax filing closes Friday',
+    });
+
+    press(node, 'Sign out all sessions');
+    await settle(ui.window);
+    const signOutAll = ui.calls.find((call) => call.method === 'POST' && call.path === '/api/v1/ops/sessions/sign-out-all');
+    assert.ok(signOutAll, 'sign-out-all POST missing');
+    assert.equal(signOutAll.csrf, 'platform-csrf');
+    assert.match(text(node.querySelector('.screen-feedback')), /Sessions cleared · sign in again/);
 });

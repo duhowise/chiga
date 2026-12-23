@@ -62,7 +62,7 @@
             pinned: null,
             tabs: ['Tenants', 'Alerts', 'Health', 'Verification'],
             groups: [
-                ['Platform', ['Tenants', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification', 'Mail']],
+                ['Platform', ['Tenants', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification', 'Mail', 'Settings']],
             ],
         },
         rider: {
@@ -198,6 +198,7 @@
         loginNotice: new URLSearchParams(window.location.search).get('created') === '1'
             ? 'Shop created · sign in'
             : '',
+        platformNotice: null,
     };
     state.activeScreen = firstScreen(state.role);
     state.openSetup = isSetupScreen(state.role, state.activeScreen);
@@ -767,12 +768,20 @@
             shell.classList.add('phone-shell');
             const main = el('main', 'main phone-main');
             surface = renderSurface();
+            const notice = renderPlatformNoticeStrip();
+            if (notice) {
+                main.append(notice);
+            }
             main.append(renderPhoneHeader(), surface, renderPhoneTabs(state.role));
             shell.append(main);
         } else if (compactShell()) {
             shell.classList.add('compact-shell');
             const main = el('main', 'main');
             surface = renderSurface();
+            const notice = renderPlatformNoticeStrip();
+            if (notice) {
+                main.append(notice);
+            }
             main.append(renderPhoneTopbar(), renderHeader(), surface);
             if (state.menuOpen) {
                 main.inert = true;
@@ -785,6 +794,10 @@
             shell.append(renderRail(state.role));
             const main = el('main', 'main');
             surface = renderSurface();
+            const notice = renderPlatformNoticeStrip();
+            if (notice) {
+                main.append(notice);
+            }
             main.append(renderHeader(), surface);
             shell.append(main);
         }
@@ -1103,9 +1116,40 @@
         window.location.assign(target);
     }
 
+    async function loadPlatformNotice() {
+        try {
+            const response = await fetch('/api/v1/public/platform-notice', {
+                headers: { accept: 'application/json' },
+            });
+            if (!response.ok) {
+                return;
+            }
+            const data = await response.json();
+            if (data && typeof data === 'object') {
+                state.platformNotice = data;
+            }
+        } catch {
+            // The notice is cosmetic; the shell renders without it.
+        }
+    }
+
+    function renderPlatformNoticeStrip() {
+        const notice = state.platformNotice;
+        if (!notice || (!notice.maintenance && !notice.announcement)) {
+            return null;
+        }
+        const text = notice.maintenance
+            ? (notice.maintenanceNotice || 'Maintenance · shop writes paused')
+            : notice.announcement;
+        const strip = el('div', 'platform-notice', text);
+        strip.setAttribute('role', 'status');
+        return strip;
+    }
+
     async function bootstrap() {
         const path = window.location.pathname.replace(/\/+$/, '') || '/';
         const params = new URLSearchParams(window.location.search);
+        await loadPlatformNotice();
 
         if (path === '/setup') {
             // The new-shop wizard is not a tenant surface: drop a tenant

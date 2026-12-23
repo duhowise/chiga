@@ -88,6 +88,21 @@ the UI reads it from the tenant `business_date` meta. The design-review shell
 previews remain at `/?role=owner`, `/?role=supervisor`, `/?role=qa`,
 `/?role=accountant`, `/?role=platform`, and `/?role=rider&tenant=ashaiman`.
 
+The platform rail carries `Mail` and `Settings` (CHIGA-D-136 · CHIGA-D-138). In
+local dev the env operator (`platform@chiga.local` / `platform-local-2026`)
+signs in with the plain password as the break-glass fallback; named operators
+added on `Settings` sign in with the browser-stretched prehash. `Settings` also
+holds the onboarding policy (`open` / `invite` / `closed`), the default plan,
+the monitoring certificate override, maintenance and the announcement; the
+values live in the `OPS` KV namespace under `CHIGA_STATE_DIR` (remove the state
+directory to reset them).
+
+New-shop setup confirms the owner's email with a 6-digit code mailed by
+`POST /api/v1/public/onboarding/email`; with `CHIGA_MAIL_SINK=true` the message
+lands in `GET /api/v1/public/mail-sink` (the Setup wizard shows
+`Code sent · check o***@domain` and the smoke helper `scripts/smoke-signup.mjs`
+reads the code from the sink).
+
 An existing `CHIGA_STATE_DIR` created before CHIGA-D-133 keeps the accounts
 seeded then (bootstrap runs once); remove the state directory and restart to
 seed the accounts above.

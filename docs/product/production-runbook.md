@@ -234,8 +234,17 @@ by the cron.
   CSRF tokens are stored hashed and are never logged. Sign-in failures log only
   the normalized login lockout key; responses are identical for unknown users
   and wrong passwords (`429 Credentials · locked` once locked).
-- Rotate the platform operator credential by updating the secret, redeploying
-  and signing out existing platform sessions (`POST /api/v1/ops/sign-out`).
+- Platform operators (CHIGA-D-138): the platform `Settings` screen manages
+  named operators stored in OPS KV (`platform:operator:<login>`). Add one
+  (`Add operator` — login, name, initial password), sign in as the named
+  operator and confirm, then disable the old one; the deploy-secret
+  `PLATFORM_OPERATOR_*` account stays a break-glass fallback until removed.
+  Passwords are sent as the browser-stretched prehash
+  (`chiga-platform-prehash:v1:<login>`) and stored as `prehash-sha256$…`; a
+  plain password never signs in a named operator. Disabling an operator or
+  resetting their password revokes their sessions; `Sign out all sessions`
+  (`POST /api/v1/ops/sessions/sign-out-all`) signs every operator out at
+  once. Rotating the env secret still needs a redeploy.
 - Access mail (CHIGA-D-132 · CHIGA-D-136): the platform operator configures
   delivery from the platform `Mail` screen — sender (`from`) and the Resend
   provider key (`PUT /api/v1/ops/mail`, stored in OPS KV `ops:mail:settings`;
@@ -249,7 +258,41 @@ by the cron.
   `GET /api/v1/public/mail-sink` returns recent mails for smoke runs — the
   route is `404` in production. Codes live hashed in `tenant_meta`
   (`access.email.<userId>`, `access.reset.<sha256(login)>`), 6 digits,
-  15 minutes, 5 attempts, 3 sends an hour.
+  15 minutes, 5 attempts, 3 sends an hour. Every email is a branded HTML
+  template (`AccessMail`, CHIGA-D-139) with a plain-text fallback and no
+  links, images or buttons; the code stays in the body, never the subject.
+- Sign-up email confirmation (CHIGA-D-140): the Setup wizard calls
+  `POST /api/v1/public/onboarding/email` and a shop opens only with the mailed
+  6-digit code, so outbound mail must be configured before new shops can sign
+  up — with mail off the code route answers `503 Mail · not available` and the
+  owner cannot finish setup. Pending sign-up codes live in OPS KV
+  `onboarding:email:<sha256(email)>` (hash only, 15 minutes, 5 attempts, 3
+  sends an hour per address); the code is handed back automatically when the
+  shop creation itself is refused (for example a duplicate shop code), and
+  the confirmed address is stored verified on the new owner.
+
+## Platform settings
+
+The platform `Settings` screen (`GET`/`PUT /api/v1/ops/settings`, OPS KV
+`ops:platform:settings`) holds the operator-editable platform policy:
+
+- **Onboarding policy** — `open` (anyone may create a shop), `invite` (setup
+  requires the saved `Invite code`, case-insensitive) or `closed` (new-shop
+  setup answers `403 Shop · onboarding closed`), plus the `Plans` list and
+  the `Default plan` applied to each new shop. Public
+  `GET /api/v1/public/onboarding-policy` drives the Setup wizard.
+- **Monitoring certificate** — `TLS host` and `Certificate expires` override
+  the deploy `WATCHDOG_TLS_HOST` / `WATCHDOG_TLS_EXPIRES_ON` variables for the
+  `SSL certificate` watchdog check when set; clearing both hands back to the
+  variables.
+- **Maintenance and notice** — switching `Maintenance` on refuses every
+  non-read request under `/api/v1/tenants/*` and new-shop setup with
+  `503 Platform · maintenance`, while reads, the public policy/notice routes
+  and the platform ops routes stay open. `Maintenance notice` (one line) and
+  `Announcement` show a banner strip at the top of every shell
+  (`GET /api/v1/public/platform-notice`). Lift maintenance before ending the
+  change window.
+- To lock the platform out in a hurry: `Sign out all sessions`.
 
 ## Account recovery
 
@@ -286,7 +329,9 @@ by the cron.
   `Health check:Passing`, `SSL certificate:Valid`, and the `fleet` checks
   `Backup`, `Sweep`, `Schema`, `Verification` `Passing`; `GET /api/v1/ops/alerts`
   lists bill-due, recall follow-up, revocation expiry, verification, stale
-  backup/sweep, pending schema, health and TLS rows.
+  backup/sweep, pending schema, health and TLS rows. The SSL check reads the
+  platform `Settings` `TLS host` / `Certificate expires` values first and
+  falls back to `WATCHDOG_TLS_HOST` / `WATCHDOG_TLS_EXPIRES_ON`.
 - `GET /api/v1/ops/errors` (platform `Errors` screen) shows refused and failed
   request counts by tenant, route class and status for the last 7 days,
   including `client:` beacons from the PWA and rider handset — counts only, no

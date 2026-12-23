@@ -10,6 +10,7 @@ public sealed record OnboardingPlan(
     string OwnerFirstName,
     string OwnerLastName,
     string OwnerLogin,
+    string OwnerEmail,
     string? OwnerPassword,
     string? OwnerPrehash,
     int UnitsPerBag,
@@ -141,6 +142,14 @@ public sealed class SetupStore
             throw new ConfigurationRefusalException(422, "Setup · float target invalid");
         }
 
+        // The sign-up email is confirmed with a code before the shop opens
+        // (CHIGA-D-140); it is checked last so field refusals show first.
+        var emailText = (request.OwnerEmail ?? string.Empty).Trim();
+        var ownerEmail = AccessStore.NormalizeEmail(emailText)
+            ?? throw new ConfigurationRefusalException(
+                422,
+                emailText.Length == 0 ? "Setup · email required" : "Setup · email invalid");
+
         return new OnboardingPlan(
             shopName,
             shopCode,
@@ -149,6 +158,7 @@ public sealed class SetupStore
             ownerFirstName,
             ownerLastName,
             ownerLogin,
+            ownerEmail,
             ownerPassword,
             ownerPrehash,
             request.UnitsPerBag,
@@ -185,7 +195,8 @@ public sealed class SetupStore
             " ",
             new[] { plan.OwnerFirstName, plan.OwnerLastName }
                 .Where(part => !string.IsNullOrWhiteSpace(part)));
-        access.BootstrapOwner(ownerName, plan.OwnerLogin, plan.OwnerPassword, plan.OwnerPrehash);
+        var owner = access.BootstrapOwner(ownerName, plan.OwnerLogin, plan.OwnerPassword, plan.OwnerPrehash);
+        access.ConfirmEmail(owner.Id, plan.OwnerEmail);
 
         var settings = new SettingsStore(_db, _clock);
         settings.Put("shop.name", new SettingPutRequest { Value = plan.ShopName, EffectiveFrom = today });

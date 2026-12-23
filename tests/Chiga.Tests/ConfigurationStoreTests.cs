@@ -19,6 +19,7 @@ public class ConfigurationStoreTests
         OwnerFirstName = "Ama",
         OwnerLastName = "Mensah",
         OwnerLogin = OwnerLogin,
+        OwnerEmail = OwnerLogin,
         OwnerPassword = OwnerPassword,
         UnitsPerBag = 30,
         SachetVolumeMl = 500,
@@ -58,6 +59,9 @@ public class ConfigurationStoreTests
         Assert.Equal(53, session.Permissions.Count);
         Assert.Contains("Configuration.Settings.Read", session.Permissions);
         Assert.Contains("Configuration.Settings.Write", session.Permissions);
+        var confirmed = access.GetEmailState(session.User.Id);
+        Assert.Equal(OwnerLogin, confirmed.Email);
+        Assert.True(confirmed.Verified);
         Assert.Contains("Configuration.Retention.Read", session.Permissions);
         Assert.Contains("Configuration.Retention.Write", session.Permissions);
 
@@ -173,6 +177,10 @@ public class ConfigurationStoreTests
             state: "Setup · currency invalid");
         AssertSetupRefused(request => request.BagPriceMinor = 0,
             state: "Setup · bag price invalid");
+        AssertSetupRefused(request => request.OwnerEmail = " ",
+            state: "Setup · email required");
+        AssertSetupRefused(request => request.OwnerEmail = "not-an-email",
+            state: "Setup · email invalid");
         AssertSetupRefused(request =>
         {
             request.MomoWalletName = "MTN MoMo";

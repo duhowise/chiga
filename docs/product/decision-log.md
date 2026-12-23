@@ -5817,3 +5817,156 @@ remaining CLI/API until those routes are auth-gated.
   v10 cache-first shell (the page hung at `Loading`); the fixed worker
   activated, cleared the old cache, refreshed `/platform` and loaded the new
   shell (load count 1 → 3); jsdom 33/33; `node --check` on `sw.js`.
+
+## CHIGA-D-138 · Platform settings: named operators, onboarding policy, monitoring certificate, maintenance and notice
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+- **Context:** the platform operator could only be the single deploy-secret
+  login (`PLATFORM_OPERATOR_*`, rotation needed a redeploy), new-shop
+  onboarding was always open with no plan default, the watchdog's TLS
+  certificate was deploy-time only (`WATCHDOG_TLS_HOST` /
+  `WATCHDOG_TLS_EXPIRES_ON` were never set in production), and there was no
+  way to pause shop writes or announce a change window from the platform.
+- **Decision:**
+  - The platform rail gains `Settings` (`renderPlatformSettings`) with four
+    panels: Operators (list, `Disable`/`Enable`, `Add operator`,
+    `Reset password`, `Sign out all sessions`), Onboarding (mode summary and
+    `Onboarding policy` form: mode, invite code, default plan, plans),
+    Monitoring (`Watchdog certificate` form: TLS host, expiry date) and
+    Maintenance and notice (checkbox plus one-line maintenance notice and
+    announcement).
+  - New platform operator routes (session + CSRF): `GET`/`PUT
+    /api/v1/ops/settings` (OPS KV `ops:platform:settings`,
+    `PlatformSettingsRequest` all-optional fields so each section saves only
+    what it edits), `GET`/`POST /api/v1/ops/operators`, `PUT
+    /api/v1/ops/operators/:login` and `POST /api/v1/ops/sessions/sign-out-all`
+    (deletes every `platform:session:*` record). Public reads for the shell
+    and wizard: `GET /api/v1/public/onboarding-policy` and
+    `GET /api/v1/public/platform-notice`.
+  - Named operators live in OPS KV `platform:operator:<login>` with the hash
+    `prehash-sha256$…` of the browser-stretched
+    `chiga-platform-prehash:v1:<login>` credential (new salt, so a shop
+    prehash cannot verify a platform operator); `PlatformSignInRequest`
+    accepts `prehash` and a named operator never verifies a plain password.
+    Disabling an operator or resetting its password revokes that operator's
+    sessions; disabling the last active operator without an env operator is
+    refused `422 Operator · last one`. The deploy-secret operator remains the
+    break-glass fallback and `503 Platform · not configured` applies only
+    when neither exists.
+  - Onboarding: `OnboardingRequest` gains `inviteCode`; `closed` answers
+    `403 Shop · onboarding closed` and `invite` requires a matching code
+    (`422 Shop · invite code invalid`); a saved `defaultPlan` other than
+    `standard` is applied to the new tenant after creation. `/setup` reads
+    the policy: invite mode adds an `Invite code` field, closed mode shows a
+    `New shop · closed` card.
+  - Maintenance: when `maintenance` is on, every non-read request under
+    `/api/v1/tenants/*` and `POST /api/v1/public/onboarding` answers
+    `503 Platform · maintenance` before routing; reads and all platform ops
+    routes stay open. `app.js` reads the notice at bootstrap and prepends a
+    `.platform-notice` strip (maintenance line or announcement) above the
+    shell.
+  - Monitoring: `GET /api/v1/ops/health` reads `tlsHost`/`tlsExpiresOn` from
+    the platform settings first and falls back to `WATCHDOG_TLS_HOST` /
+    `WATCHDOG_TLS_EXPIRES_ON`.
+  - Refusals: `Settings · unreadable`, `Settings · onboarding mode invalid`,
+    `Settings · invite code invalid`, `Settings · plans invalid`,
+    `Settings · plan invalid`, `Settings · notice invalid`,
+    `Settings · host invalid`, `Settings · date invalid`,
+    `Settings · not saved`, `Operator · unreadable`,
+    `Operator · login required`, `Operator · login invalid`,
+    `Operator · name required`, `Operator · password required`,
+    `Operator · exists`, `Operator · not found`, `Operator · last one`,
+    `Operator · not saved`, `Shop · onboarding closed`,
+    `Shop · invite code invalid`, `Platform · maintenance`.
+  - Out of scope (deferred): access/session policy in `AccessStore`, mail
+    templates/pause/send log, per-tenant feature switches, and tunable
+    stale/reminder thresholds.
+- **Evidence:** xUnit 191/191; jsdom 36/36 (new platform Settings test with a
+  stubbed `crypto.subtle` prehash, setup invite-code and closed-card tests);
+  UI contract PASS (296 routes · 72 rail items · 53 `SCREENS` · 137 body keys
+  against 269 `*Request` fields); copy audit 1321 state words · 170 refusal
+  literals · 0 findings; `dotnet format` clean; `smoke-ops` PASS including
+  platform settings, named operators, onboarding policy and default plan,
+  maintenance and notice, and the monitoring certificate override;
+  `smoke-access` PASS.
+
+## CHIGA-D-139 · Access emails arrive as branded HTML templates
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** the access mails (verify, reset, platform test) were plain text
+  only, so a shop owner's inbox received a bare message with no brand or
+  structure.
+- **Decision:**
+  - `AccessMailMessage` gains `Html`; `AccessMail.Verify`, `AccessMail.Reset`
+    and the new `AccessMail.Test(email, from)` return a branded table-based
+    HTML template and the existing plain-text fallback. Subjects are
+    unchanged (`Chiga · Verify email`, `Chiga · Reset password`,
+    `Chiga · Test email`) and never carry the code.
+  - One shared layout: Chiga wordmark, shop name, heading, body, the 6-digit
+    code in a bordered block with a `15 minutes · one use only` note or (test
+    mail) a `Sender` / `Purpose` detail table, security footnote and footer.
+    Colors follow the shell tokens (`#f5f5f5`, `#ffffff`, `#e4e4e7`,
+    `#18181b`, `#0a0a0a`, `#52525b`), inline CSS only, no image, no link and
+    no button — a phishing mail cannot copy a branded action and a
+    feature-phone client still reads the code. Dynamic text (shop name,
+    login, sender) is HTML-escaped.
+  - `Mailer.SendResendAsync` posts both `text` and `html` to Resend
+    (`ResendMailRequest` gains `Html`); the dev sink stores both so smokes
+    can assert the template. The platform test email now builds through
+    `AccessMail.Test` with the effective sender.
+- **Evidence:** xUnit 192/192 (verify/reset template assertions, escaping and
+  test template); jsdom 36/36; UI contract PASS (296 routes · 72 rails · 53
+  `SCREENS` · 137 body keys); copy audit 1325 state words · 170 refusal
+  literals · 0 findings; `smoke-access` PASS including the HTML verify/reset
+  templates; `smoke-ops` PASS including the HTML test template.
+
+## CHIGA-D-140 · Sign-up needs email confirmation
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** a new shop could be opened from the public Setup wizard with
+  any `Phone or email` login and a password; the owner's email was never
+  confirmed, so a typo'd or someone else's address could be saved and password
+  reset had no verified address to go to.
+- **Decision:**
+  - `OnboardingRequest` gains `ownerEmail` and `emailCode`; `SetupStore.Validate`
+    requires a normalized `ownerEmail` (`422 Setup · email required` /
+    `Setup · email invalid`, checked after the other fields so existing field
+    refusals keep their order) and the plan carries it so `SetupStore.Onboard`
+    records the owner's email as verified (`AccessStore.ConfirmEmail`, written
+    to `access.email.<userId>` at bootstrap).
+  - New public route `POST /api/v1/public/onboarding/email`
+    (`OnboardingEmailRequest { email, shopName? }`): requires outbound mail
+    (`503 Mail · not available`), normalizes the address (`422 Email · invalid`),
+    caps sends at 3 per address an hour (`429 Email · too many codes`), stores
+    the pending code in OPS KV `onboarding:email:<sha256(email)>` (code hash
+    only, 15-minute lifetime, 5 attempts, TTL one hour) and mails the branded
+    `Chiga · Verify email` template (`AccessMail.Verify`); returns
+    `OnboardingEmailResponse { email, masked, expiresInMinutes }`; a failed
+    send hands the previous record back (`502 Mail · not sent`).
+  - `POST /api/v1/public/onboarding` verifies `emailCode` against that record
+    after `SetupStore.Validate` (`422 Email code · required` / `invalid` /
+    `expired`); the code is consumed once before the tenant DO call and
+    restored if the DO refuses (so a duplicate shop code can be corrected
+    without a new email).
+  - The Setup wizard step 2 (`Owner`) gains `Email`, `Email code` and a
+    `Send code` button (`POST /api/v1/public/onboarding/email`, feedback
+    `Code sent · check o***@domain`), and the onboarding payload carries
+    `ownerEmail`/`emailCode`; an `Email code ·` or `Setup · email` refusal
+    returns the wizard to step 2.
+  - `scripts/smoke-signup.mjs` requests a code and reads it from the dev mail
+    sink; every runtime smoke that opens a shop uses `signupBody(...)`.
+- **Evidence:** xUnit 192/192 (setup refuses missing/invalid owner email and
+  records the confirmed address verified); jsdom 37/37 (new setup test: Send
+  code, Code sent feedback, `ownerEmail`/`emailCode` posted); UI contract PASS
+  (296 routes · 72 rail items · 53 `SCREENS` · 137 body keys against 271
+  `*Request` fields); copy audit 1330 state words · 170 refusal literals ·
+  0 findings; Worker Release build 0 warnings / 0 errors (29m11s);
+  `smoke-configuration` PASS (sign-up email refusals, branded code mail,
+  verified owner email); full gate run `CHIGA_SKIP=build sh scripts/ci.sh
+  --keep-going all` → every gate green with every shop-opening smoke going
+  through `scripts/smoke-signup.mjs` (note: `smoke-backup-admin` still prints
+  its pre-existing `import status: expected 201, got 409` that the script's
+  catch ignores — also present in CI run 51203251194).

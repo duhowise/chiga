@@ -228,6 +228,14 @@ public class AccessEmailTests
         Assert.Contains("123456", verify.Text);
         Assert.Contains("Adom Nsuo Pure Water", verify.Text);
         Assert.Contains("15 minutes", verify.Text);
+        Assert.StartsWith("<!doctype html>", verify.Html);
+        Assert.Contains("<title>Verify your email</title>", verify.Html);
+        Assert.Contains("123456", verify.Html);
+        Assert.Contains("Adom Nsuo Pure Water", verify.Html);
+        Assert.Contains("15 minutes", verify.Html);
+        Assert.DoesNotContain("123456", verify.Subject);
+        Assert.DoesNotContain("href=", verify.Html);
+        Assert.DoesNotContain("<script", verify.Html);
 
         var reset = AccessMail.Reset("Adom Nsuo Pure Water", NormalizedEmail, OwnerLogin, "654321");
         Assert.Equal(NormalizedEmail, reset.To);
@@ -235,6 +243,13 @@ public class AccessEmailTests
         Assert.Contains("654321", reset.Text);
         Assert.Contains(OwnerLogin, reset.Text);
         Assert.Contains("15 minutes", reset.Text);
+        Assert.StartsWith("<!doctype html>", reset.Html);
+        Assert.Contains("Reset your password", reset.Html);
+        Assert.Contains("654321", reset.Html);
+        Assert.Contains(OwnerLogin, reset.Html);
+        Assert.Contains("All sessions are signed out", reset.Html);
+        Assert.DoesNotContain("654321", reset.Subject);
+        Assert.DoesNotContain("href=", reset.Html);
 
         var state = new AccessEmailStateResponse(
             NormalizedEmail,
@@ -249,6 +264,7 @@ public class AccessEmailTests
         Assert.Contains("\"masked\":\"o***@adomops.gh\"", json);
         Assert.Contains("\"mail\":{", json);
         Assert.Contains("\"text\":", json);
+        Assert.Contains("\"html\":", json);
 
         var publicJson = JsonSerializer.Serialize(state, AccessJsonContext.Default.AccessEmailStateResponse);
         Assert.DoesNotContain("123456", publicJson);
@@ -274,5 +290,28 @@ public class AccessEmailTests
         Assert.NotNull(sinkBack);
         Assert.Equal("Chiga · Verify email", sinkBack!.Mails.Single().Subject);
         Assert.Equal(verify.Text, sinkBack.Mails.Single().Text);
+        Assert.Equal(verify.Html, sinkBack.Mails.Single().Html);
+    }
+
+    [Fact]
+    public void Mail_Templates_Escape_Dynamic_Text_And_The_Test_Mail_Names_The_Sender()
+    {
+        var hostile = AccessMail.Verify("<Adom & Co> \"Water\"", NormalizedEmail, "123456");
+        Assert.Contains("&lt;Adom &amp; Co&gt; &quot;Water&quot;", hostile.Html);
+        Assert.DoesNotContain("<Adom", hostile.Html);
+        Assert.DoesNotContain("href=", hostile.Html);
+
+        var test = AccessMail.Test("ops@chiga.app", "Chiga <no-reply@chiga.app>");
+        Assert.Equal("ops@chiga.app", test.To);
+        Assert.Equal("Chiga · Test email", test.Subject);
+        Assert.Contains("Chiga access mail test.", test.Text);
+        Assert.Contains("Chiga <no-reply@chiga.app>", test.Text);
+        Assert.StartsWith("<!doctype html>", test.Html);
+        Assert.Contains("Test email", test.Html);
+        Assert.Contains("Chiga &lt;no-reply@chiga.app&gt;", test.Html);
+        Assert.Contains("Platform mail test", test.Html);
+        Assert.DoesNotContain("<no-reply", test.Html);
+        Assert.DoesNotContain("href=", test.Html);
+        Assert.DoesNotContain("<script", test.Html);
     }
 }

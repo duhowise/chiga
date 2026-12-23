@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signupBody } from './smoke-signup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
@@ -228,7 +229,7 @@ async function main() {
   await waitForHealth(base, child, logs);
   console.log(`fresh workerd ready on ${base}`);
 
-  const onboarded = await call(base, '/api/v1/public/onboarding', { method: 'POST', body: onboarding() });
+  const onboarded = await call(base, '/api/v1/public/onboarding', { method: 'POST', body: await signupBody(base, call, onboarding()) });
   assertEqual(onboarded.status, 201, 'onboarding status');
   const ownerSignIn = await call(base, tenantRoute(SHOP_CODE, '/access/sessions'), {
     method: 'POST', body: { login: OWNER_LOGIN, password: OWNER_PASSWORD },

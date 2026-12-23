@@ -106,8 +106,9 @@ public sealed record AccessResetIssued(
     string Code);
 
 // Worker ↔ Durable Object boundary only: the state a client may see plus the
-// message the Worker must send. Never returned to a client as-is.
-public sealed record AccessMailMessage(string To, string Subject, string Text);
+// message the Worker must send. Never returned to a client as-is. Text is the
+// plain-text fallback and Html the branded template (CHIGA-D-139).
+public sealed record AccessMailMessage(string To, string Subject, string Text, string Html);
 
 public sealed record AccessEmailDelivery(AccessEmailStateResponse State, AccessMailMessage? Mail);
 

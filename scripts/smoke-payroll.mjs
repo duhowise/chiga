@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signupBody } from './smoke-signup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
@@ -110,14 +111,14 @@ async function main() {
 
   const onboarded = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: {
+    body: await signupBody(base, call, {
       shopName: 'Payroll Pure Water', shopCode: SHOP, manifestName: 'Payroll',
       paymentInstruction: 'Pay MoMo', ownerFirstName: 'Ama', ownerLastName: 'Mensah',
       ownerLogin: LOGIN, ownerPassword: PASSWORD, unitsPerBag: 30, sachetVolumeMl: 500,
       shelfLifeDays: 90, productSku: 'SACHET-BAG', productName: 'Sachet water · bag',
       bagPriceMinor: 1200, currency: 'GHS', cashAccountName: 'Cash box',
       momoWalletName: 'MTN MoMo', momoMsisdn: '0244000001', momoFloatTargetMinor: 0,
-    },
+    }),
   });
   assertEqual(onboarded.status, 201, 'onboarding status');
   const signedIn = await call(base, tenant('/access/sessions'), {

@@ -17,6 +17,7 @@ public sealed class PlatformSignInRequest
 {
     public string? Login { get; set; }
     public string? Password { get; set; }
+    public string? Prehash { get; set; }
 }
 
 public sealed record PlatformSessionResponse(
@@ -56,7 +57,8 @@ public sealed record ResendMailRequest(
     string From,
     List<string> To,
     string Subject,
-    string Text);
+    string Text,
+    string Html);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(WorkerHealth))]
@@ -74,6 +76,16 @@ public sealed record ResendMailRequest(
 [JsonSerializable(typeof(MailSettingsResponse))]
 [JsonSerializable(typeof(MailTestRequest))]
 [JsonSerializable(typeof(MailTestResponse))]
+[JsonSerializable(typeof(PlatformSettingsRecord))]
+[JsonSerializable(typeof(PlatformSettingsRequest))]
+[JsonSerializable(typeof(PlatformSettingsResponse))]
+[JsonSerializable(typeof(PlatformOperatorRecord))]
+[JsonSerializable(typeof(PlatformOperatorRequest))]
+[JsonSerializable(typeof(PlatformOperatorRow))]
+[JsonSerializable(typeof(PlatformOperatorListResponse))]
+[JsonSerializable(typeof(OnboardingPolicyResponse))]
+[JsonSerializable(typeof(PlatformNoticeResponse))]
+[JsonSerializable(typeof(OnboardingEmailRecord))]
 [JsonSerializable(typeof(ApiError))]
 internal partial class WorkerJsonContext : JsonSerializerContext;
 
@@ -92,6 +104,10 @@ public sealed class Worker : WorkerEntrypoint
     private const string TelemetryKind = "production.telemetry";
     private const string PlatformCookieName = "__Host-chiga_platform_session";
     private const string PlatformSessionPrefix = "platform:session:";
+    private const string PlatformOperatorPrefix = "platform:operator:";
+    private const string PlatformSettingsKey = "ops:platform:settings";
+    private const string OnboardingEmailPrefix = "onboarding:email:";
+    private const int OnboardingEmailTtlSeconds = 3600;
     private const string PlatformLoginVar = "PLATFORM_OPERATOR_LOGIN";
     private const string PlatformPasswordVar = "PLATFORM_OPERATOR_PASSWORD";
     private const string PlatformNameVar = "PLATFORM_OPERATOR_NAME";
@@ -177,7 +193,10 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/tenants/:tenant/telemetry/events", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/branding", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/public/onboarding", ctx => CreateShopAsync(ctx))
+        .Post("/api/v1/public/onboarding/email", ctx => SendOnboardingEmailAsync(ctx))
         .Post("/api/v1/public/client-errors", ctx => ServeClientErrorAsync(ctx))
+        .Get("/api/v1/public/onboarding-policy", ctx => ServeOnboardingPolicyAsync(ctx))
+        .Get("/api/v1/public/platform-notice", ctx => ServePlatformNoticeAsync(ctx))
         .Get("/api/v1/public/mail-sink", ctx => ServeMailSinkAsync(ctx))
         .Get("/api/v1/public/tenants/:tenant/batches/:batchCode/passport",
             ctx => ServePassportAsync(ctx, html: false))
@@ -185,6 +204,12 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/ops/sessions", ctx => PlatformSignInAsync(ctx))
         .Get("/api/v1/ops/session", ctx => PlatformSessionAsync(ctx))
         .Post("/api/v1/ops/sign-out", ctx => PlatformSignOutAsync(ctx))
+        .Post("/api/v1/ops/sessions/sign-out-all", ctx => GuardedOpsAsync(ctx, () => PlatformSignOutAllAsync(ctx), requireCsrf: true))
+        .Get("/api/v1/ops/settings", ctx => GuardedOpsAsync(ctx, () => ServeOpsSettingsAsync(ctx)))
+        .Put("/api/v1/ops/settings", ctx => GuardedOpsAsync(ctx, () => SaveOpsSettingsAsync(ctx), requireCsrf: true))
+        .Get("/api/v1/ops/operators", ctx => GuardedOpsAsync(ctx, () => ServeOpsOperatorsAsync(ctx)))
+        .Post("/api/v1/ops/operators", ctx => GuardedOpsAsync(ctx, () => CreateOpsOperatorAsync(ctx), requireCsrf: true))
+        .Put("/api/v1/ops/operators/:login", ctx => GuardedOpsAsync(ctx, () => UpdateOpsOperatorAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/health", ctx => GuardedOpsAsync(ctx, () => ServeOpsHealthAsync(ctx)))
         .Get("/api/v1/ops/alerts", ctx => GuardedOpsAsync(ctx, () => ServeOpsAlertsAsync(ctx)))
         .Get("/api/v1/ops/errors", ctx => GuardedOpsAsync(ctx, () => ServeOpsErrorsAsync(ctx)))
@@ -440,7 +465,17 @@ public sealed class Worker : WorkerEntrypoint
         try
         {
             CfResponse response;
-            if (IsShellRequest(request))
+            if (IsMaintenanceGuarded(request) && await PlatformMaintenanceActiveAsync(env))
+            {
+                // Maintenance refuses shop writes and new shops; reads and the
+                // platform's own ops routes stay open so the operator can lift it
+                // (CHIGA-D-138).
+                response = CfResponse.Json(
+                    new ApiError("Platform · maintenance"),
+                    WorkerJsonContext.Default.ApiError,
+                    503);
+            }
+            else if (IsShellRequest(request))
             {
                 response = await ServeShellAsync(request, env);
             }
@@ -1007,7 +1042,7 @@ public sealed class Worker : WorkerEntrypoint
         }
         var sent = await Mailer.SendAsync(
             ctx.Env,
-            new AccessMailMessage(to, "Chiga · Test email", "Chiga access mail test."));
+            AccessMail.Test(to, settings.From));
         if (!sent)
         {
             return PlatformRefuse(502, "Mail · not sent");
@@ -1016,6 +1051,539 @@ public sealed class Worker : WorkerEntrypoint
             new MailTestResponse(to, settings.Mode, true),
             WorkerJsonContext.Default.MailTestResponse);
     }
+
+    // Platform settings and named operators (CHIGA-D-138).
+    private static async Task<PlatformSettingsRecord> ReadPlatformSettingsAsync(CfEnv env)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(PlatformSettingsKey, null);
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var record = JsonSerializer.Deserialize(
+                    raw, WorkerJsonContext.Default.PlatformSettingsRecord);
+                if (record is not null)
+                {
+                    return NormalizePlatformSettings(record);
+                }
+            }
+        }
+        catch
+        {
+            // An unreadable record reads as the defaults.
+        }
+        return new PlatformSettingsRecord();
+    }
+
+    private static PlatformSettingsRecord NormalizePlatformSettings(PlatformSettingsRecord record)
+    {
+        var mode = (record.OnboardingMode ?? string.Empty).Trim().ToLowerInvariant();
+        record.OnboardingMode = mode is "open" or "invite" or "closed" ? mode : "open";
+        record.InviteCode = (record.InviteCode ?? string.Empty).Trim();
+        if (record.Plans is null || record.Plans.Count == 0)
+        {
+            record.Plans = new List<string> { "standard", "pro" };
+        }
+        record.DefaultPlan = string.IsNullOrWhiteSpace(record.DefaultPlan)
+            ? "standard"
+            : record.DefaultPlan.Trim();
+        record.MaintenanceNotice = (record.MaintenanceNotice ?? string.Empty).Trim();
+        record.Announcement = (record.Announcement ?? string.Empty).Trim();
+        record.TlsHost = (record.TlsHost ?? string.Empty).Trim();
+        record.TlsExpiresOn = (record.TlsExpiresOn ?? string.Empty).Trim();
+        record.UpdatedAt ??= string.Empty;
+        record.UpdatedBy ??= string.Empty;
+        return record;
+    }
+
+    private static PlatformSettingsResponse ToPlatformSettingsResponse(PlatformSettingsRecord record)
+        => new(
+            record.OnboardingMode,
+            record.InviteCode,
+            record.DefaultPlan,
+            record.Plans,
+            record.Maintenance,
+            record.MaintenanceNotice,
+            record.Announcement,
+            record.TlsHost,
+            record.TlsExpiresOn,
+            record.UpdatedAt,
+            record.UpdatedBy);
+
+    private static async Task<CfResponse> ServeOpsSettingsAsync(CfRouteContext ctx)
+    {
+        var record = await ReadPlatformSettingsAsync(ctx.Env);
+        return CfResponse.Json(
+            ToPlatformSettingsResponse(record),
+            WorkerJsonContext.Default.PlatformSettingsResponse);
+    }
+
+    private static async Task<CfResponse> SaveOpsSettingsAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        PlatformSettingsRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body, WorkerJsonContext.Default.PlatformSettingsRequest);
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Settings · unreadable");
+        }
+        var record = await ReadPlatformSettingsAsync(ctx.Env);
+        if (payload?.OnboardingMode is not null)
+        {
+            var mode = payload.OnboardingMode.Trim().ToLowerInvariant();
+            if (mode is not ("open" or "invite" or "closed"))
+            {
+                return PlatformRefuse(422, "Settings · onboarding mode invalid");
+            }
+            record.OnboardingMode = mode;
+        }
+        if (payload?.InviteCode is not null)
+        {
+            var code = payload.InviteCode.Trim();
+            if (code.Length > 64 || code.Any(char.IsWhiteSpace))
+            {
+                return PlatformRefuse(422, "Settings · invite code invalid");
+            }
+            record.InviteCode = code;
+        }
+        if (payload?.Plans is not null)
+        {
+            var plans = new List<string>();
+            foreach (var item in payload.Plans)
+            {
+                var plan = (item ?? string.Empty).Trim().ToLowerInvariant();
+                if (plan.Length == 0 || plan.Length > 64 || plan.Any(char.IsWhiteSpace))
+                {
+                    return PlatformRefuse(422, "Settings · plans invalid");
+                }
+                if (!plans.Contains(plan, StringComparer.Ordinal))
+                {
+                    plans.Add(plan);
+                }
+            }
+            if (plans.Count == 0 || plans.Count > 12)
+            {
+                return PlatformRefuse(422, "Settings · plans invalid");
+            }
+            record.Plans = plans;
+        }
+        if (payload?.DefaultPlan is not null)
+        {
+            var plan = payload.DefaultPlan.Trim().ToLowerInvariant();
+            if (plan.Length == 0 || plan.Length > 64 || plan.Any(char.IsWhiteSpace))
+            {
+                return PlatformRefuse(422, "Settings · plan invalid");
+            }
+            if (!record.Plans.Contains(plan, StringComparer.Ordinal))
+            {
+                return PlatformRefuse(422, "Settings · plan invalid");
+            }
+            record.DefaultPlan = plan;
+        }
+        if (!record.Plans.Contains(record.DefaultPlan, StringComparer.Ordinal))
+        {
+            return PlatformRefuse(422, "Settings · plan invalid");
+        }
+        if (record.OnboardingMode == "invite" && record.InviteCode.Length == 0)
+        {
+            return PlatformRefuse(422, "Settings · invite code invalid");
+        }
+        if (payload?.Maintenance is not null)
+        {
+            record.Maintenance = payload.Maintenance.Value;
+        }
+        if (payload?.MaintenanceNotice is not null)
+        {
+            var notice = payload.MaintenanceNotice.Trim();
+            if (notice.Length > 200 || notice.Contains('\n') || notice.Contains('\r'))
+            {
+                return PlatformRefuse(422, "Settings · notice invalid");
+            }
+            record.MaintenanceNotice = notice;
+        }
+        if (payload?.Announcement is not null)
+        {
+            var notice = payload.Announcement.Trim();
+            if (notice.Length > 200 || notice.Contains('\n') || notice.Contains('\r'))
+            {
+                return PlatformRefuse(422, "Settings · notice invalid");
+            }
+            record.Announcement = notice;
+        }
+        if (payload?.TlsHost is not null)
+        {
+            var host = payload.TlsHost.Trim().ToLowerInvariant();
+            if (host.Length > 200 || host.Any(char.IsWhiteSpace))
+            {
+                return PlatformRefuse(422, "Settings · host invalid");
+            }
+            record.TlsHost = host;
+        }
+        if (payload?.TlsExpiresOn is not null)
+        {
+            var date = payload.TlsExpiresOn.Trim();
+            if (date.Length > 0
+                && !DateOnly.TryParseExact(
+                    date,
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out _))
+            {
+                return PlatformRefuse(422, "Settings · date invalid");
+            }
+            record.TlsExpiresOn = date;
+        }
+        record.UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        record.UpdatedBy = session.Login;
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                PlatformSettingsKey,
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.PlatformSettingsRecord));
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Settings · not saved");
+        }
+        return CfResponse.Json(
+            ToPlatformSettingsResponse(record),
+            WorkerJsonContext.Default.PlatformSettingsResponse);
+    }
+
+    private static async Task<CfResponse> ServeOnboardingPolicyAsync(CfRouteContext ctx)
+    {
+        var record = await ReadPlatformSettingsAsync(ctx.Env);
+        var mode = record.OnboardingMode;
+        return CfResponse.Json(
+            new OnboardingPolicyResponse(mode, mode == "invite"),
+            WorkerJsonContext.Default.OnboardingPolicyResponse);
+    }
+
+    private static async Task<CfResponse> ServePlatformNoticeAsync(CfRouteContext ctx)
+    {
+        var record = await ReadPlatformSettingsAsync(ctx.Env);
+        return CfResponse.Json(
+            new PlatformNoticeResponse(record.Maintenance, record.MaintenanceNotice, record.Announcement),
+            WorkerJsonContext.Default.PlatformNoticeResponse);
+    }
+
+    private static async Task<CfResponse> ServeOpsOperatorsAsync(CfRouteContext ctx)
+    {
+        var records = await ListPlatformOperatorRecordsAsync(ctx.Env);
+        var rows = records
+            .OrderBy(record => record.Login, StringComparer.Ordinal)
+            .Select(record => new PlatformOperatorRow(
+                record.Login,
+                record.Name,
+                record.Active,
+                record.CreatedAt,
+                record.UpdatedAt,
+                record.UpdatedBy))
+            .ToList();
+        var environmentOperator = !string.IsNullOrWhiteSpace(ctx.Env.TryGetVar(PlatformLoginVar));
+        return CfResponse.Json(
+            new PlatformOperatorListResponse(rows.Count, environmentOperator, rows),
+            WorkerJsonContext.Default.PlatformOperatorListResponse);
+    }
+
+    private static async Task<CfResponse> CreateOpsOperatorAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        PlatformOperatorRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body, WorkerJsonContext.Default.PlatformOperatorRequest);
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Operator · unreadable");
+        }
+        var login = (payload?.Login ?? string.Empty).Trim().ToLowerInvariant();
+        if (login.Length == 0)
+        {
+            return PlatformRefuse(422, "Operator · login required");
+        }
+        if (!IsValidOperatorLogin(login))
+        {
+            return PlatformRefuse(422, "Operator · login invalid");
+        }
+        var name = (payload?.Name ?? string.Empty).Trim();
+        if (name.Length == 0 || name.Length > 80)
+        {
+            return PlatformRefuse(422, "Operator · name required");
+        }
+        var prehash = (payload?.Prehash ?? string.Empty).Trim();
+        if (!AccessCrypto.IsPrehashShaped(prehash))
+        {
+            return PlatformRefuse(422, "Operator · password required");
+        }
+        if (await FindPlatformOperatorAsync(ctx.Env, login) is not null)
+        {
+            return PlatformRefuse(409, "Operator · exists");
+        }
+        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var record = new PlatformOperatorRecord
+        {
+            Login = login,
+            Name = name,
+            Hash = AccessCrypto.HashPrehash(prehash),
+            Active = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+            UpdatedBy = session.Login,
+        };
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                PlatformOperatorPrefix + login,
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.PlatformOperatorRecord));
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Operator · not saved");
+        }
+        var row = new PlatformOperatorRow(
+            record.Login,
+            record.Name,
+            record.Active,
+            record.CreatedAt,
+            record.UpdatedAt,
+            record.UpdatedBy);
+        return CfResponse.Json(row, WorkerJsonContext.Default.PlatformOperatorRow, 201);
+    }
+
+    private static async Task<CfResponse> UpdateOpsOperatorAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var rawLogin = ctx.GetRequiredParam("login") ?? string.Empty;
+        var login = Uri.UnescapeDataString(rawLogin).Trim().ToLowerInvariant();
+        var record = login.Length == 0 ? null : await FindPlatformOperatorAsync(ctx.Env, login);
+        if (record is null)
+        {
+            return PlatformRefuse(404, "Operator · not found");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        PlatformOperatorRequest? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize(
+                body, WorkerJsonContext.Default.PlatformOperatorRequest);
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Operator · unreadable");
+        }
+        var revoke = false;
+        if (payload?.Name is not null)
+        {
+            var name = payload.Name.Trim();
+            if (name.Length == 0 || name.Length > 80)
+            {
+                return PlatformRefuse(422, "Operator · name required");
+            }
+            record.Name = name;
+        }
+        if (payload?.Prehash is not null && payload.Prehash.Trim().Length > 0)
+        {
+            var prehash = payload.Prehash.Trim();
+            if (!AccessCrypto.IsPrehashShaped(prehash))
+            {
+                return PlatformRefuse(422, "Operator · password required");
+            }
+            record.Hash = AccessCrypto.HashPrehash(prehash);
+            revoke = true;
+        }
+        if (payload?.Active is not null && payload.Active.Value != record.Active)
+        {
+            if (!payload.Active.Value)
+            {
+                var remaining = (await ListPlatformOperatorRecordsAsync(ctx.Env))
+                    .Count(item => item.Active
+                        && !string.Equals(item.Login, record.Login, StringComparison.OrdinalIgnoreCase));
+                var envOperator = !string.IsNullOrWhiteSpace(ctx.Env.TryGetVar(PlatformLoginVar));
+                if (remaining == 0 && !envOperator)
+                {
+                    return PlatformRefuse(422, "Operator · last one");
+                }
+                revoke = true;
+            }
+            record.Active = payload.Active.Value;
+        }
+        record.UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        record.UpdatedBy = session.Login;
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                PlatformOperatorPrefix + record.Login,
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.PlatformOperatorRecord));
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Operator · not saved");
+        }
+        if (revoke)
+        {
+            await RevokePlatformSessionsAsync(ctx.Env, record.Login);
+        }
+        var row = new PlatformOperatorRow(
+            record.Login,
+            record.Name,
+            record.Active,
+            record.CreatedAt,
+            record.UpdatedAt,
+            record.UpdatedBy);
+        return CfResponse.Json(row, WorkerJsonContext.Default.PlatformOperatorRow);
+    }
+
+    private static bool IsValidOperatorLogin(string login)
+    {
+        if (login.Length < 3 || login.Length > 80 || !login.Contains('@'))
+        {
+            return false;
+        }
+        foreach (var c in login)
+        {
+            if (!(char.IsLetterOrDigit(c) || c is '@' or '.' or '_' or '-' or '+'))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static async Task<PlatformOperatorRecord?> FindPlatformOperatorAsync(CfEnv env, string loginKey)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(PlatformOperatorPrefix + loginKey, null);
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return null;
+            }
+            return JsonSerializer.Deserialize(raw, WorkerJsonContext.Default.PlatformOperatorRecord);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<List<PlatformOperatorRecord>> ListPlatformOperatorRecordsAsync(CfEnv env)
+    {
+        var records = new List<PlatformOperatorRecord>();
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            string? cursor = null;
+            do
+            {
+                var page = await kv.ListAsync(PlatformOperatorPrefix, 1000, cursor);
+                foreach (var key in page.Keys)
+                {
+                    var raw = await kv.GetTextAsync(key.Name, null);
+                    if (string.IsNullOrWhiteSpace(raw))
+                    {
+                        continue;
+                    }
+                    var record = JsonSerializer.Deserialize(
+                        raw, WorkerJsonContext.Default.PlatformOperatorRecord);
+                    if (record is not null)
+                    {
+                        records.Add(record);
+                    }
+                }
+                cursor = page.ListComplete ? null : page.Cursor;
+            } while (cursor is not null);
+        }
+        catch
+        {
+            // An unreadable operator list returns what could be read.
+        }
+        return records;
+    }
+
+    private static async Task<int> PlatformOperatorCountAsync(CfEnv env)
+        => (await ListPlatformOperatorRecordsAsync(env)).Count;
+
+    private static async Task RevokePlatformSessionsAsync(CfEnv env, string? login)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            string? cursor = null;
+            do
+            {
+                var page = await kv.ListAsync(PlatformSessionPrefix, 1000, cursor);
+                foreach (var key in page.Keys)
+                {
+                    if (login is null)
+                    {
+                        await kv.DeleteAsync(key.Name);
+                        continue;
+                    }
+                    var raw = await kv.GetTextAsync(key.Name, null);
+                    if (string.IsNullOrWhiteSpace(raw))
+                    {
+                        continue;
+                    }
+                    var record = JsonSerializer.Deserialize(
+                        raw, WorkerJsonContext.Default.PlatformSessionRecord);
+                    if (record is not null
+                        && string.Equals(record.Login, login, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await kv.DeleteAsync(key.Name);
+                    }
+                }
+                cursor = page.ListComplete ? null : page.Cursor;
+            } while (cursor is not null);
+        }
+        catch
+        {
+            // A missed revoke still expires at the session end.
+        }
+    }
+
+    private static bool IsMaintenanceGuarded(CfRequest request)
+    {
+        var method = request.Method;
+        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(method, "HEAD", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(method, "OPTIONS", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var path = request.Path;
+        return path.StartsWith("/api/v1/tenants/", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(path, "/api/v1/public/onboarding", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<bool> PlatformMaintenanceActiveAsync(CfEnv env)
+        => (await ReadPlatformSettingsAsync(env)).Maintenance;
 
     private static string NormalizeClientKind(string? kind)
     {
@@ -1040,6 +1608,20 @@ public sealed class Worker : WorkerEntrypoint
             return RefuseSetup(400, "Setup · unreadable");
         }
 
+        var settings = await ReadPlatformSettingsAsync(ctx.Env);
+        if (settings.OnboardingMode == "closed")
+        {
+            return RefuseSetup(403, "Shop · onboarding closed");
+        }
+        if (settings.OnboardingMode == "invite"
+            && !string.Equals(
+                (request?.InviteCode ?? string.Empty).Trim(),
+                settings.InviteCode,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return RefuseSetup(422, "Shop · invite code invalid");
+        }
+
         OnboardingPlan plan;
         try
         {
@@ -1048,6 +1630,14 @@ public sealed class Worker : WorkerEntrypoint
         catch (ConfigurationRefusalException refused)
         {
             return RefuseSetup(refused.Status, refused.State);
+        }
+        var (emailRefused, consumedEmail) = await ConsumeOnboardingEmailCodeAsync(
+            ctx.Env,
+            plan.OwnerEmail,
+            request?.EmailCode);
+        if (emailRefused is not null)
+        {
+            return emailRefused;
         }
 
         using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(plan.ShopCode);
@@ -1064,8 +1654,257 @@ public sealed class Worker : WorkerEntrypoint
         if (response.Status == 201)
         {
             await RegisterTenantAsync(ctx.Env, plan.ShopCode);
+            var defaultPlan = settings.DefaultPlan.Trim();
+            if (defaultPlan.Length > 0
+                && !string.Equals(defaultPlan, "standard", StringComparison.OrdinalIgnoreCase))
+            {
+                var update = new TenantAdminUpdateRequest
+                {
+                    Plan = defaultPlan,
+                    Actor = "Platform onboarding",
+                };
+                using var updated = await TenantAdminRequestAsync(
+                    ctx,
+                    plan.ShopCode,
+                    "PUT",
+                    JsonSerializer.Serialize(update, TenantJsonContext.Default.TenantAdminUpdateRequest),
+                    "Platform onboarding");
+            }
+        }
+        else
+        {
+            // A refused shop hands the code back so the owner can correct the
+            // form without asking for a new email.
+            await RestoreOnboardingEmailAsync(ctx.Env, plan.OwnerEmail, consumedEmail);
         }
         return response;
+    }
+
+    // Sign-up email confirmation (CHIGA-D-140): the public wizard asks for a
+    // code before the shop opens. The pending code lives in OPS KV keyed by
+    // the hash of the normalized address; only the code hash is stored, sends
+    // are capped per address like a tenant email code, and the code is spent
+    // once when the shop is created.
+    private static string OnboardingEmailKey(string email)
+        => OnboardingEmailPrefix + AccessCrypto.HashToken(email);
+
+    private static string HashOnboardingEmailCode(string email, string code)
+        => AccessCrypto.HashToken("onboarding:" + email + ":" + code);
+
+    private static async Task<CfResponse> SendOnboardingEmailAsync(CfRouteContext ctx)
+    {
+        if (!await Mailer.ReadyAsync(ctx.Env))
+        {
+            return RefuseSetup(503, "Mail · not available");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        OnboardingEmailRequest? request;
+        try
+        {
+            request = JsonSerializer.Deserialize(
+                body,
+                ConfigurationJsonContext.Default.OnboardingEmailRequest);
+        }
+        catch (JsonException)
+        {
+            return RefuseSetup(400, "Setup · unreadable");
+        }
+        var email = AccessStore.NormalizeEmail(request?.Email);
+        if (email is null)
+        {
+            return RefuseSetup(422, "Email · invalid");
+        }
+        var key = OnboardingEmailKey(email);
+        string? previousRaw = null;
+        OnboardingEmailRecord record = new() { Email = email };
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            previousRaw = await kv.GetTextAsync(key, null);
+            if (!string.IsNullOrWhiteSpace(previousRaw))
+            {
+                var stored = JsonSerializer.Deserialize(
+                    previousRaw,
+                    WorkerJsonContext.Default.OnboardingEmailRecord);
+                if (stored is not null)
+                {
+                    record = stored;
+                }
+            }
+        }
+        catch
+        {
+            // An unreadable record starts a fresh one; the put below decides.
+        }
+        var now = DateTimeOffset.UtcNow;
+        var windowStart = DateTimeOffset.TryParse(
+            record.WindowStart,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var parsedWindow)
+            ? parsedWindow
+            : (DateTimeOffset?)null;
+        if (windowStart is null || now - windowStart.Value >= TimeSpan.FromHours(1))
+        {
+            windowStart = now;
+            record.SentCount = 0;
+        }
+        if (record.SentCount >= AccessStore.MaxCodesPerWindow)
+        {
+            return RefuseSetup(429, "Email · too many codes");
+        }
+        var code = AccessCrypto.NewNumericCode(AccessStore.EmailCodeLength);
+        record.Email = email;
+        record.CodeHash = HashOnboardingEmailCode(email, code);
+        record.ExpiresAt = (now + AccessStore.CodeLifetime).ToString("O", CultureInfo.InvariantCulture);
+        record.Attempts = 0;
+        record.WindowStart = windowStart.Value.ToString("O", CultureInfo.InvariantCulture);
+        record.SentCount += 1;
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                key,
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.OnboardingEmailRecord),
+                new CfKvPutOptions { ExpirationTtl = OnboardingEmailTtlSeconds });
+        }
+        catch
+        {
+            return RefuseSetup(503, "Email · not saved");
+        }
+        var sent = await Mailer.SendAsync(
+            ctx.Env,
+            AccessMail.Verify(request?.ShopName ?? string.Empty, email, code));
+        if (!sent)
+        {
+            try
+            {
+                using var kv = ctx.Env.GetKv(OpsBinding);
+                if (previousRaw is null)
+                {
+                    await kv.DeleteAsync(key);
+                }
+                else
+                {
+                    await kv.PutAsync(
+                        key,
+                        previousRaw,
+                        new CfKvPutOptions { ExpirationTtl = OnboardingEmailTtlSeconds });
+                }
+            }
+            catch
+            {
+                // The pending code expires on its own.
+            }
+            return RefuseSetup(502, "Mail · not sent");
+        }
+        return CfResponse.Json(
+            new OnboardingEmailResponse(
+                email,
+                AccessStore.MaskEmail(email),
+                (int)AccessStore.CodeLifetime.TotalMinutes),
+            ConfigurationJsonContext.Default.OnboardingEmailResponse);
+    }
+
+    private static async Task<(CfResponse? Refused, string? Consumed)> ConsumeOnboardingEmailCodeAsync(
+        CfEnv env,
+        string email,
+        string? code)
+    {
+        var supplied = (code ?? string.Empty).Trim();
+        if (supplied.Length == 0)
+        {
+            return (RefuseSetup(422, "Email code · required"), null);
+        }
+        var key = OnboardingEmailKey(email);
+        string? raw = null;
+        OnboardingEmailRecord? record = null;
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            raw = await kv.GetTextAsync(key, null);
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                record = JsonSerializer.Deserialize(
+                    raw,
+                    WorkerJsonContext.Default.OnboardingEmailRecord);
+            }
+        }
+        catch
+        {
+            record = null;
+        }
+        if (record is null
+            || string.IsNullOrEmpty(record.CodeHash)
+            || string.IsNullOrEmpty(record.ExpiresAt))
+        {
+            return (RefuseSetup(422, "Email code · invalid"), null);
+        }
+        if (!DateTimeOffset.TryParse(
+                record.ExpiresAt,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var expires)
+            || DateTimeOffset.UtcNow >= expires)
+        {
+            return (RefuseSetup(422, "Email code · expired"), null);
+        }
+        if (!AccessCrypto.FixedTimeEquals(
+                HashOnboardingEmailCode(email, supplied),
+                record.CodeHash))
+        {
+            record.Attempts += 1;
+            try
+            {
+                using var kv = env.GetKv(OpsBinding);
+                if (record.Attempts >= AccessStore.MaxCodeAttempts)
+                {
+                    await kv.DeleteAsync(key);
+                }
+                else
+                {
+                    await kv.PutAsync(
+                        key,
+                        JsonSerializer.Serialize(record, WorkerJsonContext.Default.OnboardingEmailRecord),
+                        new CfKvPutOptions { ExpirationTtl = OnboardingEmailTtlSeconds });
+                }
+            }
+            catch
+            {
+                // The stored hash and expiry still refuse a wrong code.
+            }
+            return (RefuseSetup(422, "Email code · invalid"), null);
+        }
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            await kv.DeleteAsync(key);
+        }
+        catch
+        {
+            return (RefuseSetup(503, "Email code · not saved"), null);
+        }
+        return (null, raw);
+    }
+
+    private static async Task RestoreOnboardingEmailAsync(CfEnv env, string email, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return;
+        }
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                OnboardingEmailKey(email),
+                raw,
+                new CfKvPutOptions { ExpirationTtl = OnboardingEmailTtlSeconds });
+        }
+        catch
+        {
+            // The code expires on its own; a failed hand-back costs one resend.
+        }
     }
 
     private static CfResponse RefuseSetup(int status, string state)
@@ -1551,6 +2390,13 @@ public sealed class Worker : WorkerEntrypoint
         var schedule = string.IsNullOrWhiteSpace(beat?.Cron)
             ? OpsWatchdog.ReminderSchedule
             : beat!.Cron;
+        var settings = await ReadPlatformSettingsAsync(env);
+        var tlsHost = string.IsNullOrWhiteSpace(settings.TlsHost)
+            ? env.TryGetVar("WATCHDOG_TLS_HOST")
+            : settings.TlsHost;
+        var tlsExpiresOn = string.IsNullOrWhiteSpace(settings.TlsExpiresOn)
+            ? env.TryGetVar("WATCHDOG_TLS_EXPIRES_ON")
+            : settings.TlsExpiresOn;
         return OpsWatchdog.Evaluate(
             now,
             lastCron,
@@ -1559,8 +2405,8 @@ public sealed class Worker : WorkerEntrypoint
             tenants.Count,
             facts.Count(fact => fact.Healthy),
             facts.Sum(fact => fact.Alerts?.OpenCount ?? 0),
-            env.TryGetVar("WATCHDOG_TLS_HOST"),
-            env.TryGetVar("WATCHDOG_TLS_EXPIRES_ON"),
+            tlsHost,
+            tlsExpiresOn,
             registryOk,
             workerOk,
             fleet.Checks);
@@ -1633,12 +2479,6 @@ public sealed class Worker : WorkerEntrypoint
 
     private static async Task<CfResponse> PlatformSignInAsync(CfRouteContext ctx)
     {
-        var login = ctx.Env.TryGetVar(PlatformLoginVar)?.Trim();
-        var password = ctx.Env.TryGetVar(PlatformPasswordVar);
-        if (string.IsNullOrWhiteSpace(login) || string.IsNullOrEmpty(password))
-        {
-            return PlatformRefuse(503, "Platform · not configured");
-        }
         var body = await ctx.Request.TextAsync() ?? string.Empty;
         PlatformSignInRequest? payload;
         try
@@ -1651,17 +2491,52 @@ public sealed class Worker : WorkerEntrypoint
         {
             return PlatformRefuse(400, "Platform · unreadable");
         }
-        var suppliedLogin = payload?.Login?.Trim();
-        var suppliedPassword = payload?.Password;
-        if (!AccessCrypto.FixedTimeEquals(suppliedLogin, login)
-            || !AccessCrypto.FixedTimeEquals(suppliedPassword, password))
+        var suppliedLogin = (payload?.Login ?? string.Empty).Trim();
+        var suppliedPassword = payload?.Password ?? string.Empty;
+        var suppliedPrehash = (payload?.Prehash ?? string.Empty).Trim();
+        var loginKey = suppliedLogin.ToLowerInvariant();
+        string login;
+        string name;
+        var operatorRecord = loginKey.Length == 0
+            ? null
+            : await FindPlatformOperatorAsync(ctx.Env, loginKey);
+        if (operatorRecord is not null)
         {
-            return PlatformRefuse(401, "Platform · credentials invalid");
+            // A named operator signs in with the browser-stretched credential;
+            // the plain password never verifies a stored operator.
+            if (!operatorRecord.Active
+                || !AccessCrypto.IsPrehashShaped(suppliedPrehash)
+                || !AccessCrypto.VerifyPrehash(suppliedPrehash, operatorRecord.Hash))
+            {
+                return PlatformRefuse(401, "Platform · credentials invalid");
+            }
+            login = operatorRecord.Login;
+            name = operatorRecord.Name;
         }
-        var name = ctx.Env.TryGetVar(PlatformNameVar)?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
+        else
         {
-            name = "Platform Operator";
+            // The deploy-secret operator stays as the break-glass fallback until
+            // named operators are added (CHIGA-D-138).
+            var envLogin = ctx.Env.TryGetVar(PlatformLoginVar)?.Trim();
+            var envPassword = ctx.Env.TryGetVar(PlatformPasswordVar);
+            if (string.IsNullOrWhiteSpace(envLogin) || string.IsNullOrEmpty(envPassword))
+            {
+                var existing = await PlatformOperatorCountAsync(ctx.Env);
+                return existing == 0
+                    ? PlatformRefuse(503, "Platform · not configured")
+                    : PlatformRefuse(401, "Platform · credentials invalid");
+            }
+            if (!AccessCrypto.FixedTimeEquals(suppliedLogin, envLogin)
+                || !AccessCrypto.FixedTimeEquals(suppliedPassword, envPassword))
+            {
+                return PlatformRefuse(401, "Platform · credentials invalid");
+            }
+            login = envLogin;
+            name = ctx.Env.TryGetVar(PlatformNameVar)?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                name = "Platform Operator";
+            }
         }
         var token = AccessCrypto.NewToken();
         var csrf = AccessCrypto.NewToken();
@@ -1730,6 +2605,12 @@ public sealed class Worker : WorkerEntrypoint
         var response = CfResponse.Empty(204);
         response.DeleteCookie(PlatformCookieName);
         return response;
+    }
+
+    private static async Task<CfResponse> PlatformSignOutAllAsync(CfRouteContext ctx)
+    {
+        await RevokePlatformSessionsAsync(ctx.Env, null);
+        return CfResponse.Empty(204);
     }
 
     private static async Task<CfResponse> ServeOpsHealthAsync(CfRouteContext ctx)

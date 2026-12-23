@@ -55,6 +55,15 @@ textarea:focus-visible {
     background: var(--bg);
 }
 
+.platform-notice {
+    padding: 8px 16px;
+    background: var(--muted);
+    border-bottom: 1px solid var(--border);
+    color: var(--fg);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
 .rail {
     width: 232px;
     flex: 0 0 232px;
@@ -914,6 +923,33 @@ textarea:focus-visible {
     height: 44px;
     font-size: 14px;
     font-weight: 500;
+}
+
+.access-code-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.access-code-row .access-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.access-send-code {
+    height: 44px;
+    flex: 0 0 auto;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-weight: 500;
+}
+
+.access-send-code:disabled {
+    opacity: 0.6;
 }
 
 .access-session-line {

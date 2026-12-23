@@ -34,6 +34,16 @@ function submitStep(root) {
     }));
 }
 
+function typeInto(root, label, value) {
+    const field = [...root.querySelectorAll('form.access-card .access-field')]
+        .find((node) => text(node.querySelector('.access-label')) === label);
+    assert.ok(field, `no field "${label}"`);
+    const input = field.querySelector('.access-input');
+    input.value = value;
+    input.dispatchEvent(new input.ownerDocument.defaultView.Event('input', { bubbles: true }));
+    return input;
+}
+
 test('setup renders the four steps as one progress block and the shop form', () => {
     const ui = createUi();
     const { root } = mount(ui);
@@ -79,7 +89,11 @@ test('setup moves through the steps and back, and Access goes to the sign-in pag
     assert.equal(text(root.querySelector('.setup-step[aria-current="step"]')), '2 Owner');
     assert.deepEqual(
         [...root.querySelectorAll('form.access-card .access-label')].map((node) => text(node)),
-        ['First name', 'Last name', 'Phone or email', 'Password'],
+        ['First name', 'Last name', 'Phone or email', 'Email', 'Email code', 'Password'],
+    );
+    assert.deepEqual(
+        [...root.querySelectorAll('form.access-card .access-actions button')].map((node) => text(node)),
+        ['Back', 'Continue'],
     );
 
     press(root, 'Back');
@@ -113,4 +127,88 @@ test('the sign-in card keeps the wordmark, the shop lines and the new-shop butto
 
     press(root, 'New shop · Set up');
     assert.deepEqual(navigated, ['/setup']);
+});
+
+test('setup sends and posts the sign-up email code', async () => {
+    const ui = createUi({
+        routes: {
+            'POST /api/v1/public/onboarding/email': (call) => ({
+                email: call.body.email.toLowerCase(),
+                masked: 'o***@adomnsuo.gh',
+                expiresInMinutes: 15,
+            }),
+            'POST /api/v1/public/onboarding': {
+                tenantId: 'adom-nsuo',
+                shopCode: 'adom-nsuo',
+                shopName: 'Adom Nsuo Pure Water',
+            },
+        },
+    });
+    const { root, created } = mount(ui);
+    typeInto(root, 'Trading name', 'Adom Nsuo Pure Water');
+    typeInto(root, 'Shop code', 'adom-nsuo');
+    submitStep(root);
+    await settle(ui.window);
+
+    typeInto(root, 'First name', 'Ama');
+    typeInto(root, 'Last name', 'Mensah');
+    typeInto(root, 'Phone or email', 'owner@adomnsuo.gh');
+    typeInto(root, 'Email', 'Owner@Adomnsuo.gh');
+    typeInto(root, 'Password', 'Str0ng!Pass2026');
+
+    press(root, 'Send code');
+    await settle(ui.window);
+    const sent = ui.calls.find((call) => call.method === 'POST'
+        && call.path === '/api/v1/public/onboarding/email');
+    assert.ok(sent, 'send code POST missing');
+    assert.deepEqual(sent.body, {
+        email: 'Owner@Adomnsuo.gh',
+        shopName: 'Adom Nsuo Pure Water',
+    });
+    assert.match(text(root.querySelector('.screen-feedback')), /Code sent · check o\*\*\*@adomnsuo\.gh/);
+
+    typeInto(root, 'Email code', '418207');
+    submitStep(root);
+    await settle(ui.window);
+    assert.match(text(root.querySelector('.access-head')), /New shop · step 3 of 4/);
+    submitStep(root);
+    await settle(ui.window);
+    assert.match(text(root.querySelector('.access-head')), /New shop · step 4 of 4/);
+    submitStep(root);
+    await settle(ui.window);
+
+    const posted = ui.calls.find((call) => call.method === 'POST'
+        && call.path === '/api/v1/public/onboarding');
+    assert.ok(posted, 'onboarding POST missing');
+    assert.equal(posted.body.ownerEmail, 'Owner@Adomnsuo.gh');
+    assert.equal(posted.body.emailCode, '418207');
+    assert.equal(posted.body.shopName, 'Adom Nsuo Pure Water');
+    assert.equal(created.length, 1);
+});
+
+test('setup asks for an invite code when the platform requires one', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/public/onboarding-policy': { mode: 'invite', inviteRequired: true },
+        },
+    });
+    const { root } = mount(ui);
+    await settle(ui.window);
+    const labels = [...root.querySelectorAll('form.access-card .access-label')].map((node) => text(node));
+    assert.deepEqual(labels, ['Trading name', 'Shop code', 'Manifest name', 'Payment instruction', 'Invite code']);
+});
+
+test('setup shows a closed card when onboarding is closed', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/public/onboarding-policy': { mode: 'closed', inviteRequired: false },
+        },
+    });
+    const { root, navigated } = mount(ui);
+    await settle(ui.window);
+    assert.match(text(root.querySelector('.access-head')), /Setup New shop · closed/);
+    assert.equal(root.querySelector('form.access-card'), null);
+    assert.match(text(root.querySelector('.access-card')), /Ask the platform operator for an invite/);
+    press(root, 'Access');
+    assert.deepEqual(navigated, ['/login']);
 });

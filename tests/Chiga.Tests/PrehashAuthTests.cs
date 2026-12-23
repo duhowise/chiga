@@ -171,6 +171,7 @@ public class PrehashAuthTests
             OwnerFirstName = "Ama",
             OwnerLastName = "Mensah",
             OwnerLogin = "owner@adomnsuo.gh",
+            OwnerEmail = "owner@adomnsuo.gh",
             OwnerPrehash = Prehash,
             UnitsPerBag = 30,
             SachetVolumeMl = 500,

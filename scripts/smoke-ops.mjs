@@ -9,12 +9,14 @@
 //   node scripts/smoke-ops.mjs
 
 import { spawn } from 'node:child_process';
+import { pbkdf2Sync } from 'node:crypto';
 import { stopWranglerTree } from './wrangler-worker.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signupBody } from './smoke-signup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
@@ -383,7 +385,7 @@ async function main() {
 
   const onboarded = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: onboarding(),
+    body: await signupBody(base, call, onboarding()),
   });
   assertEqual(onboarded.status, 201, 'onboarding status');
 
@@ -1003,9 +1005,417 @@ async function main() {
   assertEqual(mailTest.body.sent, true, 'mail test sent');
   const mailSink = await call(base, '/api/v1/public/mail-sink');
   assertEqual(mailSink.status, 200, 'mail sink status');
-  assert((mailSink.body.mails ?? []).some((mail) => mail.to === OWNER_LOGIN
-    && mail.subject === 'Chiga · Test email'), 'mail test must reach the dev sink');
+  const testMail = (mailSink.body.mails ?? []).find((mail) => mail.to === OWNER_LOGIN
+    && mail.subject === 'Chiga · Test email');
+  assert(testMail, 'mail test must reach the dev sink');
+  assert(testMail.html.startsWith('<!doctype html>') && testMail.html.includes('Test email'),
+    'mail test carries the HTML template');
+  assert(testMail.html.includes('Chiga &lt;onboarding@resend.dev&gt;'),
+    'mail test template names the escaped default sender');
+  assert(testMail.text.includes('Sender: Chiga <onboarding@resend.dev>.'),
+    'mail test text names the sender');
+  assert(!testMail.html.includes('href=') && !testMail.html.includes('<script'),
+    'mail test template carries no link or script');
   console.log('PASS platform mail settings · key write-only · test email');
+
+  // Platform settings (CHIGA-D-138): named operators replace the deploy-secret
+  // sign-in, onboarding policy and default plan, monitoring certificate and
+  // the maintenance/announcement switch.
+  const policyOpen = await call(base, '/api/v1/public/onboarding-policy');
+  assertEqual(policyOpen.status, 200, 'onboarding policy status');
+  assertEqual(policyOpen.body.mode, 'open', 'onboarding policy default mode');
+  assertEqual(policyOpen.body.inviteRequired, false, 'onboarding policy default invite');
+  const noticeOpen = await call(base, '/api/v1/public/platform-notice');
+  assertEqual(noticeOpen.status, 200, 'platform notice status');
+  assertEqual(noticeOpen.body.maintenance, false, 'platform notice default maintenance');
+  assertEqual(noticeOpen.body.announcement, '', 'platform notice default announcement');
+
+  const settingsAnon = await call(base, '/api/v1/ops/settings');
+  assertState(settingsAnon, 401, 'Platform · signed out', 'settings without session');
+  const settingsInitial = await call(base, '/api/v1/ops/settings', { session: platform });
+  assertEqual(settingsInitial.status, 200, 'settings status');
+  assertEqual(settingsInitial.body.onboardingMode, 'open', 'settings default mode');
+  assertEqual(settingsInitial.body.inviteCode, '', 'settings default invite code');
+  assertEqual(settingsInitial.body.defaultPlan, 'standard', 'settings default plan');
+  assertEqual(settingsInitial.body.plans.join('|'), 'standard|pro', 'settings default plans');
+  assertEqual(settingsInitial.body.maintenance, false, 'settings default maintenance');
+  assertEqual(settingsInitial.body.tlsHost, '', 'settings default tls host');
+  const settingsNoCsrf = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    body: { onboardingMode: 'closed' },
+  });
+  assertState(settingsNoCsrf, 403, 'Platform · not permitted', 'settings save without csrf');
+  const settingsBadMode = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { onboardingMode: 'chaos' },
+  });
+  assertState(settingsBadMode, 422, 'Settings · onboarding mode invalid', 'settings bad onboarding mode');
+  const settingsBadPlans = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { plans: ['Standard Plan'] },
+  });
+  assertState(settingsBadPlans, 422, 'Settings · plans invalid', 'settings bad plans');
+  const settingsBadPlan = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { defaultPlan: 'gold' },
+  });
+  assertState(settingsBadPlan, 422, 'Settings · plan invalid', 'settings bad default plan');
+  const settingsBadInvite = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { onboardingMode: 'invite', inviteCode: '' },
+  });
+  assertState(settingsBadInvite, 422, 'Settings · invite code invalid', 'settings invite mode without code');
+  const settingsBadHost = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { tlsHost: 'shop example.test' },
+  });
+  assertState(settingsBadHost, 422, 'Settings · host invalid', 'settings bad tls host');
+  const settingsBadDate = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { tlsExpiresOn: '31-01-2027' },
+  });
+  assertState(settingsBadDate, 422, 'Settings · date invalid', 'settings bad tls date');
+  const settingsBadNotice = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { announcement: 'line one\nline two' },
+  });
+  assertState(settingsBadNotice, 422, 'Settings · notice invalid', 'settings bad announcement');
+  console.log('PASS platform settings defaults, validation refusals and csrf gate');
+
+  const operatorsAnon = await call(base, '/api/v1/ops/operators');
+  assertState(operatorsAnon, 401, 'Platform · signed out', 'operators without session');
+  const operatorsInitial = await call(base, '/api/v1/ops/operators', { session: platform });
+  assertEqual(operatorsInitial.status, 200, 'operators status');
+  assertEqual(operatorsInitial.body.count, 0, 'operators initial count');
+  assertEqual(operatorsInitial.body.environmentOperator, true, 'operators env operator');
+  const operatorLogin = 'ops@chiga.test';
+  const operatorPassword = 'Platform pass 2026';
+  const platformPrehash = (login, password) => pbkdf2Sync(
+    password,
+    `chiga-platform-prehash:v1:${login.toLowerCase()}`,
+    600000,
+    32,
+    'sha256',
+  ).toString('hex');
+  const operatorPrehash = platformPrehash(operatorLogin, operatorPassword);
+  const operatorBadLogin = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { login: 'not a login', name: 'Ops Two', prehash: operatorPrehash },
+  });
+  assertState(operatorBadLogin, 422, 'Operator · login invalid', 'operator bad login');
+  const operatorNoName = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { login: operatorLogin, name: '', prehash: operatorPrehash },
+  });
+  assertState(operatorNoName, 422, 'Operator · name required', 'operator empty name');
+  const operatorNoPassword = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { login: operatorLogin, name: 'Ops Two', prehash: 'short' },
+  });
+  assertState(operatorNoPassword, 422, 'Operator · password required', 'operator bad prehash');
+  const operatorNoCsrf = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platform,
+    body: { login: operatorLogin, name: 'Ops Two', prehash: operatorPrehash },
+  });
+  assertState(operatorNoCsrf, 403, 'Platform · not permitted', 'operator create without csrf');
+  const operatorCreated = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { login: operatorLogin, name: 'Ops Two', prehash: operatorPrehash },
+  });
+  assertEqual(operatorCreated.status, 201, 'operator create status');
+  assertEqual(operatorCreated.body.login, operatorLogin, 'operator created login');
+  assertEqual(operatorCreated.body.name, 'Ops Two', 'operator created name');
+  assertEqual(operatorCreated.body.active, true, 'operator created active');
+  assert(!operatorCreated.text.includes('prehash') && !operatorCreated.text.includes('hash'),
+    'operator create must not echo the stored hash');
+  const operatorDuplicate = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+    body: { login: operatorLogin, name: 'Ops Two', prehash: operatorPrehash },
+  });
+  assertState(operatorDuplicate, 409, 'Operator · exists', 'operator duplicate login');
+  const operatorsAfter = await call(base, '/api/v1/ops/operators', { session: platform });
+  assertEqual(operatorsAfter.body.count, 1, 'operators count after create');
+  assertEqual(operatorsAfter.body.operators[0].login, operatorLogin, 'operators row login');
+  assertEqual(operatorsAfter.body.operators[0].name, 'Ops Two', 'operators row name');
+  assertEqual(operatorsAfter.body.operators[0].active, true, 'operators row active');
+  assert(!operatorsAfter.text.includes('prehash') && !operatorsAfter.text.includes('hash'),
+    'operators list must not leak the stored hash');
+
+  const operatorPlain = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: operatorLogin, password: operatorPassword },
+  });
+  assertState(operatorPlain, 401, 'Platform · credentials invalid', 'named operator refuses a plain password');
+  const operatorWrong = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: operatorLogin, prehash: '0'.repeat(64) },
+  });
+  assertState(operatorWrong, 401, 'Platform · credentials invalid', 'named operator wrong prehash');
+  const operatorSignIn = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: operatorLogin, prehash: operatorPrehash },
+  });
+  assertEqual(operatorSignIn.status, 200, 'named operator sign-in status');
+  assertEqual(operatorSignIn.body.login, operatorLogin, 'named operator sign-in login');
+  assertEqual(operatorSignIn.body.name, 'Ops Two', 'named operator sign-in name');
+  const operatorRaw = operatorSignIn.setCookies.find((cookie) => cookie.startsWith(`${PLATFORM_COOKIE}=`));
+  assert(operatorRaw, 'named operator sign-in: missing platform cookie');
+  const operatorSession = {
+    cookieHeader: operatorRaw.split(';')[0],
+    csrf: operatorSignIn.body.csrfToken,
+  };
+  const operatorMe = await call(base, '/api/v1/ops/session', { session: operatorSession });
+  assertEqual(operatorMe.status, 200, 'named operator session status');
+  assertEqual(operatorMe.body.login, operatorLogin, 'named operator session login');
+  const operatorSettings = await call(base, '/api/v1/ops/settings', { session: operatorSession });
+  assertEqual(operatorSettings.status, 200, 'named operator reads settings');
+
+  const operatorPath = `/api/v1/ops/operators/${encodeURIComponent(operatorLogin)}`;
+  const operatorMissing = await call(base, '/api/v1/ops/operators/nobody%40chiga.test', {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { name: 'Nobody' },
+  });
+  assertState(operatorMissing, 404, 'Operator · not found', 'operator missing');
+  const operatorRenamed = await call(base, operatorPath, {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { name: 'Ops Lead' },
+  });
+  assertEqual(operatorRenamed.status, 200, 'operator rename status');
+  assertEqual(operatorRenamed.body.name, 'Ops Lead', 'operator renamed');
+  assertEqual(operatorRenamed.body.updatedBy, PLATFORM_LOGIN, 'operator renamed by');
+  const operatorDisabled = await call(base, operatorPath, {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { active: false },
+  });
+  assertEqual(operatorDisabled.status, 200, 'operator disable status');
+  assertEqual(operatorDisabled.body.active, false, 'operator disabled');
+  const operatorSessionAfterDisable = await call(base, '/api/v1/ops/session', { session: operatorSession });
+  assertState(operatorSessionAfterDisable, 401, 'Platform · signed out', 'disabling an operator revokes their session');
+  const operatorSignInDisabled = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: operatorLogin, prehash: operatorPrehash },
+  });
+  assertState(operatorSignInDisabled, 401, 'Platform · credentials invalid', 'disabled operator sign-in');
+  const operatorNewPassword = 'Platform pass 2027';
+  const operatorNewPrehash = platformPrehash(operatorLogin, operatorNewPassword);
+  const operatorReset = await call(base, operatorPath, {
+    method: 'PUT',
+    session: platform,
+    csrf: platform.csrf,
+    body: { active: true, prehash: operatorNewPrehash },
+  });
+  assertEqual(operatorReset.status, 200, 'operator reset status');
+  assertEqual(operatorReset.body.active, true, 'operator re-enabled');
+  const operatorOldPrehash = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: operatorLogin, prehash: operatorPrehash },
+  });
+  assertState(operatorOldPrehash, 401, 'Platform · credentials invalid', 'password reset retires the old prehash');
+  const operatorSignInAgain = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: operatorLogin, prehash: operatorNewPrehash },
+  });
+  assertEqual(operatorSignInAgain.status, 200, 'operator sign-in after reset');
+  const operatorNewRaw = operatorSignInAgain.setCookies.find((cookie) => cookie.startsWith(`${PLATFORM_COOKIE}=`));
+  assert(operatorNewRaw, 'operator sign-in after reset: missing platform cookie');
+  const operatorNewSession = {
+    cookieHeader: operatorNewRaw.split(';')[0],
+    csrf: operatorSignInAgain.body.csrfToken,
+  };
+
+  const signOutAllAnon = await call(base, '/api/v1/ops/sessions/sign-out-all', { method: 'POST' });
+  assertState(signOutAllAnon, 401, 'Platform · signed out', 'sign-out-all without session');
+  const signOutAllNoCsrf = await call(base, '/api/v1/ops/sessions/sign-out-all', {
+    method: 'POST',
+    session: platform,
+  });
+  assertState(signOutAllNoCsrf, 403, 'Platform · not permitted', 'sign-out-all without csrf');
+  const signOutAll = await call(base, '/api/v1/ops/sessions/sign-out-all', {
+    method: 'POST',
+    session: platform,
+    csrf: platform.csrf,
+  });
+  assertEqual(signOutAll.status, 204, 'sign-out-all status');
+  const envAfterSignOutAll = await call(base, '/api/v1/ops/session', { session: platform });
+  assertState(envAfterSignOutAll, 401, 'Platform · signed out', 'sign-out-all clears the env operator session');
+  const operatorAfterSignOutAll = await call(base, '/api/v1/ops/session', { session: operatorNewSession });
+  assertState(operatorAfterSignOutAll, 401, 'Platform · signed out', 'sign-out-all clears named operator sessions');
+  const platformAfter = await platformSignIn(base);
+  console.log('PASS platform operators · named sign-in · disable and reset revoke · sign-out-all');
+
+  const inviteCode = 'ASH-2026';
+  const settingsInvite = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { onboardingMode: 'invite', inviteCode, defaultPlan: 'pro', plans: ['standard', 'pro'] },
+  });
+  assertEqual(settingsInvite.status, 200, 'settings invite save status');
+  assertEqual(settingsInvite.body.onboardingMode, 'invite', 'settings invite mode');
+  assertEqual(settingsInvite.body.inviteCode, inviteCode, 'settings invite code');
+  assertEqual(settingsInvite.body.defaultPlan, 'pro', 'settings default plan');
+  assertEqual(settingsInvite.body.updatedBy, PLATFORM_LOGIN, 'settings saved by');
+  const policyInvite = await call(base, '/api/v1/public/onboarding-policy');
+  assertEqual(policyInvite.body.mode, 'invite', 'policy invite mode');
+  assertEqual(policyInvite.body.inviteRequired, true, 'policy invite required');
+  const inviteBody = {
+    ...onboarding(),
+    shopName: 'Adom Invite Water',
+    shopCode: 'adom-invite',
+    manifestName: 'Adom Invite',
+    ownerLogin: 'owner@adominvite.gh',
+  };
+  const inviteWrong = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: { ...inviteBody, inviteCode: 'WRONG-CODE' },
+  });
+  assertState(inviteWrong, 422, 'Shop · invite code invalid', 'onboarding wrong invite code');
+  const inviteMissing = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: inviteBody,
+  });
+  assertState(inviteMissing, 422, 'Shop · invite code invalid', 'onboarding missing invite code');
+  const inviteAccepted = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: await signupBody(base, call, { ...inviteBody, inviteCode }),
+  });
+  assertEqual(inviteAccepted.status, 201, 'invite onboarding status');
+  const invitedTenant = await call(base, '/api/v1/ops/tenants/adom-invite', { session: platformAfter });
+  assertEqual(invitedTenant.status, 200, 'invited tenant status');
+  assertEqual(invitedTenant.body.plan, 'pro', 'invited tenant gets the default plan');
+
+  const settingsClosed = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { onboardingMode: 'closed' },
+  });
+  assertEqual(settingsClosed.status, 200, 'settings closed status');
+  const policyClosed = await call(base, '/api/v1/public/onboarding-policy');
+  assertEqual(policyClosed.body.mode, 'closed', 'policy closed mode');
+  assertEqual(policyClosed.body.inviteRequired, false, 'policy closed invite required');
+  const closedRefused = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: { ...inviteBody, shopCode: 'adom-closed', inviteCode },
+  });
+  assertState(closedRefused, 403, 'Shop · onboarding closed', 'onboarding closed');
+  console.log('PASS onboarding policy · invite gate · default plan · closed refusal');
+
+  const settingsMaintenance = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: {
+      maintenance: true,
+      maintenanceNotice: 'Stock count · writes paused until 14:00',
+      announcement: 'Month end close · Saturday',
+    },
+  });
+  assertEqual(settingsMaintenance.status, 200, 'settings maintenance status');
+  assertEqual(settingsMaintenance.body.maintenance, true, 'settings maintenance on');
+  const noticeMaintenance = await call(base, '/api/v1/public/platform-notice');
+  assertEqual(noticeMaintenance.status, 200, 'notice maintenance status');
+  assertEqual(noticeMaintenance.body.maintenance, true, 'notice maintenance on');
+  assertEqual(noticeMaintenance.body.maintenanceNotice, 'Stock count · writes paused until 14:00',
+    'notice maintenance text');
+  assertEqual(noticeMaintenance.body.announcement, 'Month end close · Saturday', 'notice announcement');
+  const maintenanceWrite = await call(base, tenantRoute('/access/sessions'), {
+    method: 'POST',
+    body: { login: OWNER_LOGIN, password: OWNER_PASSWORD },
+  });
+  assertState(maintenanceWrite, 503, 'Platform · maintenance', 'shop write refused during maintenance');
+  const maintenanceOnboard = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: { ...onboarding(), shopCode: 'adom-maintenance' },
+  });
+  assertState(maintenanceOnboard, 503, 'Platform · maintenance', 'onboarding refused during maintenance');
+  const maintenanceRead = await call(base, tenantRoute('/health'));
+  assertEqual(maintenanceRead.status, 200, 'maintenance keeps reads open');
+  const maintenanceOps = await call(base, '/api/v1/ops/settings', { session: platformAfter });
+  assertEqual(maintenanceOps.status, 200, 'maintenance keeps platform ops open');
+  const settingsResume = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { maintenance: false, maintenanceNotice: '' },
+  });
+  assertEqual(settingsResume.status, 200, 'settings resume status');
+  assertEqual(settingsResume.body.maintenance, false, 'settings maintenance off');
+  assertEqual(settingsResume.body.announcement, 'Month end close · Saturday',
+    'maintenance off keeps the announcement');
+  const noticeAnnouncement = await call(base, '/api/v1/public/platform-notice');
+  assertEqual(noticeAnnouncement.body.maintenance, false, 'notice maintenance off');
+  assertEqual(noticeAnnouncement.body.maintenanceNotice, '', 'notice maintenance text cleared');
+  assertEqual(noticeAnnouncement.body.announcement, 'Month end close · Saturday',
+    'notice announces while open');
+  console.log('PASS maintenance refuses shop writes · reads and platform ops stay open · announcement shows');
+
+  const settingsTls = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { tlsHost: 'chiga-settings.example.test', tlsExpiresOn: isoDay(utcDay(20)) },
+  });
+  assertEqual(settingsTls.status, 200, 'settings tls status');
+  assertEqual(settingsTls.body.tlsHost, 'chiga-settings.example.test', 'settings tls host');
+  const healthTls = await call(base, '/api/v1/ops/health', { session: platformAfter });
+  assertEqual(healthTls.body.ssl.host, 'chiga-settings.example.test', 'settings tls host overrides env');
+  assertEqual(healthTls.body.ssl.state, 'expiring', 'settings tls expiring state');
+  assertEqual(healthTls.body.ssl.stateLabel, 'Expiring', 'settings tls expiring label');
+  const settingsRestored = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: {
+      onboardingMode: 'open',
+      inviteCode: '',
+      defaultPlan: 'standard',
+      plans: ['standard', 'pro'],
+      tlsHost: '',
+      tlsExpiresOn: '',
+      announcement: '',
+    },
+  });
+  assertEqual(settingsRestored.status, 200, 'settings restore status');
+  assertEqual(settingsRestored.body.onboardingMode, 'open', 'settings restored mode');
+  const policyRestored = await call(base, '/api/v1/public/onboarding-policy');
+  assertEqual(policyRestored.body.mode, 'open', 'policy restored open');
+  const healthRestored = await call(base, '/api/v1/ops/health', { session: platformAfter });
+  assertEqual(healthRestored.body.ssl.host, TLS_HOST, 'health falls back to env tls host');
+  assertEqual(healthRestored.body.ssl.state, 'valid', 'health ssl valid after restore');
+  console.log('PASS monitoring certificate setting overrides env and hands back');
 
   const tenantHealth = await call(base, tenantRoute('/health'));
   assertEqual(tenantHealth.status, 200, 'tenant health status');

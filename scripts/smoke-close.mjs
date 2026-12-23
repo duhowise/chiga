@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signupBody } from './smoke-signup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
@@ -245,7 +246,7 @@ async function main() {
 
   const onboarded = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: onboarding(SHOP_CODE, OWNER_LOGIN),
+    body: await signupBody(base, call, onboarding(SHOP_CODE, OWNER_LOGIN)),
   });
   assertEqual(onboarded.status, 201, 'onboarding status');
 
@@ -679,7 +680,7 @@ async function main() {
 
   const blockedOnboard = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: onboarding(BLOCKED_SHOP, 'owner@blockedwater.gh'),
+    body: await signupBody(base, call, onboarding(BLOCKED_SHOP, 'owner@blockedwater.gh')),
   });
   assertEqual(blockedOnboard.status, 201, 'blocked tenant onboarding status');
   const blockedOwnerSignIn = await call(base, tenantRoute(BLOCKED_SHOP, '/access/sessions'), {

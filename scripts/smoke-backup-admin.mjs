@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signupBody } from './smoke-signup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
@@ -252,7 +253,7 @@ async function main() {
   let platform = await platformSignIn(base);
   const onboarded = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: onboarding(),
+    body: await signupBody(base, call, onboarding()),
   });
   assertEqual(onboarded.status, 201, 'onboarding status');
   const fixtureText = await readFile(FIXTURE, 'utf8');
@@ -472,7 +473,7 @@ async function main() {
     csrf: platform.csrf,
     body: packageBody,
   });
-  assertEqual(imported.status, 201, 'import status');
+  assertEqual(imported.status, 201, `import status (${imported.text})`);
   assertEqual(imported.body.tenant, SHOP_CODE, 'import tenant');
   assertEqual(imported.body.sourceTenant, SHOP_CODE, 'import source tenant');
   assertEqual(imported.body.format, 2, 'import format');

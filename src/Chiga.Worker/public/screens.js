@@ -66,15 +66,15 @@
      * the plain password. */
     const PREHASH_SALT = 'chiga-prehash:v2';
     const LEGACY_PREHASH_SALT = 'nsuosika-prehash:v1';
+    const PLATFORM_PREHASH_SALT = 'chiga-platform-prehash:v1';
 
-    async function passwordPrehash(login, password, legacy = false) {
+    async function derivePrehash(prefix, login, password) {
         try {
             const subtle = globalThis.crypto && globalThis.crypto.subtle;
             if (!subtle || typeof subtle.deriveBits !== 'function') {
                 return null;
             }
             const encoder = new TextEncoder();
-            const prefix = legacy ? LEGACY_PREHASH_SALT : PREHASH_SALT;
             const salt = encoder.encode(`${prefix}:${String(login ?? '').trim().toLowerCase()}`);
             const material = await subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
             const bits = await subtle.deriveBits(
@@ -86,6 +86,16 @@
         } catch {
             return null;
         }
+    }
+
+    async function passwordPrehash(login, password, legacy = false) {
+        return derivePrehash(legacy ? LEGACY_PREHASH_SALT : PREHASH_SALT, login, password);
+    }
+
+    // Named platform operators (CHIGA-D-138) use their own salt so a shop
+    // prehash can never verify a platform operator.
+    async function platformPasswordPrehash(login, password) {
+        return derivePrehash(PLATFORM_PREHASH_SALT, login, password);
     }
 
     function money(minor, mark = CURRENCY_MARK) {
@@ -608,11 +618,12 @@
             submit.textContent = 'Signing in';
             feedback.hidden = true;
             try {
+                const prehash = await platformPasswordPrehash(login, password);
                 const response = await fetch('/api/v1/ops/sessions', {
                     method: 'POST',
                     credentials: 'include',
                     headers: { accept: 'application/json', 'content-type': 'application/json' },
-                    body: JSON.stringify({ login, password }),
+                    body: JSON.stringify({ login, password, ...(prehash ? { prehash } : {}) }),
                 });
                 let data = null;
                 const text = await response.text();
@@ -930,6 +941,8 @@
             ownerFirstName: '',
             ownerLastName: '',
             ownerLogin: '',
+            email: '',
+            emailCode: '',
             ownerPassword: '',
             unitsPerBag: '30',
             sachetVolumeMl: '500',
@@ -942,7 +955,9 @@
             momoWalletName: '',
             momoMsisdn: '',
             momoFloatTarget: '200.00',
+            inviteCode: '',
         };
+        const policy = { mode: 'open' };
         let step = 1;
         let feedbackMessage = '';
 
@@ -982,7 +997,84 @@
             return wrap;
         }
 
+        function codeField() {
+            const wrap = el('label', 'access-field');
+            wrap.append(el('span', 'access-label', 'Email code'));
+            const row = el('div', 'access-code-row');
+            const input = el('input', 'access-input');
+            input.type = 'text';
+            input.inputMode = 'numeric';
+            input.autocomplete = 'one-time-code';
+            input.placeholder = '6 digits';
+            input.value = values.emailCode ?? '';
+            input.addEventListener('input', () => {
+                values.emailCode = input.value;
+            });
+            const send = button('Send code', 'access-send-code', () => sendEmailCode(send));
+            row.append(input, send);
+            wrap.append(row);
+            return wrap;
+        }
+
+        async function sendEmailCode(send) {
+            if (send.disabled) {
+                return;
+            }
+            send.disabled = true;
+            send.textContent = 'Sending';
+            feedbackMessage = '';
+            try {
+                const response = await fetch('/api/v1/public/onboarding/email', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { accept: 'application/json', 'content-type': 'application/json' },
+                    body: JSON.stringify({
+                        email: values.email.trim(),
+                        shopName: values.shopName.trim(),
+                    }),
+                });
+                let data = null;
+                const text = await response.text();
+                if (text) {
+                    try {
+                        data = JSON.parse(text);
+                    } catch {
+                        data = null;
+                    }
+                }
+                if (!response.ok) {
+                    throw new ApiError(response.status, data?.error ?? 'Email · not sent');
+                }
+                feedbackMessage = `Code sent · check ${data?.masked ?? values.email.trim()}`;
+            } catch (error) {
+                feedbackMessage = errorMessage(error);
+            }
+            renderStep();
+        }
+
         function renderStep() {
+            if (policy.mode === 'closed') {
+                const closedShell = el('div', 'access-shell setup-shell');
+                const closedHeader = el('header', 'access-head');
+                const closedTitles = el('div');
+                closedTitles.append(
+                    el('h1', 'header-title', 'Setup'),
+                    el('p', 'header-subtitle', 'New shop · closed'),
+                );
+                closedHeader.append(closedTitles, el('span', 'access-status', 'Onboarding · closed'));
+                closedShell.append(closedHeader);
+                const closedLayout = el('main', 'access-layout');
+                const closedCard = el('div', 'access-card');
+                closedCard.append(el('h2', 'access-title', 'New shop · closed'));
+                closedCard.append(el('p', 'access-note', 'Ask the platform operator for an invite'));
+                const closedActions = el('div', 'access-actions');
+                closedActions.append(button('Access', 'btn', () => options.onNavigate('/login')));
+                closedCard.append(closedActions);
+                closedLayout.append(closedCard);
+                closedShell.append(closedLayout);
+                root.replaceChildren(closedShell);
+                return;
+            }
             const shell = el('div', 'access-shell setup-shell');
             const header = el('header', 'access-head');
             const titles = el('div');
@@ -1026,11 +1118,18 @@
                 card.append(field('Payment instruction', 'paymentInstruction', {
                     placeholder: 'Pay MTN MoMo · 024 400 0001',
                 }));
+                if (policy.mode === 'invite') {
+                    card.append(field('Invite code', 'inviteCode', {
+                        placeholder: 'Code from the platform operator',
+                    }));
+                }
             } else if (step === 2) {
-                card.append(el('p', 'access-card-shop', 'Owner account · sign-in'));
+                card.append(el('p', 'access-card-shop', 'Owner account · sign-in · email code'));
                 card.append(field('First name', 'ownerFirstName', { placeholder: 'Auntie' }));
                 card.append(field('Last name', 'ownerLastName', { placeholder: 'Akos' }));
                 card.append(field('Phone or email', 'ownerLogin', { placeholder: 'owner@adomnsuo.gh' }));
+                card.append(field('Email', 'email', { placeholder: 'owner@adomnsuo.gh' }));
+                card.append(codeField());
                 card.append(field('Password', 'ownerPassword', { type: 'password', reveal: true }));
             } else if (step === 3) {
                 card.append(el('p', 'access-card-shop', 'Sachet line · units · price'));
@@ -1091,9 +1190,12 @@
                     shopCode: values.shopCode,
                     manifestName: values.manifestName,
                     paymentInstruction: values.paymentInstruction,
+                    ...(policy.mode === 'invite' ? { inviteCode: values.inviteCode } : {}),
                     ownerFirstName: values.ownerFirstName,
                     ownerLastName: values.ownerLastName,
                     ownerLogin: values.ownerLogin,
+                    ownerEmail: values.email.trim(),
+                    emailCode: values.emailCode.trim(),
                     ...(ownerPrehash ? { ownerPrehash } : { ownerPassword: values.ownerPassword }),
                     unitsPerBag: Number(values.unitsPerBag),
                     sachetVolumeMl: Number(values.sachetVolumeMl),
@@ -1133,12 +1235,33 @@
                     continueButton.disabled = false;
                     continueButton.textContent = 'Open the shop';
                     feedbackMessage = errorMessage(error);
+                    if (feedbackMessage.startsWith('Email code') || feedbackMessage.startsWith('Setup · email')) {
+                        step = 2;
+                    }
                     renderStep();
                 }
             });
         }
 
         renderStep();
+        fetch('/api/v1/public/onboarding-policy', { headers: { accept: 'application/json' } })
+            .then(async (response) => {
+                if (!response.ok) {
+                    return null;
+                }
+                const text = await response.text();
+                return text ? JSON.parse(text) : null;
+            })
+            .then((data) => {
+                const mode = data && typeof data.mode === 'string' ? data.mode : '';
+                if (mode && mode !== policy.mode) {
+                    policy.mode = mode;
+                    renderStep();
+                }
+            })
+            .catch(() => {
+                // The wizard keeps its open default when the policy cannot be read.
+            });
     }
 
     // ---------------------------------------------------------------- screens
@@ -9526,6 +9649,229 @@
         return screen;
     }
 
+    async function renderPlatformSettings(ctx) {
+        const [settings, operators] = await Promise.all([
+            platformApi('/settings'),
+            platformApi('/operators'),
+        ]);
+        const screen = el('div', 'screen');
+        const feedback = feedbackBox();
+        const modeLabels = { open: 'Open', invite: 'Invite code', closed: 'Closed' };
+        const modeLabel = modeLabels[settings.onboardingMode] ?? 'Open';
+
+        screen.append(pageSubtitle('Platform settings · operators · onboarding · monitoring'));
+        screen.append(toolbar(ctx, { date: false }));
+        screen.append(feedback);
+
+        const operatorPanel = panel('Operators', {
+            note: operators.environmentOperator
+                ? 'Deploy operator still signs in · add a named operator before rotating the deploy secret'
+                : 'Named operators sign in with their own login · the password is never shown',
+        });
+        operatorPanel.append(table(
+            [
+                { label: 'Login', key: 'login' },
+                { label: 'Name', key: 'name' },
+                {
+                    label: 'State',
+                    render: (row) => stateChip(
+                        row.active ? 'Active' : 'Disabled',
+                        row.active ? 'neutral' : 'warning',
+                    ),
+                },
+                { label: 'Updated', render: (row) => platformTenantDate(row.updatedAt) },
+                {
+                    label: 'Action',
+                    render: (row) => {
+                        const toggle = button(row.active ? 'Disable' : 'Enable', 'btn', () => {});
+                        toggle.addEventListener('click', actionRunner(toggle, feedback, async () => {
+                            await platformApi(`/operators/${encodeURIComponent(row.login)}`, {
+                                method: 'PUT',
+                                csrf: ctx.platformCsrf,
+                                body: { active: !row.active },
+                            });
+                            ctx.refresh();
+                        }));
+                        return toggle;
+                    },
+                },
+            ],
+            operators.operators ?? [],
+            { empty: 'No named operators' },
+        ));
+        const addOperator = detailsForm('Add operator', 'Add operator', feedback, async (controls) => {
+            const login = controls.login.value.trim();
+            const name = controls.name.value.trim();
+            const prehash = await platformPasswordPrehash(login, controls.password.value);
+            if (!prehash) {
+                throw new Error('Operator · password required');
+            }
+            await platformApi('/operators', {
+                method: 'POST',
+                csrf: ctx.platformCsrf,
+                body: { login, name, prehash },
+            });
+            ctx.refresh();
+        });
+        addOperator.field({ key: 'login', label: 'Login', placeholder: 'owner@chiga.app' });
+        addOperator.field({ key: 'name', label: 'Name', placeholder: 'Ama Mensah' });
+        addOperator.field({ key: 'password', label: 'Initial password', type: 'password' });
+        operatorPanel.append(addOperator.details);
+
+        const resetOperator = detailsForm('Reset password', 'Reset password', feedback, async (controls) => {
+            const login = controls.login.value.trim();
+            const prehash = await platformPasswordPrehash(login, controls.password.value);
+            if (!prehash) {
+                throw new Error('Operator · password required');
+            }
+            await platformApi(`/operators/${encodeURIComponent(login)}`, {
+                method: 'PUT',
+                csrf: ctx.platformCsrf,
+                body: { prehash },
+            });
+            ctx.refresh();
+        });
+        resetOperator.field({ key: 'login', label: 'Login', placeholder: 'owner@chiga.app' });
+        resetOperator.field({ key: 'password', label: 'New password', type: 'password' });
+        operatorPanel.append(resetOperator.details);
+
+        const signOutAll = button('Sign out all sessions', 'btn', () => {});
+        signOutAll.addEventListener('click', actionRunner(signOutAll, feedback, async () => {
+            await platformApi('/sessions/sign-out-all', {
+                method: 'POST',
+                csrf: ctx.platformCsrf,
+            });
+            feedback.hidden = false;
+            feedback.replaceChildren(el('span', 'message-text', 'Sessions cleared · sign in again'));
+        }));
+        const signOutRow = el('div', 'action-row');
+        signOutRow.append(signOutAll);
+        operatorPanel.append(signOutRow);
+        screen.append(operatorPanel);
+
+        const onboardingPanel = panel('Onboarding', {
+            note: 'Open · any shop can set up · Invite code · a code is needed · Closed · no new shops',
+        });
+        onboardingPanel.append(kv([
+            { label: 'Mode', value: modeLabel },
+            { label: 'Invite code', value: settings.inviteCode || '—' },
+            { label: 'Default plan', value: settings.defaultPlan || '—' },
+            { label: 'Plans', value: (settings.plans ?? []).join(' · ') || '—' },
+        ]));
+        const onboardingForm = detailsForm('Onboarding policy', 'Save onboarding', feedback, async (controls) => {
+            await platformApi('/settings', {
+                method: 'PUT',
+                csrf: ctx.platformCsrf,
+                body: {
+                    onboardingMode: controls.onboardingMode.value,
+                    inviteCode: controls.inviteCode.value.trim(),
+                    defaultPlan: controls.defaultPlan.value.trim(),
+                    plans: controls.plans.value
+                        .split(',')
+                        .map((item) => item.trim())
+                        .filter(Boolean),
+                },
+            });
+            ctx.refresh();
+        });
+        onboardingForm.field({
+            key: 'onboardingMode',
+            label: 'Mode',
+            type: 'select',
+            value: settings.onboardingMode,
+            options: [['open', 'Open'], ['invite', 'Invite code'], ['closed', 'Closed']],
+        });
+        onboardingForm.field({ key: 'inviteCode', label: 'Invite code', value: settings.inviteCode });
+        onboardingForm.field({ key: 'defaultPlan', label: 'Default plan', value: settings.defaultPlan, placeholder: 'standard' });
+        onboardingForm.field({
+            key: 'plans',
+            label: 'Plans',
+            value: (settings.plans ?? []).join(', '),
+            placeholder: 'standard, pro',
+        });
+        onboardingPanel.append(onboardingForm.details);
+        screen.append(onboardingPanel);
+
+        const monitoringPanel = panel('Monitoring', {
+            note: 'Watchdog certificate · the platform health check reads these when set',
+        });
+        monitoringPanel.append(kv([
+            { label: 'TLS host', value: settings.tlsHost || '—' },
+            {
+                label: 'Certificate expires',
+                value: settings.tlsExpiresOn ? platformTenantDate(settings.tlsExpiresOn) : '—',
+            },
+        ]));
+        const monitoringForm = detailsForm('Watchdog certificate', 'Save monitoring', feedback, async (controls) => {
+            await platformApi('/settings', {
+                method: 'PUT',
+                csrf: ctx.platformCsrf,
+                body: {
+                    tlsHost: controls.tlsHost.value.trim(),
+                    tlsExpiresOn: controls.tlsExpiresOn.value.trim(),
+                },
+            });
+            ctx.refresh();
+        });
+        monitoringForm.field({
+            key: 'tlsHost',
+            label: 'TLS host',
+            value: settings.tlsHost,
+            placeholder: 'shop.example.com',
+        });
+        monitoringForm.field({
+            key: 'tlsExpiresOn',
+            label: 'Certificate expires',
+            value: settings.tlsExpiresOn,
+            placeholder: '2027-01-31',
+        });
+        monitoringPanel.append(monitoringForm.details);
+        screen.append(monitoringPanel);
+
+        const maintenancePanel = panel('Maintenance and notice', {
+            note: 'Maintenance refuses shop writes · platform screens keep working · the notice shows in the shop shell',
+        });
+        maintenancePanel.append(kv([
+            { label: 'Maintenance', value: settings.maintenance ? 'On' : 'Off' },
+            { label: 'Maintenance notice', value: settings.maintenanceNotice || '—' },
+            { label: 'Announcement', value: settings.announcement || '—' },
+        ]));
+        const maintenanceForm = detailsForm('Maintenance and notice', 'Save notice', feedback, async (controls) => {
+            await platformApi('/settings', {
+                method: 'PUT',
+                csrf: ctx.platformCsrf,
+                body: {
+                    maintenance: controls.maintenance.checked,
+                    maintenanceNotice: controls.maintenanceNotice.value.trim(),
+                    announcement: controls.announcement.value.trim(),
+                },
+            });
+            ctx.refresh();
+        });
+        maintenanceForm.field({
+            key: 'maintenance',
+            label: 'Maintenance · refuse shop writes',
+            type: 'checkbox',
+            value: settings.maintenance === true,
+        });
+        maintenanceForm.field({
+            key: 'maintenanceNotice',
+            label: 'Maintenance notice',
+            value: settings.maintenanceNotice,
+            placeholder: 'System maintenance · writes paused',
+        });
+        maintenanceForm.field({
+            key: 'announcement',
+            label: 'Announcement',
+            value: settings.announcement,
+            placeholder: 'Tax filing closes Friday',
+        });
+        maintenancePanel.append(maintenanceForm.details);
+        screen.append(maintenancePanel);
+
+        return screen;
+    }
+
     async function renderPlatformHealth(ctx) {
         const data = await platformApi('/health');
         const screen = el('div', 'screen');
@@ -9833,6 +10179,7 @@
         'Backup': renderPlatformBackup,
         'Verification': renderPlatformVerification,
         'Mail': renderPlatformMail,
+        'Settings': renderPlatformSettings,
     };
 
     async function mount(surface, ctx) {

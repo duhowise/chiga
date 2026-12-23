@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signupBody } from './smoke-signup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
@@ -295,7 +296,7 @@ async function main() {
 
   const onboarded = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: onboarding(),
+    body: await signupBody(base, call, onboarding()),
   });
   assertEqual(onboarded.status, 201, 'onboarding status');
 

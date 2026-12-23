@@ -237,6 +237,7 @@ public sealed class CreditTermsCreateRequest
 
 public sealed class OnboardingRequest
 {
+    public string? InviteCode { get; set; }
     public string? ShopName { get; set; }
     public string? ShopCode { get; set; }
     public string? ManifestName { get; set; }
@@ -244,6 +245,8 @@ public sealed class OnboardingRequest
     public string? OwnerFirstName { get; set; }
     public string? OwnerLastName { get; set; }
     public string? OwnerLogin { get; set; }
+    public string? OwnerEmail { get; set; }
+    public string? EmailCode { get; set; }
     public string? OwnerPassword { get; set; }
     public string? OwnerPrehash { get; set; }
     public int UnitsPerBag { get; set; }
@@ -268,6 +271,30 @@ public sealed record OnboardingResponse(
     string PriceList,
     string CashAccountCode,
     string? MomoAccountCode);
+
+// Sign-up email confirmation (CHIGA-D-140): the Setup wizard asks for a code
+// before the shop opens. The pending code lives in the OPS KV namespace keyed
+// by the hash of the normalized email; only the code hash is stored.
+public sealed class OnboardingEmailRequest
+{
+    public string? Email { get; set; }
+    public string? ShopName { get; set; }
+}
+
+public sealed record OnboardingEmailResponse(
+    string Email,
+    string Masked,
+    int ExpiresInMinutes);
+
+public sealed class OnboardingEmailRecord
+{
+    public string Email { get; set; } = string.Empty;
+    public string CodeHash { get; set; } = string.Empty;
+    public string ExpiresAt { get; set; } = string.Empty;
+    public int Attempts { get; set; }
+    public string WindowStart { get; set; } = string.Empty;
+    public int SentCount { get; set; }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(SettingResponse))]
@@ -299,6 +326,8 @@ public sealed record OnboardingResponse(
 [JsonSerializable(typeof(CreditTermsCreateRequest))]
 [JsonSerializable(typeof(OnboardingRequest))]
 [JsonSerializable(typeof(OnboardingResponse))]
+[JsonSerializable(typeof(OnboardingEmailRequest))]
+[JsonSerializable(typeof(OnboardingEmailResponse))]
 public partial class ConfigurationJsonContext : JsonSerializerContext;
 
 public sealed record ProductUnitResponse(

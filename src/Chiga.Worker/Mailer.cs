@@ -186,7 +186,8 @@ internal static class Mailer
                     runtime.From,
                     new List<string> { mail.To },
                     mail.Subject,
-                    mail.Text),
+                    mail.Text,
+                    mail.Html),
                 WorkerJsonContext.Default.ResendMailRequest);
             var headers = new CfHeaders();
             headers.Set("authorization", "Bearer " + runtime.Key);

@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signupBody, signupEmailCode } from './smoke-signup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER_DIR = path.join(ROOT, 'src', 'Chiga.Worker');
@@ -263,11 +264,49 @@ async function main() {
   }
   console.log('PASS onboarding validation refusals');
 
+  // Sign-up email confirmation (CHIGA-D-140): the code route validates the
+  // address, mails a branded template code and the shop opens only with it.
+  const emailBad = await call(base, '/api/v1/public/onboarding/email', {
+    method: 'POST',
+    body: { email: 'not-an-email', shopName: 'Adom Nsuo Pure Water' },
+  });
+  assertState(emailBad, 422, 'Email · invalid', 'onboarding email invalid');
+  const emailNoCode = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: { ...validOnboarding(), ownerEmail: OWNER_LOGIN },
+  });
+  assertState(emailNoCode, 422, 'Email code · required', 'onboarding without email code');
+  const emailCode = await signupEmailCode(call, base, OWNER_LOGIN, 'Adom Nsuo Pure Water');
+  const codeMail = (await call(base, '/api/v1/public/mail-sink')).body.mails
+    .find((mail) => mail.to === OWNER_LOGIN && mail.subject === 'Chiga · Verify email');
+  assert(codeMail && codeMail.html.startsWith('<!doctype html>') && codeMail.html.includes(emailCode),
+    'sign-up code mail carries the branded template and the code');
+  const emailWrongCode = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: {
+      ...validOnboarding(),
+      ownerEmail: OWNER_LOGIN,
+      emailCode: emailCode === '000000' ? '111111' : '000000',
+    },
+  });
+  assertState(emailWrongCode, 422, 'Email code · invalid', 'onboarding wrong email code');
+  const emailBadAddress = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: { ...validOnboarding(), ownerEmail: 'not-an-email', emailCode },
+  });
+  assertState(emailBadAddress, 422, 'Setup · email invalid', 'onboarding invalid email');
+  const emailMissingAddress = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: { ...validOnboarding(), ownerEmail: '', emailCode },
+  });
+  assertState(emailMissingAddress, 422, 'Setup · email required', 'onboarding missing email');
+  console.log('PASS sign-up email confirmation refusals and code mail');
+
   // 2. A valid onboarding creates the owner, settings, sachet product/price
   // and the cash plus MoMo accounts. The same shop code is refused once.
   const created = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: validOnboarding(),
+    body: await signupBody(base, call, validOnboarding()),
   });
   assertEqual(created.status, 201, 'onboarding status');
   assertEqual(created.body.tenantId, SHOP_CODE, 'onboarding tenantId');
@@ -280,7 +319,7 @@ async function main() {
 
   const duplicate = await call(base, '/api/v1/public/onboarding', {
     method: 'POST',
-    body: validOnboarding(),
+    body: await signupBody(base, call, validOnboarding()),
   });
   assertState(duplicate, 409, 'Setup · shop code exists', 'duplicate onboarding');
   console.log('PASS public onboarding');
@@ -317,6 +356,10 @@ async function main() {
   ]) {
     assert(session.body.permissions.includes(permission), `owner missing ${permission}`);
   }
+  const ownerEmail = await call(base, `/api/v1/tenants/${SHOP_CODE}/access/email`, { session });
+  assertEqual(ownerEmail.status, 200, 'owner email state status');
+  assertEqual(ownerEmail.body.email, OWNER_LOGIN, 'owner email confirmed');
+  assertEqual(ownerEmail.body.verified, true, 'owner email verified at sign-up');
   console.log('PASS configuration auth gates');
 
   // 4. Shop settings are effective dated; a blank value is real; same-date

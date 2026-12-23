@@ -271,14 +271,23 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `POST /api/v1/tenants/:tenant/approvals/credit/:requestNo/decision` | `Dispatch.CreditOverride.Decide` + CSRF; body `{ outcome, reason }`; `approve`/`decline`, decline requires a reason, self-approval refused `422 Approval · self approval`; writes `AD-0001`-style decision and projects the load-out; malformed `400 Approval · unreadable`; repeat `409 Approval · already decided` |
 | `POST /api/v1/tenants/:tenant/approvals/variance/:tripNo/resolve` | `Settlement.Variance.Approve` + CSRF; body `{ resolution, reason, note }`; `charged`/`written_off`/`resolved`, reason required, note max 500, self-approval refused `422 Approval · self approval`; nonzero variance only `422 Variance · not required`; repeat `409 Variance · already resolved`; writes append-only decision without netting and returns `201 ApprovalDecisionResponse` |
 | `GET /api/v1/tenants/:tenant/owner/money-view?date=` | `OwnerMoneyViewResponse` — positions, production + per-run cost, money in, result and blockers; `404 Fixture · not loaded` |
-| `POST /api/v1/public/onboarding` | public new-shop setup; validates before any write, then opens the tenant DO named by the shop code and returns `201 OnboardingResponse`; malformed `400 Setup · unreadable`; validation refusals `422`; duplicate shop `409 Setup · shop code exists` |
+| `POST /api/v1/public/onboarding` | public new-shop setup; reads the platform onboarding settings (CHIGA-D-138) first — `closed` refuses `403 Shop · onboarding closed`, `invite` requires `inviteCode` matching the saved code (`422 Shop · invite code invalid`); validates before any write (`422 Setup · email required` / `Setup · email invalid` for `ownerEmail`); then checks the sign-up email code mailed by `POST /api/v1/public/onboarding/email` (`Email code · required` / `Email code · invalid` / `Email code · expired`), consuming it once and handing it back if the tenant DO refuses so a duplicate shop can be corrected; opens the tenant DO named by the shop code and returns `201 OnboardingResponse` with the owner's email recorded verified (`access.email.<userId>`); a saved `defaultPlan` other than `standard` is applied after creation; malformed `400 Setup · unreadable`; validation refusals `422`; duplicate shop `409 Setup · shop code exists`; `503 Platform · maintenance` while maintenance is on (`CHIGA-D-140`) |
+| `POST /api/v1/public/onboarding/email` | public sign-up email code; requires outbound mail (`503 Mail · not available`); body `OnboardingEmailRequest { email, shopName? }`; mails the branded `Chiga · Verify email` template to the normalized address and stores the pending code in `OPS` KV `onboarding:email:<sha256(email)>` (code hash only, 15-minute lifetime, 5 attempts, 3 sends an hour per address); `200 OnboardingEmailResponse { email, masked, expiresInMinutes }`; `422 Email · invalid`; `429 Email · too many codes`; `502 Mail · not sent`; `503 Email · not saved` (`CHIGA-D-140`) |
 | `GET /api/v1/public/tenants/:tenant/batches/:batchCode/passport` | public, no session; the read-only `BatchPassportResponse` projection (`shopCode`, `shopName`, `batchCode`, `productName`, `bestBefore`, `bestBeforeLabel`, `status` `released`/`recalled`, `statusLabel`, `releasedLabel`, `recallNo?`, `recallReason?`, `recallRaisedOnLabel?`, `actionLabel?`, `note`, `publicPath`) — no customer, rider, price or ledger field; served from the `PASSPORTS` KV cache (`passport:v1:<tenant>:<batchCode>`, TTL 300 s, header `x-passport-cache: hit` on a hit and `miss` on a re-projection); unknown or blank batch `404 Passport · not found` |
 | `GET /passport/:tenant/:batchCode` | public HTML page rendered from the same projection (no script, no sign-in, `200 text/html`, same `x-passport-cache`); unknown batch `404 Passport · not found`; `/passport` bypasses the shell |
 | `GET /api/v1/tenants/:tenant/ops/alerts` | session + one of `Overview.Read`, `Close.DayClose.Read`, `Dispatch.LoadOut.Read`, `Production.Batches.Read`; returns `OpsAlertsResponse { asOf, asOfLabel, openCount, clearCount, lastSweptAt, lastSweptLabel, rows, checks }` (`lastSweptAt` is written by the sweep to `tenant_meta`); each row carries `alertKey`, `kind`, `kindLabel` (`Bill due`, `Recall follow-up`, `Revocation expiry`, `Low stock`), `subject`, `basis`, `dueOn`, `state` (`open`/`resolved`), `stateLabel` (`Open`/`Clear`), `raisedAt`, `raisedLabel`, `resolvedAt`, `resolvedBy`; check `Check · N open + M clear = T alerts`; anonymous `401 Session · signed out`, rider `403 Access · not permitted` |
-| `POST /api/v1/ops/sessions` | platform operator sign-in; body `PlatformSignInRequest { login, password }` checked against env `PLATFORM_OPERATOR_LOGIN` / `PLATFORM_OPERATOR_PASSWORD`; returns `200 PlatformSessionResponse { login, name, csrfToken, expiresAt }` and sets `__Host-chiga_platform_session` (HttpOnly, Secure, SameSite=Lax, 12 h) whose KV record `platform:session:<sha256(token)>` lives in `OPS`; malformed `400 Platform · unreadable`; wrong credentials `401 Platform · credentials invalid`; missing env `503 Platform · not configured` |
+| `POST /api/v1/ops/sessions` | platform operator sign-in; body `PlatformSignInRequest { login, password?, prehash? }`; a named operator in `OPS` (`platform:operator:<login>`, hash `prehash-sha256$…` of the browser-stretched `chiga-platform-prehash:v1:<login>` credential) signs in with `prehash` only — a plain password never verifies a named operator and a disabled operator is refused; with no named operator row the env `PLATFORM_OPERATOR_LOGIN` / `PLATFORM_OPERATOR_PASSWORD` break-glass fallback is checked with the plain password; returns `200 PlatformSessionResponse { login, name, csrfToken, expiresAt }` and sets `__Host-chiga_platform_session` (HttpOnly, Secure, SameSite=Lax, 12 h) whose KV record `platform:session:<sha256(token)>` lives in `OPS`; malformed `400 Platform · unreadable`; wrong credentials `401 Platform · credentials invalid`; `503 Platform · not configured` only when neither the env operator nor any named operator exists (`CHIGA-D-138`) |
 | `GET /api/v1/ops/session` | platform operator session read; returns `200 PlatformSessionResponse` for the cookie session or `401 Platform · signed out` |
 | `POST /api/v1/ops/sign-out` | platform operator sign-out; CSRF required; deletes the session record and clears the cookie (`204`) or `401 Platform · signed out` / `403 Platform · not permitted` |
-| `GET /api/v1/ops/health` | platform operator session read (no shop session, no amounts or customers); `OpsHealthResponse { state, stateLabel, checkedAt, checkedAtLabel, healthTarget, cron, ssl, tenants, tenantsHealthy, openAlerts, checks, fleet, note }`; four platform checks `Worker` (a real `OPS` KV read probe: `Healthy` or `Failing` with `OPS KV unreachable`), `Cron` (`Current`/`Stale` after 26 h or `Never`), `Health check` (`Passing`/`Failing` across every registered tenant DO), `SSL certificate` (`Valid`/`Expiring` within 30 days/`Expired`/`Unknown`) read from `WATCHDOG_TLS_HOST` and `WATCHDOG_TLS_EXPIRES_ON` (`yyyy-MM-dd`); `fleet` carries four fleet checks `Backup` (`N of M fresh`, stale after 26 h), `Sweep` (`N of M swept`, stale after 26 h), `Schema` (`N pending`), `Verification` (`N of M hold` from the daily drill snapshots); overall `healthy` only when the platform and fleet checks all hold; note `External watchdog · health and SSL checks · no ledger writes` |
+| `POST /api/v1/ops/sessions/sign-out-all` | platform operator session + CSRF; deletes every `platform:session:*` record in `OPS` (`204`), so every operator session including the caller's must sign in again (`CHIGA-D-138`) |
+| `GET /api/v1/ops/settings` | platform operator session read; `PlatformSettingsResponse { onboardingMode, inviteCode, defaultPlan, plans, maintenance, maintenanceNotice, announcement, tlsHost, tlsExpiresOn, updatedAt, updatedBy }` — defaults `open`, blank invite code, `standard`, `["standard", "pro"]`, maintenance off, blank TLS (env fallback) |
+| `PUT /api/v1/ops/settings` | platform operator session + CSRF; body `PlatformSettingsRequest` (every field optional; omitted fields keep their saved value); trims text; validates onboarding mode, invite code (no whitespace, max 64), plan list (1–12 tokens), default plan (must be in the list), invite mode requires a code, single-line notices (max 200), TLS host (no whitespace) and TLS date (`yyyy-MM-dd`); `200 PlatformSettingsResponse` with `updatedAt`/`updatedBy`; refusals `Settings · unreadable`, `Settings · onboarding mode invalid`, `Settings · invite code invalid`, `Settings · plans invalid`, `Settings · plan invalid`, `Settings · notice invalid`, `Settings · host invalid`, `Settings · date invalid`, `Settings · not saved` |
+| `GET /api/v1/ops/operators` | platform operator session read; `PlatformOperatorListResponse { count, environmentOperator, operators[] }` ordered by login; row `{ login, name, active, createdAt, updatedAt, updatedBy }` — never the stored hash; `environmentOperator` says the deploy-secret fallback is configured |
+| `POST /api/v1/ops/operators` | platform operator session + CSRF; body `PlatformOperatorRequest { login, name, prehash }`; `201 PlatformOperatorRow`; login trimmed/lower-cased, must contain `@` and be 3–80 letters, digits or `@ . _ - +`; prehash must be 64 hex chars (`chiga-platform-prehash:v1:<login>`); refusals `Operator · unreadable`, `Operator · login required`, `Operator · login invalid`, `Operator · name required`, `Operator · password required`, `Operator · exists` (`409`), `Operator · not saved` |
+| `PUT /api/v1/ops/operators/:login` | platform operator session + CSRF; body `PlatformOperatorRequest` (`name?`, `prehash?`, `active?`); renames, resets the password or enables/disables; disabling and a password reset revoke that operator's sessions; refuses disabling the last active operator when no env operator is configured (`422 Operator · last one`); `200 PlatformOperatorRow`; `404 Operator · not found`; other refusals as above (`CHIGA-D-138`) |
+| `GET /api/v1/public/onboarding-policy` | public, no session; `OnboardingPolicyResponse { mode, inviteRequired }` — `mode` `open` / `invite` / `closed`; the Setup wizard reads it to ask for an invite code or show the closed card |
+| `GET /api/v1/public/platform-notice` | public, no session; `PlatformNoticeResponse { maintenance, maintenanceNotice, announcement }` — the shell renders the announcement strip to every signed-in role and the maintenance line while maintenance is on (`CHIGA-D-138`) |
+| `GET /api/v1/ops/health` | platform operator session read (no shop session, no amounts or customers); `OpsHealthResponse { state, stateLabel, checkedAt, checkedAtLabel, healthTarget, cron, ssl, tenants, tenantsHealthy, openAlerts, checks, fleet, note }`; four platform checks `Worker` (a real `OPS` KV read probe: `Healthy` or `Failing` with `OPS KV unreachable`), `Cron` (`Current`/`Stale` after 26 h or `Never`), `Health check` (`Passing`/`Failing` across every registered tenant DO), `SSL certificate` (`Valid`/`Expiring` within 30 days/`Expired`/`Unknown`) read from the platform settings `tlsHost`/`tlsExpiresOn` when set, else env `WATCHDOG_TLS_HOST` and `WATCHDOG_TLS_EXPIRES_ON` (`yyyy-MM-dd`); `fleet` carries four fleet checks `Backup` (`N of M fresh`, stale after 26 h), `Sweep` (`N of M swept`, stale after 26 h), `Schema` (`N pending`), `Verification` (`N of M hold` from the daily drill snapshots); overall `healthy` only when the platform and fleet checks all hold; note `External watchdog · health and SSL checks · no ledger writes` |
 | `GET /api/v1/ops/errors[?days=7]` | platform operator session read; aggregates every registered tenant's `GET /internal/ops/errors?days=N` (`OpsErrorsResponse { asOf, asOfLabel, days, total, rows, checks }`); `PlatformErrorsResponse { asOf, asOfLabel, days, total, tenants, rows, checks, note }`; row `tenant`, `day`, `route` (first path segment class or `client:<surface>`), `status`, `statusLabel` (`409` or `Client`), `count`, `lastAt`, `lastAtLabel`, `lastRef` (the `x-request-id` or the client kind); check `Check · N rows · M occurrences`; note `Counts only · route class · no body or person`; counts only — no payload, person or amount |
 | `GET /api/v1/ops/alerts` | platform operator session read; aggregates every registered tenant's alert rows plus platform `health_check` and `ssl_expiry` rows; `PlatformAlertsResponse { asOf, asOfLabel, openCount, clearCount, schedule, lastSweepAt, lastSweepLabel, nextSweepLabel, rows, checks, note }`; row `kind`, `kindLabel` (`Bill due`, `Recall follow-up`, `Revocation expiry`, `Verification`, `Backup stale`, `Sweep missed`, `Schema pending`, `Health check`, `SSL expiry`), `tenant`, `subject`, `basis`, `state`, `stateLabel`; a daily `verification` row per evaluated snapshot is `Clear` when the drill holds and `Open` when it fails, and `backup_stale`/`sweep_missed`/`schema_pending` rows are open findings from `OpsWatchdog.EvaluateFleet`; check `Check · N open + M clear = T alerts`; note `Queue · EVENTS · no ledger writes from cron`; no `GH¢`, minor amount or customer field |
 | `GET /api/v1/ops/tenants/:tenant/verification[?date=yyyy-MM-dd]` | platform operator session read; forwards to the tenant DO's `GET /internal/verification` and runs the day-verification drill — a fixture-loaded day keeps the fixture drill (`CHIGA-D-119`), every other tenant reads its own posted books (`CHIGA-D-129`): `CloseStore.GetDayClose`, a live dispatch summary from load-outs/settlements and `ProductionStore.ListRuns` (blank date = latest day with live activity; an explicit date with no activity → `evaluated: false`); `VerificationResponse { tenant, businessDate, evaluated, checked, failed, skipped, holds, summary, rows, source }` with `source` `fixture` or `live`; each row `{ label, value, expected, state }` with `state` `PASS` / `FAIL` / `n/a`; the same bags-check, money-check, positions/debtors, dispatch and cost-per-good-bag checks as `scripts/assert-day.py` (20 checked on the Ashaiman Tuesday fixture; a live day skips the dispatch check when there is no dispatch); no fixture day → `evaluated: false`, `summary` `no fixture day loaded for this tenant` (fixture path) or `no day loaded for this tenant` / `no live day on <date>` (live path); `404 Tenant · not found`, `503 Tenant · not reachable` |
@@ -295,7 +304,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `GET /api/v1/ops/mail` | platform operator session read; `MailSettingsResponse { mode, ready, source, from, fromSource, saved, updatedAt, updatedBy }` — `mode` `resend` / `sink` / `off`, `source` `platform` / `environment` / `sink` / `off`, `fromSource` `platform` / `environment` / `default`; the provider key is write-only and never returned |
 | `PUT /api/v1/ops/mail` | platform operator session + CSRF; body `MailSettingsRequest { from, apiKey? }`; trims both; a blank `apiKey` keeps the saved key (or relies on a deploy `RESEND_API_KEY`); `200 MailSettingsResponse` with `saved: true`, `updatedAt`, `updatedBy`; refusals `Mail · unreadable`, `Mail · sender required`, `Mail · sender invalid`, `Mail · key invalid`, `Mail · key required`, `Mail · not saved`; the key is never echoed (`CHIGA-D-136`) |
 | `DELETE /api/v1/ops/mail` | platform operator session + CSRF; removes the saved settings so delivery falls back to deploy variables or the dev sink; `200 MailSettingsResponse`; `Mail · not cleared` |
-| `POST /api/v1/ops/mail/test` | platform operator session + CSRF; body `MailTestRequest { to }`; sends one `Chiga · Test email` with the effective settings; `200 MailTestResponse { to, mode, sent: true }`; off `503 Mail · not available`; provider refused `502 Mail · not sent`; `Mail · recipient required` / `Mail · recipient invalid` / `Mail · unreadable` |
+| `POST /api/v1/ops/mail/test` | platform operator session + CSRF; body `MailTestRequest { to }`; sends one `Chiga · Test email` branded template (`AccessMail.Test`, sender in the body) with the effective settings; `200 MailTestResponse { to, mode, sent: true }`; off `503 Mail · not available`; provider refused `502 Mail · not sent`; `Mail · recipient required` / `Mail · recipient invalid` / `Mail · unreadable` |
 | `GET /api/v1/tenants/:tenant/configuration/settings` | `Configuration.Settings.Read`; returns `{ items: SettingResponse[] }` ordered by key and effective date |
 | `GET /api/v1/tenants/:tenant/configuration/settings/:key[?as_of=yyyy-MM-dd]` | `Configuration.Settings.Read`; row in force at `as_of` (today when omitted); `404 Settings · not found` when none is in force |
 | `PUT /api/v1/tenants/:tenant/configuration/settings/:key` | `Configuration.Settings.Write` + CSRF; body `{ value, effectiveFrom }`; `200 SettingResponse`; same key + date corrects the row in place; blank value is valid |
@@ -359,7 +368,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `POST /api/v1/tenants/:tenant/access/email/verify` | authenticated + CSRF; `{code}`; `200` state with `verified: true` and an audit row `access_email`; wrong `422 Email code · invalid` (five misses clear the code); expired `422 Email code · expired` |
 | `POST /api/v1/tenants/:tenant/access/password/forgot` | signed out; `{login}`; always `200 {accepted: true}` — for a registered active user with a verified email it mails a 6-digit code (15 min, 3 an hour); no transport `503 Mail · not available` |
 | `POST /api/v1/tenants/:tenant/access/password/reset` | signed out; `{login, code, password}` or `{login, code, prehash}`; sets the new credential, revokes every session for the user, clears sign-in lockout, writes an audit row `access_reset`, `200 {reset: true}`; wrong `422 Reset code · invalid`, expired `422 Reset code · expired`, `400 Access · refused` when no credential is sent |
-| `GET /api/v1/public/mail-sink` | dev only (`CHIGA_MAIL_SINK=true` and no `RESEND_API_KEY`); newest-first `{mails: [{to, subject, text}]}` from the OPS KV sink; `404` otherwise |
+| `GET /api/v1/public/mail-sink` | dev only (`CHIGA_MAIL_SINK=true` and no `RESEND_API_KEY`); newest-first `{mails: [{to, subject, text, html}]}` from the OPS KV sink; `404` otherwise |
 
 `Cron` writes only the R2 heartbeat and no tenant ledger rows. The queue consumer
 appends only the addressed tenant's own `audit_events`; any other tenant is
@@ -429,6 +438,18 @@ With mail off, `GET .../access/email` still answers with
 `POST .../access/email` for an address already verified sends no second mail;
 a reset revokes every session for the user and clears the sign-in lockout.
 
+**Branded mail templates (CHIGA-D-139):** every outbound message is built by
+`AccessMail` as `AccessMailMessage { to, subject, text, html }`: a branded,
+table-based HTML template (Chiga wordmark, shop name, heading, the 6-digit code
+in a bordered block, expiry note, footer) plus the same content as plain text
+for feature-phone and text-only clients. The templates carry no link, image or
+button, so a fishing mail cannot copy a branded action, and the code never
+appears in the subject line. `Mailer` posts both `text` and `html` to Resend;
+the dev sink stores both fields so smokes can assert the template. Verify
+(`Chiga · Verify email`), reset (`Chiga · Reset password`) and the platform
+test (`Chiga · Test email`, sender in the body) share the same layout; dynamic
+text (shop name, login, sender) is HTML-escaped.
+
 **Scope note:** the W0-02 foundation routes (`health`, `backup`, `restore`,
 `meta`, `events`, `connect`) and the W0-05 fixture/acceptance routes
 (`fixture/load`, `close/day-close`, `dispatch/summary`, the fixture fallback on
@@ -444,6 +465,9 @@ unset (`--var CHIGA_FIXTURE_LOAD:false`). The W6-02/W6-03/W6-04 platform ops rou
 `POST /api/v1/ops/backup/:tenant/import`,
 `GET /api/v1/ops/mail`, `PUT /api/v1/ops/mail`, `DELETE /api/v1/ops/mail`,
 `POST /api/v1/ops/mail/test`,
+`GET /api/v1/ops/settings`, `PUT /api/v1/ops/settings`,
+`GET /api/v1/ops/operators`, `POST /api/v1/ops/operators`,
+`PUT /api/v1/ops/operators/:login`, `POST /api/v1/ops/sessions/sign-out-all`,
 `GET /api/v1/ops/tenants/:tenant/verification`) and the
 tenant `POST /backup` / `POST /restore` routes are gated by the W6-10 platform
 operator session (`__Host-chiga_platform_session`, OPS KV records
@@ -455,6 +479,14 @@ operator session (`__Host-chiga_platform_session`, OPS KV records
 `PLATFORM_OPERATOR_LOGIN=platform@chiga.local`,
 `PLATFORM_OPERATOR_PASSWORD=platform-local-2026`,
 `PLATFORM_OPERATOR_NAME=Platform Operator`; production must override them.
+Named operators stored in `OPS` (`platform:operator:<login>`) sign in with the
+browser-stretched prehash (`chiga-platform-prehash:v1:<login>`) and replace the
+deploy-secret fallback; the env operator stays a break-glass sign-in until
+removed (CHIGA-D-138). While the platform settings switch `maintenance` is on,
+every non-read request under `/api/v1/tenants/*` and
+`POST /api/v1/public/onboarding` answers `503 Platform · maintenance` before
+routing, while reads, the public policy/notice routes and the platform ops
+routes stay open so the operator can lift it.
 Production may additionally set `RESEND_API_KEY` and `MAIL_FROM` (Worker
 secrets); the platform operator can also save the provider key and sender
 from the platform `Mail` screen (`PUT /api/v1/ops/mail`), which takes priority
@@ -473,9 +505,14 @@ intentionally anonymous and only succeeds for a tenant with no owner yet.
 `POST /api/v1/public/onboarding` is the anonymous first-run setup endpoint. It
 accepts the four-frame setup body (`shopName`, `shopCode`, `manifestName`,
 `paymentInstruction`, `ownerFirstName`, `ownerLastName`, `ownerLogin`,
-`ownerPassword`, `unitsPerBag`, `sachetVolumeMl`, `shelfLifeDays`, `productSku`,
-`productName`, `bagPriceMinor`, `currency`, `cashAccountName`,
-`momoWalletName`, `momoMsisdn`, `momoFloatTargetMinor`). Validation in
+`ownerEmail`, `emailCode`, `ownerPassword`, `unitsPerBag`, `sachetVolumeMl`,
+`shelfLifeDays`, `productSku`, `productName`, `bagPriceMinor`, `currency`,
+`cashAccountName`, `momoWalletName`, `momoMsisdn`, `momoFloatTargetMinor`,
+optional `inviteCode`).
+Before `SetupStore.Validate`, the Worker reads the platform onboarding settings
+(CHIGA-D-138): `closed` answers `403 Shop · onboarding closed`; `invite` compares
+`inviteCode` (case-insensitive) with the saved code and answers
+`422 Shop · invite code invalid` on a mismatch. Validation in
 `SetupStore.Validate` runs in the Worker before the DO stub is obtained and then
 before `ApplyPending` / any write, so a refused request leaves neither a schema
 nor a partial shop behind:
@@ -496,12 +533,22 @@ nor a partial shop behind:
   `sachetVolumeMl > 0` (`Setup · ml per sachet invalid`), `shelfLifeDays > 0`
   (`Setup · shelf life invalid`), `bagPriceMinor > 0` (`Setup · bag price
   invalid`), `momoFloatTargetMinor ≥ 0` (`Setup · float target invalid`);
+- sign-up email (CHIGA-D-140): `ownerEmail` is required and normalized like an
+  access email (`Setup · email required` when blank, `Setup · email invalid`
+  when malformed), and `emailCode` must match the pending code mailed by
+  `POST /api/v1/public/onboarding/email` (`Email code · required`,
+  `Email code · invalid` after 5 wrong attempts, `Email code · expired` after
+  15 minutes); the code is single-use and restored when the tenant DO refuses
+  (for example `409 Setup · shop code exists`), and the created owner's address
+  is stored as verified (`access.email.<userId>`), so password reset works at
+  once;
 - malformed JSON → `400 Setup · unreadable`; field length overflow →
   `422 Setup · field too long`.
 
 A valid onboarding bootstraps the owner through `AccessStore.BootstrapOwner`
 (owner role and the five default bundles; 53 owner grants including settings and
-retention read/write), seeds effective-today `shop.name`, `shop.manifest_name`
+retention read/write) and records the confirmed sign-up email as verified
+through `AccessStore.ConfirmEmail`, seeds effective-today `shop.name`, `shop.manifest_name`
 and optional `shop.payment_instruction` settings, sets `tenant_meta.name`, adds
 the `sachet`/`bag` product line (`units_per_sellable`, `unit_volume_ml`,
 returnable 0), the product (`volume_ml = unitsPerBag × sachetVolumeMl`,
@@ -2736,7 +2783,10 @@ unchanged.
 `manifest.webmanifest` and `icons/` (192 and 512 PNG plus Apple touch icon).
 `app.js` boots the session/login/rail flow and `screens.js` renders the
 API-backed product screens; `/login` shows frame 58 and `/setup` shows the
-four-step onboarding wizard.
+four-step onboarding wizard. Step 2 (`Owner`) asks for `First name`, `Last name`,
+`Phone or email`, `Email`, `Email code` with a `Send code` button
+(`POST /api/v1/public/onboarding/email`) and `Password`; an email-code or
+owner-email refusal returns the wizard to step 2 (CHIGA-D-140).
 `Worker.FetchAsync` sends every non-bypass `GET`/`HEAD` to the ASSETS binding:
 
 | Path | Answer |
@@ -2781,6 +2831,15 @@ activate, claims its windows, and navigates open signed-out access windows
 signed-in windows show `Update available` and only the operator's `Reload`
 reloads on `controllerchange` (CHIGA-D-135). No ledger data is embedded in the
 shell.
+
+The platform rail carries `Tenants`, `Alerts`, `Errors`, `Health`, `Telemetry`,
+`Backup`, `Verification`, `Mail` and `Settings` (CHIGA-D-136 · CHIGA-D-138).
+`app.js` reads `GET /api/v1/public/platform-notice` at bootstrap and prepends a
+`.platform-notice` strip above every shell: the announcement text when set and
+the maintenance line while maintenance is on. `/setup` reads
+`GET /api/v1/public/onboarding-policy`: in `invite` mode step 1 adds an
+`Invite code` field; in `closed` mode the wizard shows one `New shop · closed`
+card with an `Access` button instead of the step form (CHIGA-D-138).
 
 ### Compact shell · phone-first layout (CHIGA-D-122 · CHIGA-D-124 · CHIGA-D-127)
 

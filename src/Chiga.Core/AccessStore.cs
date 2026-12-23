@@ -396,6 +396,34 @@ public sealed class AccessStore
         return ToEmailSnapshot(verified);
     }
 
+    // Records an address confirmed during sign-up (CHIGA-D-140) as the user's
+    // verified email, so password reset works without a second code.
+    public AccessEmailSnapshot ConfirmEmail(long userId, string? email)
+    {
+        EnsureReady();
+        var normalizedEmail = NormalizeEmail(email)
+            ?? throw new AccessRefusalException(400, "Email · invalid");
+        var record = ReadEmailRecord(userId);
+        var verified = record with
+        {
+            Email = normalizedEmail,
+            VerifiedAt = _clock().ToString("O"),
+            PendingHash = null,
+            PendingExpiresAt = null,
+            Attempts = 0,
+        };
+        WriteEmailRecord(userId, verified);
+        var user = FindUserById(userId);
+        new AuditTrailStore(_db, _clock).Append(
+            user?.Name ?? "User",
+            "Access",
+            "Email verified",
+            verified.Email ?? string.Empty,
+            null,
+            "access_email");
+        return ToEmailSnapshot(verified);
+    }
+
     public AccessResetIssued? RequestPasswordReset(string? login)
     {
         EnsureReady();
@@ -803,7 +831,7 @@ public sealed class AccessStore
     private static DateTimeOffset? ParseTimeOrNull(string? text)
         => text is not null && TryParseTime(text, out var value) ? value : null;
 
-    private static string? NormalizeEmail(string? email)
+    public static string? NormalizeEmail(string? email)
     {
         var value = (email ?? string.Empty).Trim().ToLowerInvariant();
         if (value.Length < 6 || value.Length > 254)
@@ -856,7 +884,7 @@ public sealed class AccessStore
         return value;
     }
 
-    private static string MaskEmail(string email)
+    public static string MaskEmail(string email)
     {
         var at = email.IndexOf('@');
         return at <= 0 ? "***" : email[..1] + "***" + email[at..];
