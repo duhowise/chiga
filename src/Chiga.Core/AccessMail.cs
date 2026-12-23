@@ -15,6 +15,7 @@ public static class AccessMail
     public const string VerifySubject = "Chiga · Verify email";
     public const string ResetSubject = "Chiga · Reset password";
     public const string TestSubject = "Chiga · Test email";
+    public const string SetupFollowUpSubject = "Chiga · Finish setup";
 
     public static AccessMailMessage Verify(string shopName, string email, string code)
     {
@@ -107,6 +108,43 @@ public static class AccessMail
                 footnotes: new[]
                 {
                     "If you did not expect this message, the platform operator sent it from the Mail screen.",
+                }));
+    }
+
+    public static AccessMailMessage SetupFollowUp(string shopName, string email)
+    {
+        var shop = Clean(shopName);
+        var context = shop.Length == 0 ? "Chiga" : shop;
+        var address = Clean(email);
+        return new(
+            email,
+            SetupFollowUpSubject,
+            Body(shopName)
+            + "\n\n"
+            + "Your shop setup on Chiga was started for " + address + " and not finished.\n"
+            + "Open Chiga Setup and send a new email code to this address to finish the four steps.\n"
+            + "If you did not start a shop setup, ignore this email.\n",
+            Layout(
+                title: "Finish setup",
+                preheader: "Your Chiga shop setup was started and not finished",
+                shop: shop,
+                heading: "Finish setup",
+                paragraphs: new[]
+                {
+                    "A shop setup on " + context + " was started for " + address + " and not finished.",
+                    "Open Chiga Setup, send a new email code to this address and finish the four steps: shop, owner, sachet line and money.",
+                },
+                code: null,
+                codeNote: null,
+                details: new[]
+                {
+                    ("Shop", context),
+                    ("Email", address),
+                    ("Status", "Setup not finished"),
+                },
+                footnotes: new[]
+                {
+                    "If you did not start a shop setup, ignore this email. No shop is opened until the wizard is finished.",
                 }));
     }
 

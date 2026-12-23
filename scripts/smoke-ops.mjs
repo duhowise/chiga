@@ -1417,6 +1417,82 @@ async function main() {
   assertEqual(healthRestored.body.ssl.state, 'valid', 'health ssl valid after restore');
   console.log('PASS monitoring certificate setting overrides env and hands back');
 
+  // Abandoned setup attempts (CHIGA-D-142): a code request that never opens
+  // a shop stays on the platform list with the address masked, a follow-up
+  // goes out at most once a day, and opening the shop clears the attempt.
+  const attemptEmail = 'abandoned@adomops.gh';
+  const attemptShop = 'Adom Abandoned Water';
+  const attemptRequest = await call(base, '/api/v1/public/onboarding/email', {
+    method: 'POST',
+    body: { email: attemptEmail, shopName: attemptShop },
+  });
+  assertEqual(attemptRequest.status, 200, 'attempt email request status');
+  const attemptsAnon = await call(base, '/api/v1/ops/signup-attempts');
+  assertState(attemptsAnon, 401, 'Platform · signed out', 'setup attempts anonymous');
+  const attempts = await call(base, '/api/v1/ops/signup-attempts', { session: platformAfter });
+  assertEqual(attempts.status, 200, 'setup attempts status');
+  const attempt = (attempts.body.attempts ?? []).find((row) => row.maskedEmail === 'a***@adomops.gh');
+  assert(attempt, 'abandoned setup attempt missing from the list');
+  assertEqual(attempt.shopName, attemptShop, 'attempt shop name');
+  assertEqual(attempt.codeSends, 1, 'attempt code sends');
+  assertEqual(attempt.stateLabel, 'Waiting', 'attempt state');
+  assertEqual(attempt.canFollowUp, true, 'attempt can be followed up');
+  assertEqual(attempt.firstSeenAt, attempt.lastCodeAt, 'attempt first seen equals last code');
+  assert(!attempts.text.includes(attemptEmail), 'attempt list must mask the email address');
+
+  const followUpNoCsrf = await call(base, `/api/v1/ops/signup-attempts/${attempt.id}/follow-up`, {
+    method: 'POST',
+    session: platformAfter,
+  });
+  assertState(followUpNoCsrf, 403, 'Platform · not permitted', 'follow-up without csrf');
+  const followUp = await call(base, `/api/v1/ops/signup-attempts/${attempt.id}/follow-up`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+  });
+  assertEqual(followUp.status, 200, 'follow-up status');
+  assertEqual(followUp.body.followUpCount, 1, 'follow-up count');
+  assertEqual(followUp.body.canFollowUp, false, 'follow-up cooldown');
+  const attemptSink = await call(base, '/api/v1/public/mail-sink');
+  const followUpMail = (attemptSink.body.mails ?? []).find((mail) => mail.subject === 'Chiga · Finish setup');
+  assert(followUpMail, 'follow-up mail missing from the dev sink');
+  assertEqual(followUpMail.to, attemptEmail, 'follow-up recipient');
+  assert(followUpMail.text.includes(attemptShop), 'follow-up text names the shop');
+  assert(followUpMail.html.includes(attemptShop), 'follow-up html names the shop');
+  assert(!followUpMail.html.includes('href='), 'follow-up html carries no link');
+  assert(!followUpMail.html.includes('<script'), 'follow-up html carries no script');
+  const followUpRepeat = await call(base, `/api/v1/ops/signup-attempts/${attempt.id}/follow-up`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+  });
+  assertState(followUpRepeat, 409, 'Attempt · followed up', 'follow-up cooldown refusal');
+  const followUpMissing = await call(base, '/api/v1/ops/signup-attempts/no-such-attempt/follow-up', {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+  });
+  assertState(followUpMissing, 404, 'Attempt · not found', 'follow-up missing attempt');
+
+  const attemptShopBody = await signupBody(base, call, {
+    ...onboarding(),
+    shopName: attemptShop,
+    shopCode: 'adom-abandoned',
+    manifestName: 'Adom Abandoned',
+    ownerLogin: 'owner@adomabandoned.gh',
+    ownerEmail: attemptEmail,
+  });
+  const attemptShopCreated = await call(base, '/api/v1/public/onboarding', {
+    method: 'POST',
+    body: attemptShopBody,
+  });
+  assertEqual(attemptShopCreated.status, 201, 'abandoned shop opens status');
+  const attemptsAfter = await call(base, '/api/v1/ops/signup-attempts', { session: platformAfter });
+  assertEqual(attemptsAfter.status, 200, 'setup attempts after status');
+  assert(!(attemptsAfter.body.attempts ?? []).some((row) => row.maskedEmail === 'a***@adomops.gh'),
+    'completed shop must clear its setup attempt');
+  console.log('PASS setup attempts · masked list · one follow-up a day · cleared on shop open');
+
   const tenantHealth = await call(base, tenantRoute('/health'));
   assertEqual(tenantHealth.status, 200, 'tenant health status');
   assertEqual(tenantHealth.body.schema.applied, 29, 'tenant health schema applied');

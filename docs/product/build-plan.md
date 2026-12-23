@@ -638,3 +638,323 @@ jsdom screen tests); `run-acceptance` 35 checks; `design-gate` and
 `parity-audit` PASS; `sh scripts/ci.sh all` → `all gates green` (41 gates, failed: none — build 0 warnings, format, 170 tests, design 651 identities / 137 frames, copy 1258 · 133 · 0, parity 137 frames · 1346 verdict rows, ui 291 routes + 20 jsdom tests, acceptance 35 checks, payroll/extensions/consignment/reporting and all existing smokes);
 `preflight-deploy.py` reports the 3 real provisioning blockers with a 40.9 MiB
 / 3.99 MiB gzip bundle.
+
+---
+
+# Back-office operations queue (BO-01–BO-09)
+
+Created 2026-12-23 from the research and design in
+`docs/product/back-office-operations.md` (CHIGA-D-141). The queue starts only
+after gate **BO-G0** is accepted. Rows execute in order; each row is a job
+sheet and is not done until its success command is observed.
+
+Design frames: `designs/backoffice/chiga-backoffice.figcraft`
+(`designs/backoffice/build.py`, 9 frames, renders in
+`designs/backoffice/renders/`, CHIGA-D-143). Each slice refines the frame that
+names its screen. Screen labels are the trade's words (`Due list`, `Shops`,
+`Shop setup`, `Shop bills`, `Shop queries`, `Service issues`, `Data rights`,
+`Audit trail`, `Platform settings`); route paths, table names and JSON keys
+keep the code spelling (`/cases`, `/billing`, `platform_invoices`, …), as the
+glossary in design §6 records.
+
+No row reads a shop amount, cost, customer or rider name; no row posts to a
+shop ledger; no row adds a plan gate on day close, recall notices, the public
+passport, the credit gate, the audit trail, export or the retention register.
+
+| Row | Slice | Depends | Success (one command) |
+| --- | --- | --- | --- |
+| BO-01 · Operator roles, platform audit trail, approvals and settings versions | Roles, capability map, platform audit trail ledger, approvals, effective-dated settings versions | — | `node scripts/smoke-ops.mjs` (role matrix, audit rows, approval refusals, settings history) |
+| BO-02 · Shop states and the shop register | Six shop states, transitions, shop strip, shop detail | BO-01 | `node scripts/smoke-ops.mjs` (shop states, 403 refusals, passport 200 while suspended) |
+| BO-03 · Shop queries | `SC-0001` ledger, reply targets, messages, metrics | BO-01 | `node scripts/smoke-cases.mjs` |
+| BO-04 · Shop setup pipeline and invite codes | Stages, invite ledger, checklist mail | BO-01 | `node scripts/smoke-ops.mjs` + `node scripts/smoke-configuration.mjs` |
+| BO-05 · Shop bills, payments and reminders | Plan amounts, `SB-0001`, `SP-0001`, promises, reminders | BO-02 | `node scripts/smoke-billing.mjs` |
+| BO-06 · Service issues, public status and notices | `INC-0001`, severities, `/status`, postmortem | BO-01 | `node scripts/smoke-incidents.mjs` |
+| BO-07 · Data rights and offboarding | `DR-0001` register, cancellation checklist | BO-02, BO-05 | `node scripts/smoke-data-requests.mjs` |
+| BO-08 · Access review, metrics and runbook | Review snapshots, metric cards, runbook procedures | BO-01–BO-07 | `sh scripts/ci.sh all` green |
+| BO-09 · Due list and recurring items | `Due list` projection, role filter, recurring items from the audit trail | BO-01–BO-07 | `node scripts/smoke-tasks.mjs` |
+
+## BO-01 · Operator roles, platform audit trail, approvals and settings versions
+
+- **Trigger:** every `/api/v1/ops/*` route accepts any active operator; there
+  is no role on the operator record, no platform-side audit ledger and no
+  second-operator step for destructive actions; every platform setting sits
+  in one mutable `ops:platform:settings` blob with no history, effective dates
+  or per-key ownership.
+- **Evidence:** design §5.1, §5.8, §5.10, §7.1, §7.2, §7.4;
+  `src/Chiga.Core/PlatformSettingsDtos.cs` (`PlatformOperatorRecord`,
+  `PlatformOperatorRow`), `Worker.cs` (`GuardedOpsAsync`,
+  `PlatformSignInAsync`, `ReadPlatformSettingsAsync`,
+  `SaveOpsSettingsAsync`), `screens.js` (`renderPlatformSettings` Operators
+  section), `tests/Chiga.Tests/PrehashAuthTests.cs`,
+  `tests/ui/screens-platform.test.mjs`, `scripts/smoke-ops.mjs`.
+- **Permitted actions:** `PlatformSettingsDtos.cs`; new
+  `PlatformStoreDtos.cs`/`PlatformStore.cs` and migration SQL;
+  `src/Chiga.Worker/PlatformDurableObject.cs`; `Worker.cs` (binding, capability
+  check, `GET /api/v1/ops/audit`, `POST /api/v1/ops/approvals`,
+  `POST /api/v1/ops/approvals/:no/decide`, role on operator create/update,
+  `Operator · last owner`, `platform_setting_versions`,
+  `PUT /api/v1/ops/settings/:key`, `GET /api/v1/ops/settings/history`,
+  `as_of` on the settings read, one-time migration of the
+  `ops:platform:settings` blob); `wrangler.jsonc` and
+  `scripts/render-wrangler-production.py`; `screens.js`/`app.js` (`Audit
+  trail` rail item, `renderPlatformAudit`, role select and last sign-in in
+  Operators, `Changed` line per `Platform settings` section, settings
+  history); `app.css`; tests;
+  `scripts/smoke-ops.mjs`; `worker-contract.md`; `production-runbook.md`;
+  this plan; `decision-log.md`.
+- **Success:** `node scripts/smoke-ops.mjs` passes the role matrix (support
+  403 `Access · not permitted` on settings write, billing 403 on backup,
+  engineer 403 on operators, owner 200), an `operator.create` audit row with
+  actor and role, `Approval · self approval` on a same-login decision,
+  `Approval · expired` after 30 minutes, one approval reference used once,
+  and the settings versions: a section save appends one version per changed
+  key, the same key and date without a reason refuses `Settings · reason
+  required`, `?as_of=` reads the old value, `GET /api/v1/ops/settings` keeps
+  its resolved fields (policy, TLS fallback, maintenance guard unchanged) and
+  history lists the rows; `sh scripts/ci.sh test ui copy ops` green.
+- **Failure hand-off:** Water Backend Reviewer for contract gaps; a broken
+  gate goes back to the Water Backend Coder; scope changes escalate to the
+  orchestrator.
+- **Never:** no operator impersonation; no shop ledger read; no audit row
+  update or delete; no self-approval; no disabling or demoting the last active
+  owner; no approval bypass without a stored approved record; no setting
+  version updated or deleted; no secret in a version read; no future-dated
+  `notice.maintenance`.
+
+## BO-02 · Shop states and the shop register
+
+- **Trigger:** shop state is the `suspended` boolean; `TenantDurableObject`
+  refuses every tenant route except `/internal/*` and `/health` while
+  suspended — the public passport included; the register has no created date,
+  owner contact or audit trail.
+- **Evidence:** design §5.2, §6.1, §7.3, §7.4; `TenantStore.cs` (`GetAdmin`,
+  `UpdateAdmin`, `IsSuspended`), `TenantDurableObject.cs` (suspension gate),
+  `PlatformTenantRow`, `renderPlatformTenants`/`openPlatformTenant`,
+  `scripts/smoke-ops.mjs`, `scripts/smoke-backup-admin.mjs`,
+  `scripts/smoke-passport.mjs`, `scripts/smoke-tenant-do.mjs`.
+- **Permitted actions:** `TenantDtos.cs`, `TenantStore.cs`,
+  `TenantDurableObject.cs` (lifecycle gate, `/internal/platform/lifecycle`,
+  `/internal/status`, `/internal/platform/tenant` additions),
+  `SetupStore.cs` (`tenant.created_at`, `tenant.owner.user_id`), `Worker.cs`
+  (lifecycle routes, `GET /api/v1/tenants/:tenant/status`), `PlatformStore`
+  lifecycle events, `screens.js` (`renderPlatformTenants` detail sections and
+  actions, shop status strip in `app.js`, `app.css`), tests, smokes, docs.
+- **Success:** `node scripts/smoke-ops.mjs` proves `active → grace →
+  restricted → suspended → active` with `403 Shop · restricted` on a write,
+  a read and `backup/export` open in restricted and suspended,
+  `GET /api/v1/public/tenants/:tenant/batches/:batchCode/passport` 200 while
+  suspended, the shop `audit_trail` row `Platform admin · Shop state`, and
+  `Approval · required` on suspend without a reference;
+  `sh scripts/ci.sh test ui copy ops passport` green.
+- **Failure hand-off:** Water Backend Reviewer; a gate failure back to the
+  Water Backend Coder; shop-state semantic disputes escalate to the
+  orchestrator.
+- **Never:** no shop state deletes or edits ledger rows; no read or
+  export block; no automatic restriction, suspension or close without the
+  documented actor (cron only enters grace and closes after the notified
+  `closeOn`); the public passport is never refused by shop state; no shop
+  amounts in the shop register.
+
+## BO-03 · Shop queries
+
+- **Trigger:** there is no query ledger, so a shop question cannot be recorded,
+  assigned, answered or measured.
+- **Evidence:** design §5.3, §5.9, §6.4, §7.1, §7.4; new `PLATFORM` DO tables
+  `platform_cases`, `platform_case_messages`; new `Shop queries` rail item and
+  `renderPlatformQueries`; `AccessMail` notification layout.
+- **Permitted actions:** `PlatformStore` query tables and triggers,
+  `AccessMail.QueryUpdate`, `Worker.cs` query routes, `screens.js`
+  (`Shop queries`, `renderPlatformQueries`, `New query`), `app.js` rail group,
+  `tests/ui`, new `scripts/smoke-cases.mjs` (`smoke-cases` gate in
+  `scripts/ci.sh` and `.github/workflows/ci.yml`), docs.
+- **Success:** `node scripts/smoke-cases.mjs` creates `SC-0001` as `support`,
+  refuses `Query · subject required`, records an internal note that does not
+  mail, sends a shop reply that appears in the dev sink as
+  `Chiga · Query update · SC-0001` with the masked recipient in
+  `platform_notifications`, sets the first reply due from urgency, resolves
+  with a resolution, reopens, refuses a `billing` write with `403 Access · not
+  permitted`, and ties `Check · 3 Open + 1 Waiting = 4 queries`;
+  `sh scripts/ci.sh all` green with the new gate.
+- **Failure hand-off:** Water Backend Reviewer for the ledger and mail; Water
+  Frontend Reviewer for the screen.
+- **Never:** no shop ledger amounts, customers or riders in a query or mail;
+  no inbound mail parsing; no query changing a shop ledger or day close; no
+  resolution without a resolution word; no deleted messages.
+
+## BO-04 · Shop setup pipeline, invite codes and checklist mail
+
+- **Trigger:** an operator cannot see which shops are stuck mid-setup; the
+  invite policy has one shared code; there is no checklist mail.
+- **Already landed:** the setup attempt ledger and the `Chiga · Finish setup`
+  follow-up (`CHIGA-D-142`) in the `Setup attempts` panel on the `Shops`
+  screen; BO-04 adds the shop stage pipeline, the invite ledger and the
+  checklist mail and links completed attempts to the created shop.
+- **Evidence:** design §5.4, §6.2, §7.3, §7.4; opening-balance lock facts,
+  `SetupStore.Onboard`, `renderPlatformSettings` setup panel, `/setup`
+  (`screens.js`), `scripts/smoke-configuration.mjs` sign-up section.
+- **Permitted actions:** tenant `GET /internal/onboarding` (counts and states
+  only), `PlatformStore` invite tables, `Worker.cs` setup and invite routes,
+  `/api/v1/public/onboarding` invite consumption,
+  `AccessMail.SetupChecklist`, `screens.js` (`renderPlatformSetup`,
+  `Setup` invite code), `app.js` rail group, tests,
+  `scripts/smoke-configuration.mjs`, `scripts/smoke-ops.mjs`, docs.
+- **Success:** `node scripts/smoke-ops.mjs` passes the pipeline read with
+  stages `Opening` → `First run` → `First trip` → `First close` →
+  `Routine` derived from counts, the `Send checklist` mail in the sink and
+  the invite ledger (`Unused` → `Used`, `Revoke` refused after use);
+  `node scripts/smoke-configuration.mjs` passes `invite` mode with a ledger
+  code and the settings code both accepted;
+  `sh scripts/ci.sh test ui copy ops configuration` green.
+- **Failure hand-off:** Water Backend Reviewer; a setup-wizard gate failure
+  to the Water Frontend Coder.
+- **Never:** no `runsCount` weight, amount or customer in the pipeline; no
+  invite code shown after revoke; no auto-sending a checklist without an
+  operator click; no creating shop records from the platform.
+
+## BO-05 · Shop bills, payments and reminders
+
+- **Trigger:** `plan` is a free-text string with no amount; there is no
+  shop bill, payment, grace period or reminder, so an overdue shop cannot be
+  tracked or restricted under a record.
+- **Evidence:** design §5.5, §6.3, §7.2, §7.4, §7.5;
+  `PlatformSettingsRecord.Plans`, `TenantStore.UpdateAdmin` plan edit,
+  `PlatformStore` shop-bill tables, `AccessMail` templates, `screens.js`
+  `renderPlatformBills`.
+- **Permitted actions:** plan catalogue and shop-bill settings in
+  `PlatformSettingsDtos.cs`; `PlatformStore` shop-bill, payment and promise
+  tables; `AccessMail` shop-bill, reminder, payment and account templates;
+  `Worker.cs` billing routes, shop plan validation, cron billing sweep;
+  `screens.js` (`Shop bills`, shop-bills panel), `app.js`, tests, new
+  `scripts/smoke-billing.mjs` (`billing` gate), docs.
+- **Success:** `node scripts/smoke-billing.mjs` issues `SB-0001` for a plan
+  amount, refuses `Shop bill · plan amount required` for an amount-less plan,
+  records `SP-0001` as `billing`, refuses same-operator confirm `Payment ·
+  confirm same operator`, confirms as `owner` to `Paid` and `active`,
+  refuses over-payment, accepts a partial payment (`Part paid`), sends
+  reminders once per step to the dev sink, moves an overdue bill into the
+  `Grace period`, refuses `Restrict shop` before the grace period ends,
+  requires an approval for `Suspend`; `sh scripts/ci.sh all` green with the
+  new gate.
+- **Failure hand-off:** Water Backend Reviewer; financial-rule disputes
+  escalate to the orchestrator.
+- **Never:** no card data, stored payment method or auto-debit; no automatic
+  restrict or suspend; no payment or bill delete; no plan gate on day
+  close, recall notices, the public passport, the credit gate, the audit
+  trail, export or retention; no shop ledger postings.
+
+## BO-06 · Service issues, public status and notices
+
+- **Trigger:** only a manual maintenance switch and announcement exist; there
+  is no service-issue record, severity, public status page or postmortem.
+- **Evidence:** design §5.6, §6.5, §6.10, §7.4;
+  `PlatformSettingsRecord.Maintenance/MaintenanceNotice/Announcement`,
+  `/api/v1/public/platform-notice`, `.platform-notice` strip in `app.js`,
+  `PassportPage` HTML as the plain-page precedent.
+- **Permitted actions:** `PlatformStore` service-issue tables; `Worker.cs`
+  service-issue routes, `GET /api/v1/public/status`, `GET /status`;
+  `StatusPage` HTML; `AccessMail.ServiceUpdate`; `screens.js`
+  (`renderPlatformIssues`, `Service issues` rail item); `app.js`; settings
+  window fields; tests; new `scripts/smoke-incidents.mjs` (`incidents` gate);
+  docs.
+- **Success:** `node scripts/smoke-incidents.mjs` opens `INC-0001` SEV2 (shown
+  as `Major`), appends a public update with notify that appears in the sink as
+  `Chiga · Service update · INC-0001` and does not carry a shop name, amount
+  or operator name, serves `/status` HTML with public text only, refuses
+  `Service issue · postmortem required` for a SEV2 `Final` postmortem until
+  cause and one owned action item exist, resolves and shows `Resolved` on the
+  status page, shows the maintenance window from settings without flipping
+  the switch; `sh scripts/ci.sh all` green with the new gate.
+- **Failure hand-off:** Water Backend Reviewer; reliability policy disputes
+  escalate to the orchestrator.
+- **Never:** no shop names, amounts or operator names on the public status
+  page or in a public update; no cron toggling maintenance; no editing a
+  published update (append only); no service-issue record touching a shop
+  ledger.
+
+## BO-07 · Data rights and offboarding
+
+- **Trigger:** there is no register for Act 843 requests and no checklist
+  behind cancellation.
+- **Evidence:** design §5.7, §6.6, §7.4; `PlatformStore` request tables;
+  tenant export and retention gate (`scripts/smoke-backup-admin.mjs`);
+  `screens.js` `renderPlatformDataRights`.
+- **Permitted actions:** `PlatformStore` data-rights tables; `Worker.cs`
+  data-rights routes and company/DPC settings; `TenantStore` cancellation
+  checklist facts; `screens.js` (`Data rights` rail item, shop cancellation
+  checklist), tests, new `scripts/smoke-data-requests.mjs`
+  (`data-requests` gate), docs.
+- **Success:** `node scripts/smoke-data-requests.mjs` creates `DR-0001` kind
+  `Access` for a shop, records authority verification, sets it `Referred`
+  with `Referred to shop` and no shop ledger data returned, creates a
+  platform request fulfilled from platform records, refuses
+  `Data rights · outcome required` on close, refuses `Cancel` with an open
+  bill or missing export delivery, passes the four-item checklist with an
+  approval and shows `Canceled · closes {date}`, keeps the passport 200 and
+  returns `Retention gate · no rows removed`; `sh scripts/ci.sh all` green
+  with the new gate.
+- **Failure hand-off:** Water Backend Reviewer; legal-policy questions
+  escalate to the orchestrator before code.
+- **Never:** no editing shop books to satisfy a correction; no erasure or
+  purge action; no ledger rows displayed in the platform; no closing a
+  request without an outcome; no shortening a retention period.
+
+## BO-08 · Access review, metrics and back-office runbook
+
+- **Trigger:** the operator list has no review trail, the shop-query and
+  shop-bill metrics are not computed, and the runbook has no back-office
+  procedures.
+- **Evidence:** design §5.8, §5.9, §6.4, §6.8; `GET /api/v1/ops/alerts`
+  aggregation; `production-runbook.md` sections; `scripts/smoke-ops.mjs`,
+  `scripts/smoke-cases.mjs`, `scripts/smoke-billing.mjs`.
+- **Permitted actions:** `PlatformStore` access-review table; `Worker.cs`
+  `POST /api/v1/ops/access-reviews` and the `access_review_due` alert row;
+  `screens.js` (`Review access` on `Platform settings`, metric cards on
+  `Shop queries`, `Shop bills`, `Shop setup`, `Service issues`);
+  `production-runbook.md` (query playbook, service-issue runbook, shop-bills
+  runbook, data-rights procedure, two-operator approval procedure); tests;
+  `scripts/smoke-ops.mjs`; docs.
+- **Success:** `node scripts/smoke-ops.mjs` records an access review snapshot
+  and raises `access_review_due` when the last review is older than 90 days;
+  `node scripts/smoke-cases.mjs` and `node scripts/smoke-billing.mjs` show
+  the metric cards with units and check lines; the runbook carries the five
+  procedures; `sh scripts/ci.sh all` green (all gates, failed: none).
+- **Failure hand-off:** Water Backend Reviewer; documentation gaps to the
+  orchestrator.
+- **Never:** no metric computed from a shop ledger amount; no access review
+  changing a role without an attributed audit row; no runbook instruction
+  that contradicts the ten domain refusals.
+
+## BO-09 · Due list and recurring items
+
+- **Trigger:** the back office has no single "what should I do next" view:
+  shop queries, approvals, shop-bill due dates, quiet shops in setup, setup
+  attempts, data-rights deadlines, postmortems and access reviews sit on
+  separate screens, and nothing puts a recurring item on the list when it
+  comes due.
+- **Evidence:** design §5.11, §6.11, §7.4; the `PlatformStore` records from
+  BO-01…BO-07 and the `platform_audit` rows for recurring items; `screens.js`
+  (`renderPlatformTenants` and the new `renderPlatformDueList`); `app.js`
+  `NAV.platform`; `scripts/smoke-ops.mjs`, `scripts/smoke-cases.mjs`,
+  `scripts/smoke-billing.mjs`.
+- **Permitted actions:** `PlatformStore`/`PlatformDtos` read projections,
+  `Worker.cs` `GET /api/v1/ops/tasks`, `screens.js` `renderPlatformDueList`
+  and the `Due list` rail item, `app.js` (`['Desk', ['Due list']]` as the first
+  platform group and the default platform screen), `app.css`, tests, new
+  `scripts/smoke-tasks.mjs` (`tasks` gate in `scripts/ci.sh` and
+  `.github/workflows/ci.yml`), docs.
+- **Success:** `node scripts/smoke-tasks.mjs` proves the projection: a query
+  without a first reply appears as `query.firstReply` and leaves after the
+  reply; an overdue shop bill appears as `bill.due`; a recorded payment
+  appears as `bill.paymentConfirm` for another operator; a pending approval
+  appears as `approval.decide` only for a different operator; a setup attempt
+  appears as `setup.attempt` and `Send follow-up` clears it on the next read;
+  counts tie `Check · 1 overdue + 3 today + 1 later = 5 due`; a `support` read
+  omits `bill.*` and `routine.accessReview`; a failed read answers
+  `503 Due list · unreadable` without breaking the other screens;
+  `sh scripts/ci.sh all` green with the new gate.
+- **Failure hand-off:** Water Backend Reviewer for the projection; Water
+  Frontend Reviewer for the screen.
+- **Never:** no due item stored, edited or deleted; no due item that exists
+  after its source condition clears; no shop ledger amount, cost, customer or
+  rider in a due item; no recurring item auto-posting an action (it only
+  appears); a due item never bypasses the record's own refusals.

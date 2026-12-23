@@ -310,6 +310,26 @@ The platform `Settings` screen (`GET`/`PUT /api/v1/ops/settings`, OPS KV
    restore into an empty tenant from the last verified backup or a user
    re-created by another signed-in owner.
 
+## Abandoned setup attempts
+
+The Setup wizard's `Send code` step writes a setup attempt (OPS KV
+`signup:attempt:<sha256(email)>`, kept 30 days) before any shop exists. The
+platform `Tenants` screen lists what never opened a shop in the `Setup
+attempts` panel: masked email, trading name, code sent date, codes sent,
+state (`Waiting` while the code is still valid, `Expired` afterwards) and the
+last follow-up (the screen label becomes `Shops` in BO-02, CHIGA-D-144).
+
+- `Send follow-up` mails one branded `Chiga · Finish setup` message to the
+  stored address through the platform mail settings (no link, image or
+  button). A second follow-up for the same attempt is refused `Attempt ·
+  followed up` for 24 hours.
+- Opening the shop clears the attempt on the spot; attempts that stay open
+  expire after 30 days.
+- The panel answers `Attempts · unreadable` when `OPS` KV cannot be read; the
+  tenant registry above it still loads.
+- Follow-up mail needs platform mail configured (`Mail · not available`
+  otherwise). The raw address never appears in the list.
+
 ## Rollback
 
 1. Client and Worker rollback: redeploy the previous uploaded Worker version

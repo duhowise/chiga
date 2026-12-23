@@ -5970,3 +5970,264 @@ remaining CLI/API until those routes are auth-gated.
   through `scripts/smoke-signup.mjs` (note: `smoke-backup-admin` still prints
   its pre-existing `import status: expected 201, got 409` that the script's
   catch ignores — also present in CI run 51203251194).
+
+## CHIGA-D-141 · Back-office operations design: roles, shop states, shop queries, shop bills, service issues, data rights
+
+- **Date:** 2026-12-23
+- **Status:** proposed — gate **BO-G0** pending
+- **Context:** the operator asked for online research on how a SaaS product
+  runs its operations and what back-office staff need to help clients and
+  users, then for those capabilities designed into Chiga as the water-factory
+  domain dictates. The platform today carries nine rail items (`Tenants`,
+  `Alerts`, `Errors`, `Health`, `Telemetry`, `Backup`, `Verification`, `Mail`,
+  `Settings`), 25 `/api/v1/ops/*` routes, a single all-or-nothing operator
+  identity, a `suspended` boolean and free-text plan string, and a manual
+  maintenance switch. It has no support case ledger, onboarding pipeline,
+  billing, incident record, data-request register, platform audit ledger or
+  two-operator step; `TenantDurableObject` refuses the public passport while a
+  shop is suspended.
+- **Decision (proposed):**
+  - Research synthesis and design written to
+    `docs/product/back-office-operations.md`: the six back-office jobs
+    (onboarding, support, billing/recovery, incidents, privileged access and
+    audit, tenant lifecycle) with their sources, the domain frame, ten domain
+    refusals, the gap analysis, the operating model, screen specs, data and
+    API design, mail templates, refusals and check lines.
+  - Ten domain refusals bound the model: no impersonation or view-as-shop; no
+    platform read or edit of shop ledgers; no platform-posted corrections; no
+    paywall on a bookkeeping control (day close, recall notices, public
+    passport, credit gate, audit trail, export, retention); no card vault or
+    auto-debit; suspension never deletes or edits books and keeps public
+    passport reads live; day close never closed or overridden from the
+    platform; billing never blocks public passport or recall reads; no
+    automatic write-freeze or automatic suspension; public status carries no
+    shop names, amounts or operator names.
+  - Four operator roles (`support`, `billing`, `engineer`, `owner`) with a
+    route-group capability map, `Access · not permitted` refusal, last-owner
+    guard, and two-operator approval for suspend, cancel, restore and import
+    (`AP-0001`, 30-minute expiry, single use, `Approval · self approval`
+    refused).
+  - Six shop states on tenant meta (`active`, `grace`, `restricted`,
+    `suspended`, `canceled`, `closed`) with reason codes, a platform shop-state
+    ledger, a mirrored shop `audit_trail` row, a shop status strip, and a
+    changed suspension gate: writes refused, reads and export kept, health,
+    internal and the public passport always allowed.
+  - New singleton `PLATFORM` Durable Object holding the operational ledgers
+    (audit trail, shop queries, shop bills, payments, promises, service
+    issues, shop-state events, data rights requests, approvals, access
+    reviews, invite codes, masked notification log); OPS KV keeps sessions,
+    operators (now with `role`), settings, mail, registration, verification
+    and the dev sink.
+  - New platform rail groups: Desk (`Due list`), Shops (`Shops`, `Shop setup`,
+    `Shop bills`, `Shop queries`), Operations (`Service issues`, `Alerts`,
+    `Errors`, `Health`, `Telemetry`, `Verification`, `Backup`), Platform
+    (`Audit trail`, `Data rights`, `Mail`, `Platform settings`); screen labels
+    are the trade's words while routes and records keep the code spelling
+    (CHIGA-D-144); public `/status` page and `GET
+    /api/v1/public/status`; nine branded notification templates through the
+    shared `AccessMail.Layout` (no link, image or button).
+  - Settings model (§5.10): platform configuration moves from the one
+    mutable `ops:platform:settings` blob to append-only, effective-dated
+    versions in `platform_setting_versions` — read at `as_of`, append one
+    version per changed key, a reason required for a correction, a schema per
+    key, secrets kept out (`ops:mail:settings`), role-owned key groups, one
+    `platform_audit` row per version and a one-time migration of the existing
+    blob.
+  - Due list (§5.11): a derived projection (`GET /api/v1/ops/tasks`), with no
+    stored record, from shop queries, approvals, shop-bill due dates and
+    unconfirmed payments, quiet shops in setup, setup attempts, data rights
+    requests, postmortems, access reviews and recurring items (last
+    occurrence from the audit trail), filtered by the caller's role
+    capability; `Due list` becomes the first platform rail item and the
+    default platform screen.
+  - Build queue BO-01…BO-09 written as job sheets at the end of
+    `docs/product/build-plan.md`: operator roles/audit trail/approvals plus
+    settings versions → shop states and the shop register → shop queries →
+    shop setup pipeline and invite codes → shop bills, payments and reminders
+    → service issues and public status → data rights and offboarding →
+    access review, metrics and back-office runbook → due list and recurring
+    items.
+  - Exceptions recorded for the gate: X-1 suspension gate becomes
+    writes-only and keeps the public passport (existing suspension tests and
+    smokes update with the rule); X-2 new `PLATFORM` DO binding and
+    migrations; X-3 existing operators migrate to `role: owner` and the env
+    operator is `owner`; X-4 two-operator actions need a second login and the
+    break-glass env operator may act as the second key.
+- **Evidence:** research sources fetched and read (Azure multitenant overview
+  and tenant lifecycle; AWS SaaS Lens; Google SRE managing incidents and
+  postmortem culture; Atlassian severity levels and postmortem; Stripe
+  subscriptions, entitlements and revenue recovery; Intercom support metrics;
+  HubSpot onboarding; OWASP Authorization and Logging cheat sheets; Microsoft
+  Entra PIM; Ghana DPC and Act 843; Bank of Ghana payment systems; GSMA mobile
+  money; Paystack; Hubtel; Investopedia front office) — full URL list in the
+  design doc; gap analysis against `Worker.cs` platform routes,
+  `PlatformSettingsDtos.cs`, `TenantStore.cs`, `TenantDurableObject.cs` and
+  `screens.js`; no source, test or gate was changed.
+- **Gate:** **BO-G0** — pending operator approval of the ten refusals, the
+  role split, the six shop states, the settings model, the due list and the
+  BO-01…BO-09 queue. Go → start BO-01; no-go → revise this design only.
+
+## CHIGA-D-142 · Abandoned sign-up attempts and a follow-up email
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** a sign-up starts at the public Setup wizard's `Send code`
+  (`POST /api/v1/public/onboarding/email`) and only finishes at `POST
+  /api/v1/public/onboarding`. A successful code send kept a record in `OPS` KV
+  `onboarding:email:<sha256(email)>` for one hour only — code hash and send
+  count, listed nowhere — and consuming the code deleted it, so the platform
+  could neither tell that a sign-up was attempted and abandoned nor follow it
+  up. Wizard steps before `Send code` are client-side, so the first
+  server-side sign of an attempt is the code request.
+- **Decision:**
+  - A successful `POST /api/v1/public/onboarding/email` now writes a sign-up
+    attempt in `OPS` KV `signup:attempt:<sha256(email)>` for 30 days
+    (`SignupAttemptRecord { email, shopName, firstSeenAt, lastCodeAt,
+    codeSends, lastFollowUpAt, followUpCount }` — first-seen kept, a blank
+    shop name keeps the saved one, the send count increments). A `201` from
+    `POST /api/v1/public/onboarding` deletes the record. Writing or clearing
+    the attempt never fails a sign-up.
+  - `SignupAttempts` (`Chiga.Core`) holds the rules: `Touch`, `StateLabel`
+    (`Waiting` while the last code is under 15 minutes old, else `Expired`)
+    and `CanFollowUp` (one follow-up per attempt per 24 hours).
+  - Two platform routes (platform session + CSRF, through `GuardedOpsAsync`):
+    `GET /api/v1/ops/signup-attempts` lists the attempts newest code first
+    with the masked address only (`id` is the sha256 key suffix, `maskedEmail`,
+    `shopName`, `stateLabel`, times, `codeSends`, `followUpCount`,
+    `canFollowUp`; `503 Attempts · unreadable`) and `POST
+    /api/v1/ops/signup-attempts/:id/follow-up` sends the branded
+    `Chiga · Finish setup` template (`AccessMail.SetupFollowUp`, same shared
+    layout — no link, image, button or code), records `lastFollowUpAt` and
+    `followUpCount` and returns the row; refusals `404 Attempt · not found`,
+    `409 Attempt · followed up`, `503 Mail · not available`, `502 Mail · not
+    sent`, `503 Attempt · not saved`.
+  - The platform `Tenants` screen gains a `Setup attempts` panel under the
+    registry (`Code requested · shop not opened`, CHIGA-D-144): `Email`,
+    `Trading name`, `Code sent`, `Codes sent`, `State`, `Follow-up`, `Actions`
+    with `Send follow-up` / `Followed up`; a send answers
+    `Follow-up sent · <masked>` and reloads; a failed attempts read shows
+    `Attempts · unreadable` without hiding the tenant registry. The legacy
+    `Tenants` screen label is renamed `Shops` in BO-02.
+  - The follow-up mail is sent to the stored address, names the shop in its
+    text and HTML and carries `Shop`, `Email` and `Status · Setup not
+    finished` detail rows; it tells the owner to open Chiga Setup and send a
+    new email code (no link, image or button) and to ignore the message if
+    they did not start a setup.
+- **Evidence:** xUnit 195/195 (new `Setup_Follow_Up_Mail_...` template test
+  and `SignupAttemptTests` for touch, state and cooldown); jsdom 39/39 (new
+  platform Tenants attempts tests: masked row, follow-up POST with CSRF,
+  feedback, cooldown button, unreadable state; existing Tenants tests stub
+  the new route); UI contract PASS (296 routes · 72 rails · 53 `SCREENS` ·
+  137 body keys); copy audit 1335 state words · 174 refusal literals · 0
+  findings; `dotnet format` clean; `smoke-ops` PASS including the attempts
+  list, masked address, one follow-up a day, the branded sink mail and the
+  attempt cleared when the shop opens.
+- **Deferred:** BO-04 replaces the `Tenants`-screen panel with the
+  `Shop setup` screen and stage facts; no automatic follow-up
+  (the operator sends it); no conversion metric on completed attempts.
+
+## CHIGA-D-143 · Back-office FigCraft frames
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** the back-office design (CHIGA-D-141) and the sign-up attempts
+  slice (CHIGA-D-142) were documented in prose and built in `screens.js`; no
+  FigCraft frame existed for any platform screen. The root FigCraft pipeline
+  was removed in CHIGA-D-117, leaving only `designs/mobile` (five phone
+  frames, last touched at CHIGA-D-134).
+- **Decision:**
+  - New `designs/backoffice/` on the same pattern as `designs/mobile`:
+    `build.py` writes `/tmp/chiga-backoffice.script.json`, `figcraft-cli run`
+    writes `chiga-backoffice.figcraft`, `figcraft-cli export` writes
+    `renders/`. Nine frames on one page, labelled in the trade's words
+    (CHIGA-D-144): `01 · Due list`, `02 · Shops` (with the shipped `Setup
+    attempts` panel), `03 · Shop · detail`, `04 · Shop bills`,
+    `05 · Shop queries`, `06 · Platform settings · effective dating`,
+    `07 · Shop setup`, `08 · Audit trail` and `09 · Status · public`.
+  - The eight platform frames are 1448 wide over the 232 px rail from the
+    real `app.css` tokens and spacing (grouped rail `Desk` · `Shops` ·
+    `Operations` · `Platform`, stat cards, filter chips, panels, tables with
+    `Check` footers, 11 px state chips); the public status frame is 760 wide
+    with no rail. The frames follow the design copy: noun headings, one-word
+    states, units on numbers, masked setup addresses.
+  - **Audit:** `design.assert --failOn high` passes (`score 92.0`) — 0 high,
+    1 medium (`type.sizes`: 7 sizes 11–22), 12 low (`color.border-opacity`,
+    the product's solid hairline token); the mobile file reports 0 high,
+    36 medium, 9 low. All nine renders inspected.
+  - `docs/product/back-office-operations.md` §6 and the back-office queue in
+    `build-plan.md` link the design file; `Service issues` and `Data rights`
+    have specs but no frame yet. Gate BO-G0 is unchanged — the frames
+    illustrate the design and add no scope.
+- **Evidence:** `python3 designs/backoffice/build.py` → 977 steps · 977 nodes;
+  `figcraft-cli info` → 9 frames (8 × 1448 wide, `09` 760 × 640);
+  `figcraft-cli run /tmp/chiga-backoffice-audit.json` → `high 0 · medium 1 ·
+  low 12`; `design.assert --failOn high` → `ok: true, score 92.0`;
+  `designs/backoffice/renders/*.png` exported and opened.
+
+## CHIGA-D-144 · Back-office labels in the trade's words
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** the back-office design (CHIGA-D-141), the setup attempts slice
+  (CHIGA-D-142) and the FigCraft frames (CHIGA-D-143) carried generic SaaS
+  labels — `Tenants`, `Tasks`, `Work`, `Billing`, `Cases`, `Onboarding`,
+  `Incidents`, `Audit`, `Settings`, `First response`, `SLA`, `Backlog`,
+  `Priority`, `Routine`, `SUB-0001`, `RCP-0001`, `Sign-up attempts` — on
+  operator-facing screens. The operator asked that labels be intuitive to the
+  domain, not generic. The water-industry voice rule: labels are nouns or
+  `{Noun} · {qualifier}`, never clauses; one concept carries one name; only
+  buttons are imperatives.
+- **Decision:**
+  - Screen labels become the trade's words; route paths, table names, JSON
+    keys and record shapes keep the code spelling so nothing churns for a
+    label. Glossary recorded in design §6:
+
+    | Was | Now | Record / route (unchanged) |
+    | --- | --- | --- |
+    | `Tasks`, `Work` rail group | `Due list`, `Desk` rail group | `/api/v1/ops/tasks` (derived) |
+    | `Tenants`, `Tenant · detail` | `Shops`, `Shop · detail` | `TenantAdminResponse`, `/api/v1/ops/tenants` |
+    | `Onboarding` | `Shop setup` | `/api/v1/ops/onboarding` |
+    | `Billing` | `Shop bills` | `platform_invoices`, `platform_receipts` |
+    | `Cases` | `Shop queries` | `platform_cases` |
+    | `Incidents` | `Service issues` | `platform_incidents` |
+    | `Data requests` | `Data rights` | `platform_data_requests` |
+    | `Audit` | `Audit trail` | `platform_audit` |
+    | `Settings` (screen) | `Platform settings` | `/api/v1/ops/settings` |
+    | `Sign-up attempts` panel | `Setup attempts` | `/api/v1/ops/signup-attempts` |
+    | `Lifecycle` | `Shop state` | `tenant.lifecycle`, `platform_lifecycle_events` |
+    | `Milestone` | `Stage` | `GET /internal/onboarding` |
+    | `Priority` column, `SLA`, `First response` | `Urgency`, `Replied on time`, `First reply` | `priority`, `firstResponseAt` |
+    | `Backlog` stat, `Routine` stat | `Open`, `Recurring` | — |
+    | `Unpaid`, `In grace`, `Receipts` | `Outstanding`, `Grace period`, `Payments` | — |
+    | `Collected · Dec` | `Received · Dec` | — |
+    | `Invoice`, `Receipt` (platform records) | `Shop bill` (`SB-0001`), `Payment` (`SP-0001`) | `invoiceNo`, `receiptNo`, `/billing/invoices`, `/billing/receipts` |
+    | Refusal prefixes `Case ·`, `Billing ·`, `Incident ·`, `Data request ·`, `Lifecycle ·`, `Tenant ·` (design) | `Query ·`, `Shop bill ·` / `Payment ·`, `Service issue ·`, `Data rights ·`, `Shop state ·`, `Shop ·` | planned refusals, none built yet |
+    | Mail `Chiga · Case update`, `Chiga · Invoice`, `Chiga · Receipt` | `Chiga · Query update`, `Chiga · Shop bill`, `Chiga · Payment` | template methods |
+    | Public status chips `SEV2 · Investigating` | `Major · Monitoring` | `severity` `SEV2`, `state` `Monitoring` |
+    | Rail badge `PLATFORM` / `Platform operator` | `BACK OFFICE` / `Chiga operator` | `ROLES.platform` |
+  - FigCraft: `designs/backoffice/build.py` renamed every label and rebuilt
+    the nine frames (also gave the numeric column headers 18 px trailing room
+    and named the first `Shops` column `Trading name`); renders re-exported.
+    Audit unchanged: 0 high, 1 medium (`type.sizes`), 12 low
+    (`color.border-opacity`); `design.assert --failOn high` ok, score 92.0.
+  - Shipped scope: the panel added by CHIGA-D-142 is renamed now (`Setup
+    attempts`, column `Codes sent`, empty `No open setup attempts`; refusal
+    `Attempts · unreadable` unchanged) with its jsdom tests updated. The
+    legacy `Tenants` screen/rail label, the route and record identifiers and
+    the shipped `Tenant · …` refusal literals stay until BO-02 renames the
+    screen to `Shops` and the gate refusal to `Shop · suspended` (design
+    X-1).
+  - Docs aligned to the same vocabulary: design §5–§9 (screens, due items,
+    mail templates, refusals, check lines, queue), the BO-01…BO-09 job sheets
+    in `build-plan.md`, and CHIGA-D-141…143 in this log.
+- **Evidence:** `node scripts/run-ui-tests.mjs` 39/39;
+  `python3 scripts/ui-contract.py` PASS (296 routes · 72 rails · 53
+  `SCREENS` · 137 body keys); `python3 scripts/copy-audit.py` 1335 state
+  words · 174 refusal literals · 0 findings; `python3
+  designs/backoffice/build.py` → 977 steps · 977 nodes; `figcraft-cli run
+  /tmp/chiga-backoffice-audit.json` → `high 0 · medium 1 · low 12`;
+  `design.assert --failOn high` → `ok: true, score 92.0`; all nine renders
+  opened after the rename.
+- **Not changed:** any route path, KV key, planned record-number prefix
+  (`SC-`, `INC-`, `DR-`, `AP-`), handler name, env operator, or shipped
+  refusal other than the panel labels; gate BO-G0 unchanged.

@@ -9303,10 +9303,13 @@
     async function renderPlatformTenants(ctx) {
         const state = { search: '', filter: 'all' };
         let rows = [];
+        let attempts = [];
+        let attemptsError = false;
         const screen = el('div', 'screen');
         const feedback = feedbackBox();
         const host = el('div', 'statement-host');
         const listHost = el('div');
+        const attemptsHost = el('div');
 
         const searchForm = el('form', 'toolbar-search');
         const searchInput = el('input', 'search-input');
@@ -9393,10 +9396,76 @@
             listHost.replaceChildren(listPanel);
         };
 
+        const drawAttempts = () => {
+            const waiting = attempts.filter((row) => row.stateLabel === 'Waiting').length;
+            const attemptPanel = panel('Setup attempts', {
+                note: 'Code requested · shop not opened',
+            });
+            attemptPanel.append(table(
+                [
+                    { label: 'Email', key: 'maskedEmail' },
+                    { label: 'Trading name', render: (row) => row.shopName || '—' },
+                    { label: 'Code sent', render: (row) => platformTenantDate(row.lastCodeAt) },
+                    { label: 'Codes sent', align: 'num', render: (row) => qty(row.codeSends ?? 0) },
+                    {
+                        label: 'State',
+                        render: (row) => stateChip(
+                            row.stateLabel || 'Expired',
+                            row.stateLabel === 'Waiting' ? 'warning' : 'neutral',
+                        ),
+                    },
+                    { label: 'Follow-up', render: (row) => platformTenantDate(row.lastFollowUpAt) },
+                    {
+                        label: 'Actions',
+                        render: (row) => {
+                            const follow = button(
+                                row.canFollowUp ? 'Send follow-up' : 'Followed up',
+                                'btn',
+                                () => {},
+                            );
+                            follow.disabled = row.canFollowUp === false;
+                            follow.addEventListener('click', actionRunner(follow, feedback, async () => {
+                                const result = await platformApi(
+                                    `/signup-attempts/${encodeURIComponent(row.id)}/follow-up`,
+                                    { method: 'POST', csrf: ctx.platformCsrf },
+                                );
+                                feedback.hidden = false;
+                                feedback.replaceChildren(el(
+                                    'span',
+                                    'message-text',
+                                    `Follow-up sent · ${result?.maskedEmail ?? row.maskedEmail}`,
+                                ));
+                                await loadList();
+                            }));
+                            return follow;
+                        },
+                    },
+                ],
+                attempts,
+                {
+                    empty: attemptsError ? 'Attempts · unreadable' : 'No open setup attempts',
+                    footer: {
+                        Email: `${qty(attempts.length)} ${attempts.length === 1 ? 'attempt' : 'attempts'}`,
+                        State: waiting > 0 ? `${qty(waiting)} waiting` : '',
+                    },
+                },
+            ));
+            attemptsHost.replaceChildren(attemptPanel);
+        };
+
         const loadList = async () => {
             const data = await platformApi('/tenants');
             rows = data.tenants ?? [];
             drawList();
+            attemptsError = false;
+            try {
+                const attemptData = await platformApi('/signup-attempts');
+                attempts = attemptData?.attempts ?? [];
+            } catch {
+                attempts = [];
+                attemptsError = true;
+            }
+            drawAttempts();
         };
 
         screen.append(pageSubtitle('Platform registry · every shop on this installation'));
@@ -9404,6 +9473,7 @@
         screen.append(filterRow);
         screen.append(feedback);
         screen.append(listHost);
+        screen.append(attemptsHost);
         screen.append(host);
         await loadList();
         return screen;

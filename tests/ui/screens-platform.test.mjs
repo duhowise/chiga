@@ -39,6 +39,7 @@ test('platform tenants renders the registry and filters it with the chips and se
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': { count: 2, tenants: [ASHAIMAN, TEMA] },
+            'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
         },
     });
     const { node } = await ui.render('Tenants', PLATFORM_CTX);
@@ -50,9 +51,12 @@ test('platform tenants renders the registry and filters it with the chips and se
     assert.match(text(registry), /2 tenants 1 active · 1 suspended/);
     assert.match(text(registry), /Suspend refuses every shop sign-in · no tenant data is deleted/);
     assert.match(text(node), /All 2 Active 1 Suspended 1/);
-    assert.equal(ui.calls.length, 1);
+    assert.match(text(panel(node, 'Setup attempts')), /No open setup attempts/);
+    assert.equal(ui.calls.length, 2);
     assert.equal(ui.calls[0].method, 'GET');
     assert.equal(ui.calls[0].path, '/api/v1/ops/tenants');
+    assert.equal(ui.calls[1].method, 'GET');
+    assert.equal(ui.calls[1].path, '/api/v1/ops/signup-attempts');
 
     press(node, 'Suspended 1');
     assert.match(text(panel(node, 'Tenants')), /Tema Sachet Co tema pro Suspended 20 Dec 2026/);
@@ -64,7 +68,7 @@ test('platform tenants renders the registry and filters it with the chips and se
     search.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
     assert.match(text(panel(node, 'Tenants')), /Ashaiman Pure Water ashaiman standard Active/);
     assert.doesNotMatch(text(panel(node, 'Tenants')), /Tema Sachet Co/);
-    assert.equal(ui.calls.length, 1);
+    assert.equal(ui.calls.length, 2);
 });
 
 test('platform tenants opens the detail, suspends with a reason and reactivates', async () => {
@@ -82,6 +86,7 @@ test('platform tenants opens the detail, suspends with a reason and reactivates'
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': () => ({ count: 1, tenants: [current()] }),
+            'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
             'GET /api/v1/ops/tenants/ashaiman': () => current(),
             'POST /api/v1/ops/tenants/ashaiman/suspend': (call) => {
                 suspended = true;
@@ -158,6 +163,7 @@ test('platform tenants edits the trading name and plan and cancels without a wri
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': () => ({ count: 1, tenants: [current()] }),
+            'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
             'GET /api/v1/ops/tenants/ashaiman': () => current(),
             'PUT /api/v1/ops/tenants/ashaiman': (call) => {
                 name = call.body.name;
@@ -211,6 +217,7 @@ test('platform tenants surfaces a refused suspension in the feedback banner', as
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
             'GET /api/v1/ops/tenants/ashaiman': ASHAIMAN,
             'POST /api/v1/ops/tenants/ashaiman/suspend': {
                 status: 422,
@@ -230,6 +237,71 @@ test('platform tenants surfaces a refused suspension in the feedback banner', as
     assert.equal(feedback.hidden, false);
     assert.match(text(feedback), /Tenant · reason too long/);
     assert.ok(panel(node, 'Tenant · Ashaiman Pure Water'), 'detail disappeared after a refusal');
+});
+
+// -------------------------------------------- CHIGA-D-142 setup attempts
+
+test('platform tenants lists abandoned setup attempts and sends one follow-up a day', async () => {
+    let followed = false;
+    const attempt = () => ({
+        id: 'a1b2c3d4',
+        maskedEmail: 'a***@adomnsuo.gh',
+        shopName: 'Adom Nsuo Pure Water',
+        stateLabel: followed ? 'Expired' : 'Waiting',
+        firstSeenAt: '2026-12-22T09:00:00Z',
+        lastCodeAt: '2026-12-22T09:00:00Z',
+        codeSends: 1,
+        lastFollowUpAt: followed ? '2026-12-23T10:00:00Z' : '',
+        followUpCount: followed ? 1 : 0,
+        canFollowUp: !followed,
+    });
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/signup-attempts': () => ({ count: 1, attempts: [attempt()] }),
+            'POST /api/v1/ops/signup-attempts/a1b2c3d4/follow-up': () => {
+                followed = true;
+                return attempt();
+            },
+        },
+    });
+    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+
+    let attempts = panel(node, 'Setup attempts');
+    assert.ok(attempts, 'attempts panel missing');
+    assert.match(text(attempts), /Code requested · shop not opened/);
+    assert.match(text(attempts), /a\*\*\*@adomnsuo\.gh Adom Nsuo Pure Water 22 Dec 2026 1 Waiting — Send follow-up/);
+    assert.match(text(attempts), /1 attempt 1 waiting/);
+
+    press(attempts, 'Send follow-up');
+    await settle(ui.window);
+
+    const followCall = ui.calls.find((call) => call.path === '/api/v1/ops/signup-attempts/a1b2c3d4/follow-up');
+    assert.ok(followCall, 'follow-up POST missing');
+    assert.equal(followCall.method, 'POST');
+    assert.equal(followCall.csrf, 'platform-csrf');
+
+    const feedback = node.querySelector('.screen-feedback');
+    assert.equal(feedback.hidden, false);
+    assert.match(text(feedback), /Follow-up sent · a\*\*\*@adomnsuo\.gh/);
+
+    attempts = panel(node, 'Setup attempts');
+    assert.match(text(attempts), /23 Dec 2026/);
+    const followedButton = [...attempts.querySelectorAll('button')].find((item) => text(item) === 'Followed up');
+    assert.ok(followedButton, 'followed-up button missing');
+    assert.equal(followedButton.disabled, true);
+    assert.equal(ui.calls.filter((call) => call.path === '/api/v1/ops/tenants').length, 2);
+});
+
+test('platform tenants says when setup attempts cannot be read', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/signup-attempts': { status: 503, body: { error: 'Attempts · unreadable' } },
+        },
+    });
+    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    assert.match(text(panel(node, 'Setup attempts')), /Attempts · unreadable/);
 });
 
 // ------------------------------------------------ R-54 platform verification

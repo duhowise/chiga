@@ -314,4 +314,33 @@ public class AccessEmailTests
         Assert.DoesNotContain("href=", test.Html);
         Assert.DoesNotContain("<script", test.Html);
     }
+
+    [Fact]
+    public void Setup_Follow_Up_Mail_Names_The_Shop_And_Carries_No_Link_Or_Code()
+    {
+        var followUp = AccessMail.SetupFollowUp("Adom Nsuo Pure Water", NormalizedEmail);
+        Assert.Equal(NormalizedEmail, followUp.To);
+        Assert.Equal("Chiga · Finish setup", followUp.Subject);
+        Assert.Contains("Adom Nsuo Pure Water", followUp.Text);
+        Assert.Contains(NormalizedEmail, followUp.Text);
+        Assert.Contains("not finished", followUp.Text);
+        Assert.Contains("Chiga Setup", followUp.Text);
+        Assert.StartsWith("<!doctype html>", followUp.Html);
+        Assert.Contains("<title>Finish setup</title>", followUp.Html);
+        Assert.Contains("Adom Nsuo Pure Water", followUp.Html);
+        Assert.Contains("Setup not finished", followUp.Html);
+        Assert.Contains("Chiga Setup", followUp.Html);
+        Assert.DoesNotContain("href=", followUp.Html);
+        Assert.DoesNotContain("<script", followUp.Html);
+        Assert.DoesNotContain("<img", followUp.Html);
+
+        var nameless = AccessMail.SetupFollowUp("  ", NormalizedEmail);
+        Assert.Contains("Chiga", nameless.Html);
+        Assert.DoesNotContain("href=", nameless.Html);
+
+        var hostile = AccessMail.SetupFollowUp("<Adom & Co> \"Water\"", NormalizedEmail);
+        Assert.Contains("&lt;Adom &amp; Co&gt; &quot;Water&quot;", hostile.Html);
+        Assert.DoesNotContain("<Adom", hostile.Html);
+        Assert.DoesNotContain("href=", hostile.Html);
+    }
 }

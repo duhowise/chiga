@@ -86,6 +86,9 @@ public sealed record ResendMailRequest(
 [JsonSerializable(typeof(OnboardingPolicyResponse))]
 [JsonSerializable(typeof(PlatformNoticeResponse))]
 [JsonSerializable(typeof(OnboardingEmailRecord))]
+[JsonSerializable(typeof(SignupAttemptRecord))]
+[JsonSerializable(typeof(SignupAttemptRow))]
+[JsonSerializable(typeof(SignupAttemptListResponse))]
 [JsonSerializable(typeof(ApiError))]
 internal partial class WorkerJsonContext : JsonSerializerContext;
 
@@ -108,6 +111,8 @@ public sealed class Worker : WorkerEntrypoint
     private const string PlatformSettingsKey = "ops:platform:settings";
     private const string OnboardingEmailPrefix = "onboarding:email:";
     private const int OnboardingEmailTtlSeconds = 3600;
+    private const string SignupAttemptPrefix = "signup:attempt:";
+    private const int SignupAttemptTtlSeconds = 2592000;
     private const string PlatformLoginVar = "PLATFORM_OPERATOR_LOGIN";
     private const string PlatformPasswordVar = "PLATFORM_OPERATOR_PASSWORD";
     private const string PlatformNameVar = "PLATFORM_OPERATOR_NAME";
@@ -219,6 +224,8 @@ public sealed class Worker : WorkerEntrypoint
         .Put("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => SaveOpsMailAsync(ctx), requireCsrf: true))
         .Delete("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => ClearOpsMailAsync(ctx), requireCsrf: true))
         .Post("/api/v1/ops/mail/test", ctx => GuardedOpsAsync(ctx, () => ServeOpsMailTestAsync(ctx), requireCsrf: true))
+        .Get("/api/v1/ops/signup-attempts", ctx => GuardedOpsAsync(ctx, () => ServeOpsSignupAttemptsAsync(ctx)))
+        .Post("/api/v1/ops/signup-attempts/:id/follow-up", ctx => GuardedOpsAsync(ctx, () => SendOpsSignupFollowUpAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
         .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx)))
         .Get("/api/v1/ops/tenants/:tenant/verification", ctx => GuardedOpsAsync(ctx, () => ServeOpsVerificationAsync(ctx)))
@@ -1654,6 +1661,7 @@ public sealed class Worker : WorkerEntrypoint
         if (response.Status == 201)
         {
             await RegisterTenantAsync(ctx.Env, plan.ShopCode);
+            await ClearSignupAttemptAsync(ctx.Env, plan.OwnerEmail);
             var defaultPlan = settings.DefaultPlan.Trim();
             if (defaultPlan.Length > 0
                 && !string.Equals(defaultPlan, "standard", StringComparison.OrdinalIgnoreCase))
@@ -1798,6 +1806,7 @@ public sealed class Worker : WorkerEntrypoint
             }
             return RefuseSetup(502, "Mail · not sent");
         }
+        await RecordSignupAttemptAsync(ctx.Env, email, request?.ShopName);
         return CfResponse.Json(
             new OnboardingEmailResponse(
                 email,
@@ -1905,6 +1914,179 @@ public sealed class Worker : WorkerEntrypoint
         {
             // The code expires on its own; a failed hand-back costs one resend.
         }
+    }
+
+    // Abandoned sign-up attempts (CHIGA-D-142): a code that was mailed but no
+    // shop opened is kept for 30 days so the platform can follow up once a
+    // day. The record is removed the moment the shop opens.
+    private static string SignupAttemptKey(string email)
+        => SignupAttemptPrefix + AccessCrypto.HashToken(email);
+
+    private static async Task RecordSignupAttemptAsync(CfEnv env, string email, string? shopName)
+    {
+        try
+        {
+            var key = SignupAttemptKey(email);
+            using var kv = env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(key, null);
+            SignupAttemptRecord? existing = null;
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                existing = JsonSerializer.Deserialize(
+                    raw, WorkerJsonContext.Default.SignupAttemptRecord);
+            }
+            var record = SignupAttempts.Touch(existing, email, shopName, DateTimeOffset.UtcNow);
+            await kv.PutAsync(
+                key,
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.SignupAttemptRecord),
+                new CfKvPutOptions { ExpirationTtl = SignupAttemptTtlSeconds });
+        }
+        catch
+        {
+            // A sign-up never fails because its attempt record could not be written.
+        }
+    }
+
+    private static async Task ClearSignupAttemptAsync(CfEnv env, string email)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            await kv.DeleteAsync(SignupAttemptKey(email));
+        }
+        catch
+        {
+            // The attempt record expires on its own.
+        }
+    }
+
+    private static SignupAttemptRow ToSignupAttemptRow(
+        string id,
+        SignupAttemptRecord record,
+        DateTimeOffset now)
+        => new(
+            id,
+            AccessStore.MaskEmail(record.Email),
+            record.ShopName ?? string.Empty,
+            SignupAttempts.StateLabel(record, now),
+            record.FirstSeenAt ?? string.Empty,
+            record.LastCodeAt ?? string.Empty,
+            record.CodeSends,
+            record.LastFollowUpAt ?? string.Empty,
+            record.FollowUpCount,
+            SignupAttempts.CanFollowUp(record, now));
+
+    private static async Task<CfResponse> ServeOpsSignupAttemptsAsync(CfRouteContext ctx)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var attempts = new List<SignupAttemptRow>();
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            string? cursor = null;
+            do
+            {
+                var page = await kv.ListAsync(SignupAttemptPrefix, 1000, cursor);
+                foreach (var key in page.Keys)
+                {
+                    var name = key.Name;
+                    if (!name.StartsWith(SignupAttemptPrefix, StringComparison.Ordinal)
+                        || name.Length <= SignupAttemptPrefix.Length)
+                    {
+                        continue;
+                    }
+                    var raw = await kv.GetTextAsync(name, null);
+                    if (string.IsNullOrWhiteSpace(raw))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        var record = JsonSerializer.Deserialize(
+                            raw, WorkerJsonContext.Default.SignupAttemptRecord);
+                        if (record is not null && !string.IsNullOrWhiteSpace(record.Email))
+                        {
+                            attempts.Add(ToSignupAttemptRow(
+                                name[SignupAttemptPrefix.Length..], record, now));
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        // A torn attempt record is skipped; the rest of the list stays usable.
+                    }
+                }
+                cursor = page.ListComplete ? null : page.Cursor;
+            } while (cursor is not null);
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Attempts · unreadable");
+        }
+        attempts.Sort((left, right) => string.CompareOrdinal(right.LastCodeAt, left.LastCodeAt));
+        return CfResponse.Json(
+            new SignupAttemptListResponse(attempts.Count, attempts),
+            WorkerJsonContext.Default.SignupAttemptListResponse);
+    }
+
+    private static async Task<CfResponse> SendOpsSignupFollowUpAsync(CfRouteContext ctx)
+    {
+        var id = (ctx.GetRequiredParam("id") ?? string.Empty).Trim();
+        if (id.Length == 0 || id.Length > 128)
+        {
+            return PlatformRefuse(404, "Attempt · not found");
+        }
+        SignupAttemptRecord? record = null;
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(SignupAttemptPrefix + id, null);
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                record = JsonSerializer.Deserialize(
+                    raw, WorkerJsonContext.Default.SignupAttemptRecord);
+            }
+        }
+        catch
+        {
+            record = null;
+        }
+        if (record is null || string.IsNullOrWhiteSpace(record.Email))
+        {
+            return PlatformRefuse(404, "Attempt · not found");
+        }
+        var now = DateTimeOffset.UtcNow;
+        if (!SignupAttempts.CanFollowUp(record, now))
+        {
+            return PlatformRefuse(409, "Attempt · followed up");
+        }
+        if (!await Mailer.ReadyAsync(ctx.Env))
+        {
+            return PlatformRefuse(503, "Mail · not available");
+        }
+        var sent = await Mailer.SendAsync(
+            ctx.Env,
+            AccessMail.SetupFollowUp(record.ShopName, record.Email));
+        if (!sent)
+        {
+            return PlatformRefuse(502, "Mail · not sent");
+        }
+        record.LastFollowUpAt = now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        record.FollowUpCount += 1;
+        try
+        {
+            using var kv = ctx.Env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                SignupAttemptPrefix + id,
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.SignupAttemptRecord),
+                new CfKvPutOptions { ExpirationTtl = SignupAttemptTtlSeconds });
+        }
+        catch
+        {
+            return PlatformRefuse(503, "Attempt · not saved");
+        }
+        return CfResponse.Json(
+            ToSignupAttemptRow(id, record, now),
+            WorkerJsonContext.Default.SignupAttemptRow);
     }
 
     private static CfResponse RefuseSetup(int status, string state)
