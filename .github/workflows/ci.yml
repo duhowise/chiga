@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   gates:
-    name: Chiga · format · build · test · copy · ui · acceptance · backup · runtime
+    name: Chiga · format · test · build · 33 runtime smokes (ui, copy, acceptance are local)
     # GitHub-hosted Linux (2-core / 8 GB RAM / 14 GB SSD for a private repo on
     # the Free plan). The NetWasm Release compile (`nwc`) peaks around 7.3 GB
     # of native memory, so the job installs an 8 GB swap file before the gates
