@@ -65,11 +65,11 @@ emission (the same 2 GiB ceiling as the Debug profile, CHIGA-D-096), and
 method-level reuse would not shorten the analysis stage anyway (CHIGA-D-145).
 
 ```sh
-sh scripts/ci.sh                 # every gate, stopping at the first failure
+sh scripts/ci.sh                 # the deployment gates CI runs: format, xUnit, build
 sh scripts/ci.sh --keep-going    # run them all, report every failure
 CHIGA_SKIP="access tenant" sh scripts/ci.sh all   # skip the named gates
-sh scripts/ci.sh local           # the local dev gates: ui, copy, acceptance
-sh scripts/ci.sh copy            # a verification drill (not in `all`)
+sh scripts/ci.sh local           # the pre-push gates: ui, copy, acceptance, 33 smokes
+sh scripts/ci.sh copy            # one gate by name (not in `all`)
 sh scripts/ci.sh test            # one gate (build, test, format, copy,
                                  # acceptance, backup, tenant, access, configuration,
                                  # products, pricing, dispatch, production, costing, qa, batch, credit, stock, stock-count, loadout, dispatch-day, settlement, approvals, sale-documents, cashbook, receivables, payables, tax, close, reporting, payroll, extensions, consignment, rider, ui, passport, ops, telemetry, backup-admin, local)
@@ -80,30 +80,33 @@ to read a wall of output to find the one line that matters.
 
 ## Which gates run where
 
-CI runs the **deployment gates** — `sh scripts/ci.sh all`, on the artifact that
-ships. The **local dev gates** run by name (`sh scripts/ci.sh local`):
+CI runs the **deployment gates** — `sh scripts/ci.sh all`, three gates:
+format, xUnit and the Worker Release build (the bundle Deploy ships).
+Everything that exercises the built Worker runs **locally, before a push** —
+`sh scripts/ci.sh local` (CHIGA-D-147, CHIGA-D-148):
 
 | Suite | Where | Cost (run `51335618051`) | Why |
 | --- | --- | --- | --- |
 | build · `dotnet build Chiga.slnx -c Release` | CI | 2 179.7 s (36m 20s) | produces the bundle Deploy ships; the clean-room build is the artifact |
 | format · `dotnet format --verify-no-changes` | CI | 40.1 s | drift guard, cheap |
 | test · xUnit 195 (`tests/Chiga.Tests`) | CI | 24.8 s | bookkeeping rules in-process, no server, cheap |
-| 33 runtime smokes (`scripts/smoke-*.mjs`) | CI | 134.1 s (2m 14s, 3–8 s each) | the only end-to-end exercise of the built bundle on `workerd`: DO migrations, CSRF/RBAC, day close, backup/restore, passport, ops, telemetry |
-| ui · UI contract + jsdom 39 (`tests/ui`) | local | 2.2 s | screen rendering and the client ↔ worker contract — the dev process (CHIGA-D-146) |
+| 33 runtime smokes (`scripts/smoke-*.mjs`) | local | 134.1 s (2m 14s, 3–8 s each) | end-to-end exercise of the built bundle on `workerd`: DO migrations, CSRF/RBAC, day close, backup/restore, passport, ops, telemetry; they need the Release bundle |
+| ui · UI contract + jsdom 39 (`tests/ui`) | local | 2.2 s | screen rendering and the client ↔ worker contract (CHIGA-D-146) |
 | copy · `scripts/copy-audit.py` | local | ~1 s | operator-copy lint (CHIGA-D-119) |
 | acceptance · `run-acceptance.mjs` | local | ~20 s | Ashaiman fixture day, 35 checks (also the admin Verification screen) |
 
-The 33 runtime smokes stay on GitHub because the whole `all` list after the
-build gate costs about 3 min 20 s of a ~41 min run: relegating the smokes to
-local would save ~2.3 min (≈6 % of time-to-deploy) and leave the deployed
-bundle without an end-to-end check. Time-to-deploy is the NetWasm Release
-compile: the levers are the Release build cache (CHIGA-D-145 / CHIGA-D-147 —
-a push whose C# is unchanged restores the bundle, the build gate prints
-`cached` and returns at once, and the gates step is format + xUnit + the 33
-smokes: run `51365969037`, the first exact hit, took **2m 35s** of gates
-(format 28 s, xUnit 19 s, build 0 s, 33 smokes 108 s), **3m 42s** job and
-**~4m 40s** push-to-live including Deploy, against **44m 20s** of gates
-(build 40m 29s) in the cold run `51356035785`), `NetWasmOptimizerConverge=false`
+The split: CI is what fails a deploy before it happens and what compiles the
+artifact; the local list is everything that needs the built Worker to run.
+Moving the smokes local (CHIGA-D-148) leaves CI with format + xUnit + build:
+on a cache hit the gates step is under a minute (the measured hit run
+`51365969037` did format 28 s, xUnit 19 s, build 0 s cached, plus the 33
+smokes 108 s = 2m 35s), so push-to-live drops from ~4m 40s to ~2 min. The cost
+is that CI ships a bundle it compiled but did not execute — the pre-push run
+of `sh scripts/ci.sh local` is that check, and `deploy.yml` verifies the
+deployment after `wrangler deploy`. A cold push is unchanged (~44 min): the
+NetWasm Release compile dominates. Other levers on it: the Release build cache
+(CHIGA-D-145 / CHIGA-D-147 — a push whose C# is unchanged restores the bundle
+and the build gate prints `cached`), `NetWasmOptimizerConverge=false`
 (~3–4 min, module +0.04 %) and a larger paid runner (nwc's analysis uses
 ~4.8 cores).
 
@@ -872,13 +875,18 @@ handset vault — recorded in CHIGA-D-105.
   `tests/ui` dependencies first (`npm ci --prefix tests/ui`), then run the
   manual `ui` gate (`sh scripts/ci.sh ui`). CI installs no npm dependencies
   (CHIGA-D-146).
-- `sh scripts/ci.sh all` runs the cheap gates first (format, xUnit) and
-  restores what `dotnet format --no-restore` needs itself, so a typo fails a
-  clean clone in about a minute, before the Worker Release compile starts
-  (CHIGA-D-145). The build gate then compiles the Worker before the runtime
-  gates exercise its bundle — or, on an exact build-cache hit, reuses the
-  restored bundle (`CHIGA_WORKER_PREBUILT=true`, `build/worker/.from-cache`;
-  CHIGA-D-147) and the runtime gates exercise that.
+- `sh scripts/ci.sh all` (CI, 3 gates) runs the cheap gates first (format,
+  xUnit) and restores what `dotnet format --no-restore` needs itself, so a
+  typo fails a clean clone in about a minute, before the Worker Release
+  compile starts (CHIGA-D-145). On an exact build-cache hit the build gate
+  reuses the restored bundle (`CHIGA_WORKER_PREBUILT=true`,
+  `build/worker/.from-cache`; CHIGA-D-147).
+- `sh scripts/ci.sh local` (pre-push, 36 gates) runs ui, copy, acceptance and
+  the 33 runtime smokes against the built Worker. The smokes need the Release
+  bundle: `scripts/worker-build.sh` (wrangler's build command) builds it when
+  missing or stale — locally that is a ~29-minute compile after a C# change or
+  a new commit — and skips it when the bundle is marked prebuilt
+  (CHIGA-D-148). `npm ci --prefix tests/ui` once for the ui gate.
 
 ## Evidence (2026-12-21, R-54/R-55)
 

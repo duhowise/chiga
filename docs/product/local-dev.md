@@ -156,25 +156,31 @@ python3 scripts/assert-day.py --acceptance \
 # 35 checked · 0 failed · 0 not evaluable
 ```
 
-The deployment gate suite (`sh scripts/ci.sh all`) builds the worker, runs the
-xUnit tests and every smoke; it uses its own temporary `wrangler dev`
-instances on free ports, so it can run while `./scripts/dev.sh` holds 8787.
+The gate suite (`sh scripts/ci.sh all`) builds the worker and runs the xUnit and
+format gates; the pre-push list (`sh scripts/ci.sh local`) adds copy,
+acceptance, the ui gate and every smoke. Both use their own temporary
+`wrangler dev` instances on free ports, so they can run while `./scripts/dev.sh`
+holds 8787.
 
 ## Local check list
 
-Before pushing, the local dev gates — not part of CI (CHIGA-D-119,
-CHIGA-D-146):
+Before pushing, the pre-push gates — everything that exercises the built
+Worker, which CI no longer runs (CHIGA-D-119, CHIGA-D-146, CHIGA-D-148):
 
 ```sh
 npm ci --prefix tests/ui     # once: jsdom for the screen tests
-sh scripts/ci.sh local       # ui (contract audit + 39 jsdom screen tests) · copy · acceptance
+dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release   # after C# changes
+sh scripts/ci.sh local       # ui · copy · acceptance · the 33 runtime smokes
 sh scripts/ci.sh format      # optional quick checks; CI runs these too
 sh scripts/ci.sh test
 ```
 
-`sh scripts/ci.sh ui` runs only the screen gate (contract audit
-`scripts/ui-contract.py` + `tests/ui` in jsdom), `copy` only the operator-copy
-lint and `acceptance` only the Ashaiman fixture day (`ACCEPTANCE PASS — 35
-checks`). `sh scripts/ci.sh all` runs the deployment gates CI runs on every
-push (build, format, xUnit, the 33 runtime smokes) — see `ci-gates.md` for
-which suite runs where and why.
+`sh scripts/ci.sh local` (36 gates) runs the screen gate (contract audit
+`scripts/ui-contract.py` + 39 jsdom tests), the operator copy lint, the
+Ashaiman fixture day (`ACCEPTANCE PASS — 35 checks`) and the 33 runtime smokes
+against the built bundle. `wrangler dev` runs `scripts/worker-build.sh`, which
+skips the compile when the bundle is up to date and recompiles otherwise
+(~29 min after a C# change or a new commit). Any gate runs by name
+(`sh scripts/ci.sh ui`, `copy`, `acceptance`, `close`, `ops`, …).
+`sh scripts/ci.sh all` runs what CI runs on every push (format, xUnit, build)
+— see `ci-gates.md` § "Which gates run where".

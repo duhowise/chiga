@@ -1,10 +1,11 @@
 #!/bin/sh
 # Every gate, in the order a defect is cheapest to fix.
 #
-#   sh scripts/ci.sh              # everything
+#   sh scripts/ci.sh              # the deployment gates: format, test, build
 #   sh scripts/ci.sh test         # one gate (see the case below)
 #   sh scripts/ci.sh --keep-going # run every gate and report every failure
-#   sh scripts/ci.sh local        # the local dev gates: ui, copy, acceptance
+#   sh scripts/ci.sh local        # the pre-push gates: ui, copy, acceptance,
+#                                 # the 33 runtime smokes
 #   CHIGA_SKIP="access tenant" sh scripts/ci.sh all
 #                                 # skip named gates
 #
@@ -286,21 +287,36 @@ case "$GATE" in
     telemetry) telemetry_smoke ;;
     backup-admin) backup_admin_smoke ;;
     all)
-        # copy, acceptance and the ui gate are local / manual gates, not
-        # deployment gates. copy answers "is the operator copy clean?",
-        # acceptance "do the Ashaiman Tuesday books balance?" (CHIGA-D-119; the
-        # day checks are also an admin Verification screen), and ui runs the
-        # UI contract audit plus the jsdom screen tests as a local dev process
-        # (CHIGA-D-146). Run any of them by name (`sh scripts/ci.sh copy`,
-        # `acceptance`, `ui`).
+        # The deployment gates (CHIGA-D-147, CHIGA-D-148): what fails a deploy
+        # before it happens. format and xUnit answer in about a minute, so a
+        # typo fails the run before the ~30-minute Worker Release compile
+        # starts (CHIGA-D-145); the build produces the bundle Deploy ships.
         #
-        # The cheap gates run first: format and xUnit answer in about a
-        # minute, so a typo fails the run before the ~30-minute Worker Release
-        # compile starts (CHIGA-D-145). The build runs before the runtime
-        # gates because they exercise its bundle.
+        # Everything that exercises that bundle — the 33 runtime smokes, the
+        # ui gate, copy and acceptance — is a local pre-push gate: run
+        # `sh scripts/ci.sh local` before pushing (CHIGA-D-148).
         gate "format · dotnet format --verify-no-changes" format_dotnet
         gate "test · xUnit" test_dotnet
         gate "build · Chiga.slnx" build_solution
+        report
+        [ -z "$FAILED" ] || exit 1
+        if [ -n "$SKIPPED_IDS" ]; then
+            printf '\nall gates green (skipped:%s)\n' "$SKIPPED_IDS"
+        else
+            printf '\nall gates green\n'
+        fi
+        ;;
+    local)
+        # The local / pre-push gates (CHIGA-D-119, CHIGA-D-146, CHIGA-D-148):
+        # the screen gate (UI contract audit + jsdom), the operator copy lint,
+        # the Ashaiman fixture day and the 33 runtime smokes against the built
+        # Worker bundle. CI runs only the deployment gates (`all`). The smokes
+        # need the Release bundle: scripts/worker-build.sh (wrangler's build
+        # command) builds it when it is missing or stale and skips it when CI
+        # restored it from the build cache. `npm ci --prefix tests/ui` once.
+        gate "ui · screens render, forms post, contract audit" ui_gate
+        gate "copy · operator copy audit" copy_gate
+        gate "acceptance · Ashaiman fixture day, 35 checks" acceptance_gate
         gate "backup · R2 backup/restore smoke" backup_gate
         gate "tenant · DO migrations, isolation, queue, websocket, cron" tenant_smoke
         gate "access · sessions, CSRF, permissions, roles" access_smoke
@@ -334,22 +350,6 @@ case "$GATE" in
         gate "ops · cron heartbeat, queue reminder sweep, idempotence and watchdog" ops_smoke
         gate "telemetry · websocket/queue ingest, duplicate rejected, film g/bag" telemetry_smoke
         gate "backup-admin · export/import fresh object, retention gate, audit export" backup_admin_smoke
-        report
-        [ -z "$FAILED" ] || exit 1
-        if [ -n "$SKIPPED_IDS" ]; then
-            printf '\nall gates green (skipped:%s)\n' "$SKIPPED_IDS"
-        else
-            printf '\nall gates green\n'
-        fi
-        ;;
-    local)
-        # The local / dev gates, not deployment gates (CHIGA-D-119,
-        # CHIGA-D-146): the screen rendering tests and the client ↔ worker
-        # contract audit (jsdom), the operator copy lint and the Ashaiman
-        # fixture day. CI runs `all`; `npm ci --prefix tests/ui` once first.
-        gate "ui · screens render, forms post, contract audit" ui_gate
-        gate "copy · operator copy audit" copy_gate
-        gate "acceptance · Ashaiman fixture day, 35 checks" acceptance_gate
         report
         [ -z "$FAILED" ] || exit 1
         printf '\nlocal gates green\n'

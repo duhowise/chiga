@@ -4,7 +4,13 @@ name: CI
 # so a local run and a CI run prove the same thing — a workflow that repeats the
 # commands inline is a second definition waiting to drift.
 #
-# Build once: on a push to main the job uploads the Worker bundle it tested as
+# CI runs the deployment gates only: format, xUnit and the Worker Release
+# build (`sh scripts/ci.sh all`). Everything that exercises the built Worker —
+# the 33 runtime smokes, the ui gate, copy and acceptance — is a local pre-push
+# gate (`sh scripts/ci.sh local`, CHIGA-D-148); `deploy.yml` verifies the
+# deployment after `wrangler deploy`.
+#
+# Build once: on a push to main the job uploads the Worker bundle it built as
 # the `worker-bundle` artifact; Deploy (workflow_run) downloads that bundle
 # and deploys it without rebuilding the Worker (CHIGA-D-115).
 
@@ -20,7 +26,7 @@ concurrency:
 
 jobs:
   gates:
-    name: Chiga · format · test · build · 33 runtime smokes (ui, copy, acceptance are local)
+    name: Chiga · format · test · build (ui, copy, acceptance, smokes are local)
     # GitHub-hosted Linux (2-core / 8 GB RAM / 14 GB SSD for a private repo on
     # the Free plan). The NetWasm Release compile (`nwc`) peaks around 7.3 GB
     # of native memory, so the job installs an 8 GB swap file before the gates
@@ -53,13 +59,10 @@ jobs:
             src/Chiga.Worker/Chiga.Worker.csproj
             tests/Chiga.Tests/Chiga.Tests.csproj
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      # python3 ships with ubuntu-latest; no actions/setup-python step. The
-      # jsdom UI tests (tests/ui) are a local dev gate (CHIGA-D-146), so CI
-      # installs no npm dependencies; the runtime smokes need only node.
+      # No setup-node, no npm install, no python setup: the gates CI runs are
+      # `dotnet format`, `dotnet test` and `dotnet build` (CHIGA-D-148). The
+      # node-based gates (ui jsdom tests, copy audit, acceptance, 33 runtime
+      # smokes) are local pre-push gates.
 
       # The NetWasm Release compile is the long pole (~37 min on
       # ubuntu-latest: nwc compiles the whole program, then wasm-opt runs over

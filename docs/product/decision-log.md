@@ -6417,3 +6417,43 @@ remaining CLI/API until those routes are auth-gated.
   `deploy.yml` (it already strips the build block and deploys the artifact),
   the `NetWasmCompileCoreModule` incrementality that makes the smokes take
   3–4 s after a real build, or any C# source.
+
+## CHIGA-D-148 · The 33 runtime smokes are local pre-push checks
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** after CHIGA-D-147 the operator read the gates step log of the
+  cold run `51356035785` (the 40m 29s build followed by the 33
+  `scripts/smoke-*.mjs` gates) and asked whether that part could be local
+  checks too — "can't these be local checks?" — after asking what the smokes
+  do.
+- **Decision:**
+  - `sh scripts/ci.sh all` is three deployment gates: format, xUnit, build
+    (the bundle Deploy ships). `.github/workflows/ci.yml` drops
+    `actions/setup-node` (no npm, no python, no node gate left in CI) and the
+    job is named `Chiga · format · test · build (ui, copy, acceptance, smokes
+    are local)`.
+  - The 33 runtime smoke gates move into `sh scripts/ci.sh local` (ui → copy
+    → acceptance → backup → … → backup-admin, 36 gates) — the pre-push list.
+    They still need the built Worker: locally `wrangler dev` runs
+    `scripts/worker-build.sh`, which compiles when the bundle is missing or
+    stale (~29 min after a C# change or a new commit) and skips when it is up
+    to date; on a CI cache hit the restored bundle is marked
+    `build/worker/.from-cache` and skipped (CHIGA-D-147).
+  - On a cache hit the gates step becomes format + xUnit + build (cached):
+    ~50 s instead of 2m 35s (which included 108 s of smokes), so push-to-live
+    drops from ~4m 40s to ~2 min. Cold pushes are unchanged (~44 min; the
+    build dominates).
+  - Trade-off accepted: CI ships a bundle it compiled but did not execute.
+    The pre-push `sh scripts/ci.sh local` run is the end-to-end check, and
+    `deploy.yml` keeps its post-deploy verify step.
+  - `ci-gates.md` § "Which gates run where" and `local-dev.md` § "Local check
+    list" record the split and the pre-push commands.
+- **Evidence:** `sh -n scripts/ci.sh`; `sh scripts/ci.sh all` lists 3 gates,
+  `sh scripts/ci.sh local` 36; `sh scripts/ci.sh local` run against the built
+  bundle (marked prebuilt, CHIGA-D-147 marker) → 36 gates green,
+  `local gates green`; workflow YAML parses with no `setup-node` step; the
+  docs/CI-only push carrying this decision is a cache hit and measures the
+  new CI shape.
+- **Not changed:** the smoke scripts, `deploy.yml`, the build cache and its
+  key, xUnit, `dotnet format`, the individual gate names, or any C# source.
