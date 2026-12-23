@@ -57,9 +57,9 @@ jobs:
         with:
           node-version: '22'
 
-      # python3 ships with ubuntu-latest; no actions/setup-python step.
-      - name: Install UI test dependencies
-        run: npm ci --prefix tests/ui
+      # python3 ships with ubuntu-latest; no actions/setup-python step. The
+      # jsdom UI tests (tests/ui) are a local dev gate (CHIGA-D-146), so CI
+      # installs no npm dependencies; the runtime smokes need only node.
 
       # The NetWasm Release compile is the long pole (~37 min on
       # ubuntu-latest: nwc compiles the whole program, then wasm-opt runs over

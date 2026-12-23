@@ -68,7 +68,9 @@ straight from disk, so UI changes appear on reload without a rebuild.
   Worker/wrangler behaviour is covered by the node smokes
   (`scripts/smoke-*.mjs`), which each spawn their own temporary `wrangler dev`
   on a free port. The client screens are covered without a browser by
-  `scripts/ui-contract.py` and `tests/ui` (jsdom, `npm ci --prefix tests/ui`).
+  `scripts/ui-contract.py` and `tests/ui` (jsdom) — a local dev gate
+  (CHIGA-D-146): `npm ci --prefix tests/ui` once, then `sh scripts/ci.sh ui`;
+  it is not part of `ci.sh all`.
 
 ## Sign in
 
@@ -152,7 +154,9 @@ python3 scripts/assert-day.py --acceptance \
 # 35 checked · 0 failed · 0 not evaluable
 ```
 
-The full gate suite (`sh scripts/ci.sh all`) builds the worker, runs the xUnit
-tests, design/copy/parity gates, the `ui` gate (contract audit + jsdom screen
-tests) and every smoke; it uses its own temporary `wrangler dev` instances on
-free ports, so it can run while `./scripts/dev.sh` holds 8787.
+The deployment gate suite (`sh scripts/ci.sh all`) builds the worker, runs the
+xUnit tests and every smoke; it uses its own temporary `wrangler dev`
+instances on free ports, so it can run while `./scripts/dev.sh` holds 8787.
+The local gates run by name: `sh scripts/ci.sh ui` (UI contract audit + jsdom
+screen tests; `npm ci --prefix tests/ui` once — CHIGA-D-146), `copy`
+(`scripts/copy-audit.py`) and `acceptance` (`scripts/run-acceptance.mjs`).

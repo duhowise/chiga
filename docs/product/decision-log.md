@@ -6290,3 +6290,32 @@ remaining CLI/API until those routes are auth-gated.
 - **Not changed:** the csproj compiler switches, the deploy workflow
   (it already downloads CI's bundle), the gate list and its count, or any C#
   source.
+
+## CHIGA-D-146 · The ui gate is a local dev gate, not a CI gate
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** reading the gates step log (run `51335618051`), the operator
+  asked that the jsdom UI tests (`tests/ui`, the `# Subtest: …` TAP stream) not
+  run in CI: they belong to the dev process. The `ui` gate
+  (`python3 scripts/ui-contract.py && node scripts/run-ui-tests.mjs`, 39 jsdom
+  tests, 2.2 s) ran in every CI run — placed right after xUnit by CHIGA-D-145 —
+  and the workflow ran `npm ci --prefix tests/ui` to install jsdom for it.
+- **Decision:**
+  - `sh scripts/ci.sh all` drops the `ui` gate (36 gates remain: format, xUnit,
+    build, then the 33 runtime smokes). The gate stays in the script and runs
+    by name: `sh scripts/ci.sh ui` — same command and pass condition
+    (`ui-contract.py` + `run-ui-tests.mjs`).
+  - `.github/workflows/ci.yml` drops the `Install UI test dependencies` step
+    (`npm ci --prefix tests/ui`); `setup-node` stays because the runtime smokes
+    are node scripts. CI installs no npm dependencies.
+  - The `ui` gate joins `copy` and `acceptance` as a local / manual gate
+    (CHIGA-D-119 precedent). `ci-gates.md`, `local-dev.md` and the back-office
+    design §8 record the dev process: `npm ci --prefix tests/ui` once, then
+    `sh scripts/ci.sh ui`.
+  - CHIGA-D-145's `all` order becomes format → xUnit → build → runtime gates.
+- **Evidence:** `sh -n scripts/ci.sh`; `sh scripts/ci.sh ui` → UI CONTRACT PASS
+  + 39/39 jsdom; the `all)` block carries 36 `gate` lines; the workflow YAML
+  parses with 11 steps and no `npm ci --prefix tests/ui`.
+- **Not changed:** the gate commands themselves, the contract audit, the jsdom
+  suite, any runtime smoke, or the build cache/freshen steps of CHIGA-D-145.

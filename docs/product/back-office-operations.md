@@ -1093,10 +1093,12 @@ back-office operations queue. Order and dependencies:
 | BO-08 | Access review, metrics and back-office runbook | BO-01…BO-07 | `Alerts`; runbook |
 | BO-09 | Due list and recurring items | BO-01…BO-07 | `Due list`; `Desk` rail group |
 
-Each slice closes with its own gate: xUnit, jsdom `tests/ui`, UI contract
+Each slice closes with its own checks: xUnit, jsdom `tests/ui`, UI contract
 (`scripts/ui-contract.py`), copy audit (`scripts/copy-audit.py`), a runtime
 smoke under `npx wrangler dev`, `worker-contract.md`, `production-runbook.md`
-and a `CHIGA-D-###` entry.
+and a `CHIGA-D-###` entry. The deployment gates are the `ci.sh all` list; the
+jsdom `tests/ui` suite, the UI contract audit and the copy audit are local
+gates since CHIGA-D-146 and CHIGA-D-119 (`sh scripts/ci.sh ui`, `copy`).
 
 ---
 

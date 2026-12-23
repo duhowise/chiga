@@ -277,19 +277,20 @@ case "$GATE" in
     telemetry) telemetry_smoke ;;
     backup-admin) backup_admin_smoke ;;
     all)
-        # copy and acceptance answer "is the operator copy clean?" and "do the
-        # Ashaiman Tuesday books balance?" — verification drills, not
-        # deployment gates. Run them by name (`sh scripts/ci.sh copy`,
-        # `sh scripts/ci.sh acceptance`); the day checks are also an admin
-        # Verification screen (CHIGA-D-119).
+        # copy, acceptance and the ui gate are local / manual gates, not
+        # deployment gates. copy answers "is the operator copy clean?",
+        # acceptance "do the Ashaiman Tuesday books balance?" (CHIGA-D-119; the
+        # day checks are also an admin Verification screen), and ui runs the
+        # UI contract audit plus the jsdom screen tests as a local dev process
+        # (CHIGA-D-146). Run any of them by name (`sh scripts/ci.sh copy`,
+        # `acceptance`, `ui`).
         #
-        # The cheap gates run first: format, xUnit and the UI contract answer
-        # in about a minute, so a typo fails the run before the ~30-minute
-        # Worker Release compile starts (CHIGA-D-145). The build runs before
-        # the runtime gates because they exercise its bundle.
+        # The cheap gates run first: format and xUnit answer in about a
+        # minute, so a typo fails the run before the ~30-minute Worker Release
+        # compile starts (CHIGA-D-145). The build runs before the runtime
+        # gates because they exercise its bundle.
         gate "format · dotnet format --verify-no-changes" format_dotnet
         gate "test · xUnit" test_dotnet
-        gate "ui · screens render, forms post, contract audit" ui_gate
         gate "build · Chiga.slnx" build_solution
         gate "backup · R2 backup/restore smoke" backup_gate
         gate "tenant · DO migrations, isolation, queue, websocket, cron" tenant_smoke
