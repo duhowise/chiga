@@ -26,12 +26,21 @@ const assertEqual = (actual, expected, label) => {
   }
 };
 const freePort = () => new Promise((resolve, reject) => {
-  const server = net.createServer();
-  server.once('error', reject);
-  server.listen(0, '127.0.0.1', () => {
-    const { port } = server.address();
-    server.close(() => resolve(port));
-  });
+  const attempt = (left) => {
+    const port = 20000 + Math.floor(Math.random() * 30000);
+    const server = net.createServer();
+    server.once('error', (error) => {
+      if (left === 0) {
+        reject(error);
+        return;
+      }
+      attempt(left - 1);
+    });
+    server.listen(port, '127.0.0.1', () => {
+      server.close(() => resolve(port));
+    });
+  };
+  attempt(40);
 });
 const tenant = (suffix = '') => `/api/v1/tenants/${SHOP}${suffix}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -98,6 +107,9 @@ async function main() {
   const deadline = Date.now() + 240000;
   let ready = false;
   while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(`wrangler dev exited early (${child.exitCode})\n${logs.join('').slice(-2000)}`);
+    }
     try {
       const response = await fetch(base + '/health');
       if (response.ok) { ready = true; break; }

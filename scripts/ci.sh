@@ -307,13 +307,16 @@ case "$GATE" in
         fi
         ;;
     local)
-        # The local / pre-push gates (CHIGA-D-119, CHIGA-D-146, CHIGA-D-148):
-        # the screen gate (UI contract audit + jsdom), the operator copy lint,
-        # the Ashaiman fixture day and the 33 runtime smokes against the built
-        # Worker bundle. CI runs only the deployment gates (`all`). The smokes
-        # need the Release bundle: scripts/worker-build.sh (wrangler's build
-        # command) builds it when it is missing or stale and skips it when CI
-        # restored it from the build cache. `npm ci --prefix tests/ui` once.
+        # The local / pre-push gates (CHIGA-D-119, CHIGA-D-146, CHIGA-D-148,
+        # CHIGA-D-149): the screen gate (UI contract audit + jsdom), the
+        # operator copy lint, the Ashaiman fixture day and the 33 runtime
+        # smokes against the built Worker bundle. They run one after another —
+        # concurrent `wrangler dev` instances proved unreliable on one machine
+        # (CHIGA-D-149) — and the tracked pre-push hook runs the whole list on
+        # every `git push`. CI runs only the deployment gates (`all`). The
+        # smokes need the Release bundle: scripts/worker-build.sh (wrangler's
+        # build command) builds it when missing or stale and skips it when it
+        # is up to date. `npm ci --prefix tests/ui` once.
         gate "ui · screens render, forms post, contract audit" ui_gate
         gate "copy · operator copy audit" copy_gate
         gate "acceptance · Ashaiman fixture day, 35 checks" acceptance_gate

@@ -26,6 +26,13 @@
     <DebuggerSupport>false</DebuggerSupport>
     <NetWasmOptimizerLowMemoryUnused>true</NetWasmOptimizerLowMemoryUnused>
     <NetWasmOptimizerConverge>true</NetWasmOptimizerConverge>
+    <!-- CHIGA-D-149: without this the SDK appends the commit SHA to
+         AssemblyInformationalVersion, so every commit changed the generated
+         AssemblyInfo.cs and the next Release build re-entered CoreCompile and
+         nwc (~29 min locally; the NetWasm artifact manifest pins the assembly
+         hash, NWSDK003). A fixed 1.0.0 keeps the Release build cacheable
+         across commits. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

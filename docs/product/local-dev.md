@@ -165,22 +165,30 @@ holds 8787.
 ## Local check list
 
 Before pushing, the pre-push gates — everything that exercises the built
-Worker, which CI no longer runs (CHIGA-D-119, CHIGA-D-146, CHIGA-D-148):
+Worker, which CI no longer runs (CHIGA-D-119, CHIGA-D-146, CHIGA-D-148,
+CHIGA-D-149):
 
 ```sh
-npm ci --prefix tests/ui     # once: jsdom for the screen tests
+sh scripts/install-git-hooks.sh   # once per clone: every git push runs the list below
+npm ci --prefix tests/ui          # once: jsdom for the screen tests
 dotnet build src/Chiga.Worker/Chiga.Worker.csproj -c Release   # after C# changes
-sh scripts/ci.sh local       # ui · copy · acceptance · the 33 runtime smokes
-sh scripts/ci.sh format      # optional quick checks; CI runs these too
+sh scripts/ci.sh local            # ui · copy · acceptance · the 33 runtime smokes (in parallel)
+sh scripts/ci.sh format           # optional quick checks; CI runs these too
 sh scripts/ci.sh test
 ```
+
+Once the hook is installed, `git push` runs `sh scripts/ci.sh local` and
+aborts the push unless every gate passes (`git push --no-verify` or
+`CHIGA_PREPUSH_SKIP=1 git push` bypasses it once).
 
 `sh scripts/ci.sh local` (36 gates) runs the screen gate (contract audit
 `scripts/ui-contract.py` + 39 jsdom tests), the operator copy lint, the
 Ashaiman fixture day (`ACCEPTANCE PASS — 35 checks`) and the 33 runtime smokes
-against the built bundle. `wrangler dev` runs `scripts/worker-build.sh`, which
-skips the compile when the bundle is up to date and recompiles otherwise
-(~29 min after a C# change or a new commit). Any gate runs by name
-(`sh scripts/ci.sh ui`, `copy`, `acceptance`, `close`, `ops`, …).
+against the built bundle, one gate after another (concurrent `wrangler dev`
+instances proved unreliable on one machine — CHIGA-D-149). `wrangler dev` runs
+`scripts/worker-build.sh`, which skips the compile when the bundle is up to
+date (no `dotnet build` at all) and compiles otherwise (~29 min after a C#
+change; a commit alone no longer invalidates the build, CHIGA-D-149). Any gate
+runs by name (`sh scripts/ci.sh ui`, `copy`, `acceptance`, `close`, `ops`, …).
 `sh scripts/ci.sh all` runs what CI runs on every push (format, xUnit, build)
 — see `ci-gates.md` § "Which gates run where".

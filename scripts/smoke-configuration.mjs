@@ -38,12 +38,21 @@ function assertEqual(actual, expected, label) {
 
 function freePort() {
   return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
+    const attempt = (left) => {
+      const port = 20000 + Math.floor(Math.random() * 30000);
+      const server = net.createServer();
+      server.once('error', (error) => {
+        if (left === 0) {
+          reject(error);
+          return;
+        }
+        attempt(left - 1);
+      });
+      server.listen(port, '127.0.0.1', () => {
+        server.close(() => resolve(port));
+      });
+    };
+    attempt(40);
   });
 }
 

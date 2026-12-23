@@ -6457,3 +6457,61 @@ remaining CLI/API until those routes are auth-gated.
   new CI shape.
 - **Not changed:** the smoke scripts, `deploy.yml`, the build cache and its
   key, xUnit, `dotnet format`, the individual gate names, or any C# source.
+
+## CHIGA-D-149 · A pre-push hook gates every push; commits no longer invalidate the Worker build
+
+- **Date:** 2026-12-23
+- **Status:** accepted
+- **Context:** the operator asked whether the smokes could run concurrently
+  and whether they could run after every commit, before the push, with the
+  push going out only on success. Two obstacles showed up first: after a
+  commit, `dotnet build Chiga.Worker.csproj -c Release` on an up-to-date tree
+  re-entered CoreCompile and nwc (~29 min locally) because the SDK appends the
+  commit SHA to `AssemblyInformationalVersion`, changing the generated
+  `AssemblyInfo` on every commit (`/tmp/sha-probe.log`); and every `wrangler
+  dev` start ran a no-op `dotnet build` (~1.5 s each, ~50 s of a local run).
+- **Decision:**
+  - `Chiga.Worker.csproj` and `Chiga.Core.csproj` set
+    `IncludeSourceRevisionInInformationalVersion=false` — the assembly
+    informational version is `1.0.0`, no `+<sha>` — so a commit no longer
+    changes the compiled assembly and the Release build stays up to date
+    across commits. (The CI cache key never included the SHA.)
+  - `scripts/worker-build.sh` skips `dotnet build` entirely when
+    `build/worker/Chiga.Worker.wasm` is newer than every `*.cs`/`*.csproj` in
+    `src/Chiga.Worker` and `src/Chiga.Core` (measured 14 ms instead of ~1.5 s
+    per wrangler start), and serialises a real build with a lock directory
+    (`build/worker/.build.lock`) so concurrent `wrangler dev` starts cannot
+    race the same project.
+  - `.githooks/pre-push` (tracked) runs `sh scripts/ci.sh local` and exits
+    non-zero — aborting the push, nothing is sent — unless all 36 gates pass.
+    `scripts/install-git-hooks.sh` sets `git config core.hooksPath .githooks`
+    once per clone; `git push --no-verify` or `CHIGA_PREPUSH_SKIP=1 git push`
+    bypasses it once.
+  - **Concurrency was tried and dropped.** The gates look isolation-friendly
+    (free port, throwaway `--persist-to`, own temp dirs), so a
+    `parallel_gates` runner (`CHIGA_JOBS`, up to 8 in flight, retry on
+    `Address already in use`) was built and measured. It is not reliable on
+    one machine: with 8 gates in flight 11 of 36 failed with
+    `✘ [ERROR] Address already in use (socket "direct:1:default")` although the
+    chosen ports were unique and nothing held them a moment later; two
+    concurrent copies of one smoke lost one; 4–5 of 8 identical smokes failed;
+    pool runs swung between 47 s and 8 min with single gates stalled for
+    minutes while wrangler kept restarting its runtime. The runner was
+    removed; `sh scripts/ci.sh local` runs the 36 gates one at a time (2m 14s
+    measured before the `worker-build.sh` fast path).
+  - Kept from that work because they are right on their own: the `freePort()`
+    helper in 34 scripts probes a random port in 20000–49999 instead of
+    port 0 (macOS hands a just-closed ephemeral port straight back), and the
+    `smoke-payroll` / `smoke-extensions` readiness loops now throw as soon as
+    wrangler exits instead of waiting out the 240 s deadline.
+- **Evidence:** `/tmp/sha-probe.log` (CoreCompile + nwc after a commit);
+  `AssemblyInformationalVersion("1.0.0")` in both generated `AssemblyInfo.cs`
+  after the clean build; `sh scripts/worker-build.sh` → 0.014 s on an
+  up-to-date tree; `sh -n scripts/ci.sh`, `sh -n .githooks/pre-push`,
+  `node --check` on every edited smoke; `sh scripts/ci.sh local` -> 36 gates
+  `ok`, `local gates green` (2m 13.9 s sequential, before the port/wait edits;
+  36/36 with retries after them in the parallel runner that was then removed);
+  the push carrying this decision (cache key changed — both csproj files are
+  hashed) compiles in full on GitHub and saves the new key.
+- **Not changed:** the gates themselves, CI's `all` (format, xUnit, build),
+  `deploy.yml`, the build cache and its key inputs, or any C# logic.

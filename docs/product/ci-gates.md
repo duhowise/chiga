@@ -110,6 +110,18 @@ and the build gate prints `cached`), `NetWasmOptimizerConverge=false`
 (~3–4 min, module +0.04 %) and a larger paid runner (nwc's analysis uses
 ~4.8 cores).
 
+The local suite runs **one gate at a time**, gated by the tracked pre-push hook
+(CHIGA-D-149): `.githooks/pre-push` (installed once per clone with
+`sh scripts/install-git-hooks.sh`) runs `sh scripts/ci.sh local` on every
+`git push` and aborts the push unless all 36 gates pass; `git push --no-verify`
+or `CHIGA_PREPUSH_SKIP=1` bypasses it once. Running the gates concurrently was
+built and measured and then dropped: with up to 8 `wrangler dev` instances in
+flight, workerd kept reporting freshly probed ports as already in use (11 of
+36 gates failed in one run; even two concurrent copies of one smoke lost one)
+and single gates stalled for minutes while wrangler restarted its runtime. The
+`fail-fast` fixes and the random-port probe that came out of that work are
+kept (`scripts/smoke-*.mjs`, `scripts/worker-build.sh`).
+
 ## The gates
 
 | Gate | Command | Pass condition |
@@ -882,11 +894,17 @@ handset vault — recorded in CHIGA-D-105.
   reuses the restored bundle (`CHIGA_WORKER_PREBUILT=true`,
   `build/worker/.from-cache`; CHIGA-D-147).
 - `sh scripts/ci.sh local` (pre-push, 36 gates) runs ui, copy, acceptance and
-  the 33 runtime smokes against the built Worker. The smokes need the Release
-  bundle: `scripts/worker-build.sh` (wrangler's build command) builds it when
-  missing or stale — locally that is a ~29-minute compile after a C# change or
-  a new commit — and skips it when the bundle is marked prebuilt
-  (CHIGA-D-148). `npm ci --prefix tests/ui` once for the ui gate.
+  the 33 runtime smokes against the built Worker, one after another. The
+  smokes need the Release bundle: `scripts/worker-build.sh` (wrangler's build
+  command) skips `dotnet build` when `build/worker/Chiga.Worker.wasm` is newer
+  than every `*.cs`/`*.csproj` (no MSBuild start at all), compiles when it is
+  not — locally a ~29-minute compile after a C# change — and serialises a real
+  build with a lock directory. A commit alone no longer invalidates the build:
+  `IncludeSourceRevisionInInformationalVersion=false` keeps
+  `AssemblyInformationalVersion` at `1.0.0` (CHIGA-D-149).
+  `npm ci --prefix tests/ui` once for the ui gate;
+  `sh scripts/install-git-hooks.sh` once per clone makes every `git push` run
+  the list and abort on failure (`.githooks/pre-push`).
 
 ## Evidence (2026-12-21, R-54/R-55)
 

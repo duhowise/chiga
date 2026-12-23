@@ -1,0 +1,21 @@
+#!/bin/sh
+# Pre-push gate (CHIGA-D-149): runs the local pre-push suite — ui, copy,
+# acceptance and the 33 runtime smokes — before anything leaves the machine,
+# and aborts the push unless every gate passes.
+#
+# One-time setup per clone:   sh scripts/install-git-hooks.sh
+# (sets core.hooksPath to .githooks, so this file is the tracked hook).
+# Bypass once:                git push --no-verify
+# Skip via env:               CHIGA_PREPUSH_SKIP=1 git push
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+if [ -n "${CHIGA_PREPUSH_SKIP:-}" ]; then
+    printf 'pre-push: skipped (CHIGA_PREPUSH_SKIP)\n' >&2
+    exit 0
+fi
+if sh scripts/ci.sh local; then
+    exit 0
+fi
+printf '\npre-push: local gates failed — push aborted, nothing was sent.\n' >&2
+printf 'pre-push: fix and push again, or bypass once with: git push --no-verify\n' >&2
+exit 1
