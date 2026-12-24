@@ -884,7 +884,7 @@
                         if (!response.ok) {
                             throw new ApiError(response.status, data?.error ?? 'Reset · refused');
                         }
-                        showForgot(login, 'code', 'If that login has an email on file, a code is on its way.');
+                        showForgot(login, 'code', 'If that login has a verified email on file, a code is on its way.');
                     } catch (error) {
                         submit.disabled = false;
                         submit.textContent = 'Send code';
@@ -9632,14 +9632,24 @@
         const statusPanel = panel('Access mail', {
             note: 'Used for email verification and password reset · a saved key takes priority over the deploy settings',
         });
-        statusPanel.append(kv([
+        const statusRows = [
             { label: 'Mode', value: modeLabel },
             { label: 'Credential', value: sourceLabel },
             { label: 'Sender', value: data.from || '—' },
             { label: 'Sender from', value: fromSourceLabel },
             { label: 'Saved', value: data.saved ? platformTenantDate(data.updatedAt) : '—' },
             { label: 'Saved by', value: data.updatedBy || '—' },
-        ]));
+        ];
+        if (data.lastSend && data.lastSend.at) {
+            statusRows.push({
+                label: 'Last send',
+                value: `${data.lastSend.ok ? 'Sent' : 'Failed'} · ${platformTenantDate(data.lastSend.at)}`,
+            });
+            if (!data.lastSend.ok && data.lastSend.detail) {
+                statusRows.push({ label: 'Provider reply', value: data.lastSend.detail, tone: 'wrap' });
+            }
+        }
+        statusPanel.append(kv(statusRows));
         screen.append(statusPanel);
 
         const settingsPanel = panel('Delivery settings', {

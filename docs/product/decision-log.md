@@ -6515,3 +6515,76 @@ remaining CLI/API until those routes are auth-gated.
   hashed) compiles in full on GitHub and saves the new key.
 - **Not changed:** the gates themselves, CI's `all` (format, xUnit, build),
   `deploy.yml`, the build cache and its key inputs, or any C# logic.
+
+## CHIGA-D-150 · Forgot password stops answering accepted when the code was not sent
+
+- **Date:** 2026-12-24
+- **Status:** accepted
+- **Context:** in production `POST /api/v1/tenants/<tenant>/access/password/forgot`
+  answered `200 {"accepted":true}` and no reset code arrived. The route had
+  three silent dead ends: the Worker discarded the boolean from
+  `Mailer.SendAsync` (a refused Resend send looked exactly like a delivered
+  code, while the email-verify and onboarding routes already answered
+  `502 Mail · not sent`), the fourth request for one login in the hour was
+  dropped as a plain `null` (indistinguishable from an account with no
+  verified address, so the screen kept saying a code was on its way), and
+  nothing in the product showed the provider's reply — `GET /api/v1/ops/mail`
+  reported the saved settings but never the outcome of a send. The transport
+  itself was refusing: `POST /api/v1/public/onboarding/email` (which already
+  returns the send result) answered `502 {"error":"Mail · not sent"}` for the
+  same deployment, so Resend rejects every send and only the forgot route
+  turned that refusal into `200 accepted`.
+- **Decision:**
+  - `ServeAccessPasswordForgotAsync` returns `502 Mail · not sent` when a
+    reset mail was produced and the provider refused it (previously the
+    result was ignored). `503 Mail · not available` with no transport is
+    unchanged, and an unknown login or an account without a verified address
+    still answers `200 {accepted: true}` on the DO's `null`.
+  - `AccessStore.RequestPasswordReset` counts every request in a dedicated
+    hourly window key (`access.reset_window.<sha256(login)>`) before it looks
+    the login up, and the fourth request in the hour throws
+    `429 Reset · too many codes`. Counting unknown logins on the same window
+    means the throttle answers identically for a real and a missing login —
+    the CHIGA-D-132 no-enumeration property holds for the 429. The code
+    record (`access.reset.<sha256(login)>`) keeps its shape; its window
+    fields are now legacy. A successful reset no longer hands quota back
+    (three requests an hour per login).
+  - Every resend or sink send stores its outcome in OPS KV `ops:mail:last`
+    (`{ at, ok, status, detail }` — provider HTTP status, `0` when
+    unreachable, `detail` = the provider's `message`, trimmed to 200 chars,
+    never the key) and `MailSettingsResponse` carries it as `lastSend`. The
+    platform Mail screen shows `Last send` (`Sent` / `Failed · <date>`) and,
+    when failed, a `Provider reply` row (`.kv-wrap`, so the reply wraps on
+    desktop instead of overflowing the nowrap value column) — the missing
+    diagnostic that made this incident undebuggable from inside the product.
+  - PWA: the forgot confirmation now says `If that login has a verified
+    email on file, a code is on its way.` (`screens.js`); a `429` or `502`
+    lands in the existing refusal banner through `data.error`. `sw.js` cache
+    `chiga-shell-v13`.
+  - Trade-off accepted: the two refusals (`429`, `502`) exist only for
+    existing accounts with a verified address, so during a provider outage or
+    after three requests the response differs from an unknown login. Normal
+    operation stays indistinguishable (mail sent = `200`), the refusal copy
+    stays generic and exposes nothing about the account, and the alternative —
+    a user staring at "a code is on its way" while the provider is refusing
+    every send — is the bug being fixed.
+- **Evidence:** production probe `POST /api/v1/public/onboarding/email`
+  `{"email":"probe-d150@example.com","shopName":"Probe"}` → `502
+  {"error":"Mail · not sent"}` (the same Resend transport, which already
+  surfaces failures) and `/api/v1/public/mail-sink` → `404` (mode `resend`);
+  xUnit 195/195 (fourth forgot request `429 Reset · too many codes` for the
+  owner and for an unknown login, the window reopens after an hour); jsdom
+  39/39 (platform Mail screen: `Last send Failed ·` with
+  `Provider reply The chiga.app domain is not verified`, then `Last send
+  Sent ·` with no reply row; the forgot notice wording); UI contract PASS
+  (296 routes · 72 rails · 53 `SCREENS` · 31 grants · 137 body keys vs 271
+  `*Request` fields); copy audit `1336 state words · 175 refusal literals ·
+  0 findings`; `dotnet format` exit 0; local Release build 29m31s, 0 warnings
+  / 0 errors, 45.5 MB wasm; `node scripts/smoke-access.mjs` → `PASS forgot
+  throttle · 429 for a real and an unknown login`; `node scripts/smoke-ops.mjs`
+  → `PASS platform mail settings · key write-only · test email` (with the
+  `lastSend` checks); `sh scripts/ci.sh local` → 36 gates `ok`, `failed:
+  none`, `local gates green`.
+- **Not changed:** `AccessPasswordForgotDelivery` / the code response shape,
+  reset code length (6), expiry (15 min) and attempt limit (5), the onboarding
+  and email-verify routes, or the mail templates.

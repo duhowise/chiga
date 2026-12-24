@@ -23,6 +23,16 @@ public sealed class MailSettingsRecord
     public string UpdatedBy { get; set; } = string.Empty;
 }
 
+// The outcome of the newest provider send, stored in `ops:mail:last` so the
+// platform Mail screen can show why mail is not arriving (CHIGA-D-150).
+// `Status` is the provider's HTTP status (0 when the provider was unreachable)
+// and `Detail` is its reply, empty when the send was accepted.
+public sealed record MailSendRecord(
+    string At,
+    bool Ok,
+    int Status,
+    string Detail);
+
 public sealed record MailSettingsResponse(
     string Mode,
     bool Ready,
@@ -31,7 +41,8 @@ public sealed record MailSettingsResponse(
     string FromSource,
     bool Saved,
     string UpdatedAt,
-    string UpdatedBy);
+    string UpdatedBy,
+    MailSendRecord? LastSend);
 
 public sealed record MailTestResponse(
     string To,

@@ -301,10 +301,10 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `GET /api/v1/tenants/:tenant/audit/export[?format=json|csv&from=&to=]` | `Reporting.Ledger.Read`; default period `2000-01-01`..today; JSON `AuditExportResponse { exportNo: "AUD-0001", tenant, generatedAt, generatedLabel, from, to, rowCount, checksum, rows }`; `format=csv` returns `text/csv; charset=utf-8` attachment `AUD-0001.csv` with `x-audit-checksum` and `x-audit-rows`; unknown format `422 Audit export · format invalid`; bad period `422 Audit export · period invalid` |
 | `GET /api/v1/ops/backup` | platform operator session read; aggregates every registered tenant's backup summary; `BackupOverviewResponse { asOf, asOfLabel, tenantCount, backupCount, verifiedCount, auditExportCount, retentionSetCount, blockedCount, rows, note }`; row `tenant` (`tenant:{tenant}`), `snapshotLabel` (`format 2 · 97 tables`), `backupLabel`, `restoreLabel`, `auditExportLabel`, `retentionLabel`, `purgeLabel` (`Allowed`/`Withheld`), `state`/`stateLabel` (`Verified`, `Blocked`, `Unverified`, `No backup`), `checks`; note `Restore preserves both identities · blank retention withholds purge` |
 | `POST /api/v1/ops/backup/:tenant/import` | platform operator session + CSRF (`x-csrf-token`) write; body is a `TenantExportPackage` format 2; imports into an empty same-tenant DO only and registers the tenant in `OPS` on success; `TenantImportResult { tenant, sourceTenant, format, tables, rows, importedAt, verified, checks }` with the two fixture-day identity checks; refusals `Backup · unreadable`, `Backup · format invalid`, `Backup · tenant mismatch`, `Backup · newer schema`, `Backup · table missing`, `Backup · table invalid`, `Backup · checksum mismatch`, `Backup · column invalid`, `Backup · row invalid`, `Backup · target not empty`, `Retention · not configured` |
-| `GET /api/v1/ops/mail` | platform operator session read; `MailSettingsResponse { mode, ready, source, from, fromSource, saved, updatedAt, updatedBy }` — `mode` `resend` / `sink` / `off`, `source` `platform` / `environment` / `sink` / `off`, `fromSource` `platform` / `environment` / `default`; the provider key is write-only and never returned |
+| `GET /api/v1/ops/mail` | platform operator session read; `MailSettingsResponse { mode, ready, source, from, fromSource, saved, updatedAt, updatedBy, lastSend }` — `mode` `resend` / `sink` / `off`, `source` `platform` / `environment` / `sink` / `off`, `fromSource` `platform` / `environment` / `default`; `lastSend` is `null` before the first send, else `{ at, ok, status, detail }` from the newest provider call (`status` is the provider HTTP status, `0` when unreachable; `detail` is its reply, empty when accepted); the provider key is write-only and never returned |
 | `PUT /api/v1/ops/mail` | platform operator session + CSRF; body `MailSettingsRequest { from, apiKey? }`; trims both; a blank `apiKey` keeps the saved key (or relies on a deploy `RESEND_API_KEY`); `200 MailSettingsResponse` with `saved: true`, `updatedAt`, `updatedBy`; refusals `Mail · unreadable`, `Mail · sender required`, `Mail · sender invalid`, `Mail · key invalid`, `Mail · key required`, `Mail · not saved`; the key is never echoed (`CHIGA-D-136`) |
 | `DELETE /api/v1/ops/mail` | platform operator session + CSRF; removes the saved settings so delivery falls back to deploy variables or the dev sink; `200 MailSettingsResponse`; `Mail · not cleared` |
-| `POST /api/v1/ops/mail/test` | platform operator session + CSRF; body `MailTestRequest { to }`; sends one `Chiga · Test email` branded template (`AccessMail.Test`, sender in the body) with the effective settings; `200 MailTestResponse { to, mode, sent: true }`; off `503 Mail · not available`; provider refused `502 Mail · not sent`; `Mail · recipient required` / `Mail · recipient invalid` / `Mail · unreadable` |
+| `POST /api/v1/ops/mail/test` | platform operator session + CSRF; body `MailTestRequest { to }`; sends one `Chiga · Test email` branded template (`AccessMail.Test`, sender in the body) with the effective settings; `200 MailTestResponse { to, mode, sent: true }`; off `503 Mail · not available`; provider refused `502 Mail · not sent` and recorded in `lastSend`; `Mail · recipient required` / `Mail · recipient invalid` / `Mail · unreadable` |
 | `GET /api/v1/ops/signup-attempts` | platform operator session read; lists the abandoned sign-up attempts (`signup:attempt:*` in `OPS` KV, 30 days, newest code first); `SignupAttemptListResponse { count, attempts: SignupAttemptRow[] }` where the row is `{ id (the sha256 of the normalized address), maskedEmail, shopName, stateLabel (Waiting while the last code is under 15 minutes old, else Expired), firstSeenAt, lastCodeAt, codeSends, lastFollowUpAt, followUpCount, canFollowUp }` — the raw address is never returned; `503 Attempts · unreadable` (`CHIGA-D-142`) |
 | `POST /api/v1/ops/signup-attempts/:id/follow-up` | platform operator session + CSRF; sends the branded `Chiga · Finish setup` template (`AccessMail.SetupFollowUp`) to the stored address (no link, image or button), records `lastFollowUpAt` and `followUpCount` and returns `200 SignupAttemptRow`; at most one follow-up per attempt per 24 hours (`409 Attempt · followed up`); unknown or malformed id `404 Attempt · not found`; off `503 Mail · not available`; provider refused `502 Mail · not sent`; `503 Attempt · not saved` (`CHIGA-D-142`) |
 | `GET /api/v1/tenants/:tenant/configuration/settings` | `Configuration.Settings.Read`; returns `{ items: SettingResponse[] }` ordered by key and effective date |
@@ -368,7 +368,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `GET /api/v1/tenants/:tenant/access/email` | authenticated; the signed-in user's own address as `{email, masked, verified, verifiedAt, mailReady, notice}`; `notice` is `Code sent` while a code is pending, else null; `mailReady` is true when Resend is configured or the dev sink is on |
 | `POST /api/v1/tenants/:tenant/access/email` | authenticated + CSRF; `{email}` normalizes and stores the address and sends a 6-digit code (15 min, 3 an hour); `200` state; invalid `400 Email · invalid`; over the limit `429 Email · too many codes`; no transport `503 Mail · not available` |
 | `POST /api/v1/tenants/:tenant/access/email/verify` | authenticated + CSRF; `{code}`; `200` state with `verified: true` and an audit row `access_email`; wrong `422 Email code · invalid` (five misses clear the code); expired `422 Email code · expired` |
-| `POST /api/v1/tenants/:tenant/access/password/forgot` | signed out; `{login}`; always `200 {accepted: true}` — for a registered active user with a verified email it mails a 6-digit code (15 min, 3 an hour); no transport `503 Mail · not available` |
+| `POST /api/v1/tenants/:tenant/access/password/forgot` | signed out; `{login}`; `200 {accepted: true}` — for a registered active user with a verified email it mails a 6-digit code (15 min); the hour allows three requests per login and the fourth answers `429 Reset · too many codes` whether or not the login exists, so the throttle never tells logins apart; no transport `503 Mail · not available`; provider refused the reset mail `502 Mail · not sent` (`CHIGA-D-150`) |
 | `POST /api/v1/tenants/:tenant/access/password/reset` | signed out; `{login, code, password}` or `{login, code, prehash}`; sets the new credential, revokes every session for the user, clears sign-in lockout, writes an audit row `access_reset`, `200 {reset: true}`; wrong `422 Reset code · invalid`, expired `422 Reset code · expired`, `400 Access · refused` when no credential is sent |
 | `GET /api/v1/public/mail-sink` | dev only (`CHIGA_MAIL_SINK=true` and no `RESEND_API_KEY`); newest-first `{mails: [{to, subject, text, html}]}` from the OPS KV sink; `404` otherwise |
 
@@ -421,10 +421,14 @@ tenant provisioning; local W0-03 exposes it to prove first-run setup.
 
 **Email verification and reset (CHIGA-D-132):** the address, the pending code
 and the reset code live in `tenant_meta` (`access.email.<userId>`,
-`access.reset.<sha256(login)>`) as pipe-delimited fields; a code is stored as
+`access.reset.<sha256(login)>`) as pipe-delimited fields; the forgot-request
+hourly window lives beside them in `access.reset_window.<sha256(login)>`
+(`windowStart|sentCount`, written for every login so the throttle never tells
+logins apart, CHIGA-D-150); a code is stored as
 the SHA-256 of `email:<userId>:<code>` or `reset:<userId>:<code>`, never in
 clear text. `AccessStore` holds the limits (6-digit code, 15 minutes, 5
-attempts, 3 sends an hour per user or login). The Durable Object answers the
+attempts, 3 sends an hour per user or login; the fourth forgot request
+answers `429 Reset · too many codes`). The Durable Object answers the
 four access routes with an internal delivery envelope (`AccessEmailDelivery` /
 `AccessPasswordForgotDelivery`) carrying the public state plus the mail; the
 Worker sends the mail and returns only the state, so a code never reaches a
@@ -2893,7 +2897,7 @@ header and tables are unchanged and the compact pieces are not rendered.
   URL and the route reads no shop's branding. After “Open the shop” the
   wizard redirects to `/login?tenant=<new code>&created=1`.
 
-`sw.js` cache name is `chiga-shell-v12`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v13`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 

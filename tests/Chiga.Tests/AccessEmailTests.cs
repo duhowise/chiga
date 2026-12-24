@@ -170,11 +170,24 @@ public class AccessEmailTests
         Assert.Equal("o***@adomops.gh", audit.GetString("document"));
         Assert.Equal("access_reset", audit.GetString("kind"));
 
-        // Three resets an hour, then a request is quietly dropped.
+        // Three requests an hour, then the fourth is refused — and an unknown
+        // login is refused on the same count, so the throttle never tells a
+        // missing login from a real one (CHIGA-D-150).
         Assert.NotNull(store.RequestPasswordReset(OwnerLogin));
         Assert.NotNull(store.RequestPasswordReset(OwnerLogin));
+        var throttled = Refused(() => store.RequestPasswordReset(OwnerLogin));
+        Assert.Equal(429, throttled.Status);
+        Assert.Equal("Reset · too many codes", throttled.State);
+        Assert.Null(store.RequestPasswordReset("nobody@chiga.local"));
+        Assert.Null(store.RequestPasswordReset("nobody@chiga.local"));
+        var nobodyThrottled = Refused(() => store.RequestPasswordReset("nobody@chiga.local"));
+        Assert.Equal(429, nobodyThrottled.Status);
+        Assert.Equal("Reset · too many codes", nobodyThrottled.State);
+
+        // The hourly window reopens every login, real or not.
+        now = now.Add(TimeSpan.FromHours(1));
         Assert.NotNull(store.RequestPasswordReset(OwnerLogin));
-        Assert.Null(store.RequestPasswordReset(OwnerLogin));
+        Assert.Null(store.RequestPasswordReset("nobody@chiga.local"));
     }
 
     [Fact]

@@ -23,6 +23,7 @@ internal static class Mailer
     public const string SinkVar = "CHIGA_MAIL_SINK";
     public const string SinkPrefix = "mail:sink:";
     public const string SettingsKey = "ops:mail:settings";
+    public const string LastKey = "ops:mail:last";
     public const string DefaultFrom = "Chiga <onboarding@resend.dev>";
     private const string OpsBinding = "OPS";
     private const string ResendEndpoint = "https://api.resend.com/emails";
@@ -58,7 +59,8 @@ internal static class Mailer
             fromSource,
             stored is not null,
             stored?.UpdatedAt ?? string.Empty,
-            stored?.UpdatedBy ?? string.Empty);
+            stored?.UpdatedBy ?? string.Empty,
+            await ReadLastAsync(env));
     }
 
     public static async Task<string> ModeAsync(CfEnv env) => (await ResolveAsync(env)).Mode;
@@ -70,11 +72,16 @@ internal static class Mailer
         var runtime = await ResolveAsync(env);
         if (runtime.Mode == "resend")
         {
-            return await SendResendAsync(runtime, mail);
+            return await SendResendAsync(env, runtime, mail);
         }
         if (runtime.Mode == "sink")
         {
-            return await WriteSinkAsync(env, mail);
+            var written = await WriteSinkAsync(env, mail);
+            if (written)
+            {
+                await RecordLastAsync(env, new MailSendRecord(NowStamp(), true, 0, string.Empty));
+            }
+            return written;
         }
         return false;
     }
@@ -177,7 +184,7 @@ internal static class Mailer
             .ToList();
     }
 
-    private static async Task<bool> SendResendAsync(Runtime runtime, AccessMailMessage mail)
+    private static async Task<bool> SendResendAsync(CfEnv env, Runtime runtime, AccessMailMessage mail)
     {
         try
         {
@@ -200,11 +207,87 @@ internal static class Mailer
                     Headers = headers,
                     TextBody = payload,
                 });
-            return response.Ok;
+            if (response.Ok)
+            {
+                await RecordLastAsync(env, new MailSendRecord(NowStamp(), true, response.Status, string.Empty));
+                return true;
+            }
+            var detail = await ReadProviderDetailAsync(response);
+            await RecordLastAsync(env, new MailSendRecord(NowStamp(), false, response.Status, detail));
+            return false;
         }
         catch
         {
+            await RecordLastAsync(env,
+                new MailSendRecord(NowStamp(), false, 0, "Provider unreachable"));
             return false;
+        }
+    }
+
+    private static string NowStamp()
+        => DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+
+    // The provider's reply is stored for the platform Mail screen so an
+    // operator can see why a send was refused (CHIGA-D-150).
+    private static async Task<string> ReadProviderDetailAsync(CfResponse response)
+    {
+        try
+        {
+            var raw = await response.TextAsync() ?? string.Empty;
+            var message = raw;
+            try
+            {
+                using var document = JsonDocument.Parse(raw);
+                if (document.RootElement.ValueKind == JsonValueKind.Object
+                    && document.RootElement.TryGetProperty("message", out var property)
+                    && property.ValueKind == JsonValueKind.String)
+                {
+                    message = property.GetString() ?? string.Empty;
+                }
+            }
+            catch (JsonException)
+            {
+                // A plain-text refusal is reported as received.
+            }
+            var cleaned = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return cleaned.Length > 200 ? cleaned[..200] : cleaned;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static async Task RecordLastAsync(CfEnv env, MailSendRecord record)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            await kv.PutAsync(
+                LastKey,
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.MailSendRecord));
+        }
+        catch
+        {
+            // The last-send note is a diagnostic; a failed write never fails mail.
+        }
+    }
+
+    private static async Task<MailSendRecord?> ReadLastAsync(CfEnv env)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(LastKey, null);
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return null;
+            }
+            return JsonSerializer.Deserialize(raw, WorkerJsonContext.Default.MailSendRecord);
+        }
+        catch
+        {
+            return null;
         }
     }
 

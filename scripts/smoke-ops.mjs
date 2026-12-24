@@ -927,6 +927,8 @@ async function main() {
   assertEqual(mailInitial.body.mode, 'sink', 'mail initial mode');
   assertEqual(mailInitial.body.source, 'sink', 'mail initial source');
   assertEqual(mailInitial.body.saved, false, 'mail initial saved');
+  assert(mailInitial.body.lastSend && mailInitial.body.lastSend.ok === true,
+    'mail settings carry the last send outcome (the sign-up code mail)');
   const mailNoCsrf = await call(base, '/api/v1/ops/mail', {
     method: 'PUT',
     session: platform,
@@ -1012,6 +1014,13 @@ async function main() {
   assertEqual(mailTest.status, 200, 'mail test status');
   assertEqual(mailTest.body.mode, 'sink', 'mail test mode');
   assertEqual(mailTest.body.sent, true, 'mail test sent');
+  const mailAfterTest = await call(base, '/api/v1/ops/mail', { session: platform });
+  assertEqual(mailAfterTest.status, 200, 'mail settings after test status');
+  assert(mailAfterTest.body.lastSend && mailAfterTest.body.lastSend.ok === true,
+    'last send recorded after the test email');
+  assert(String(mailAfterTest.body.lastSend.at ?? '').length > 0,
+    'last send carries a timestamp');
+  assertEqual(mailAfterTest.body.lastSend.detail, '', 'a clean send carries no provider reply');
   const mailSink = await call(base, '/api/v1/public/mail-sink');
   assertEqual(mailSink.status, 200, 'mail sink status');
   const testMail = (mailSink.body.mails ?? []).find((mail) => mail.to === OWNER_LOGIN

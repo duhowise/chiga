@@ -914,6 +914,28 @@ async function main() {
   assertState(spentReset, 422, 'Reset code · invalid', 'spent reset code');
   console.log('PASS forgot and reset through the mail sink');
 
+  // 13. The fourth forgot request in the hour is refused, and an unknown login
+  // is refused on the same count — the throttle never says whether a login
+  // exists (CHIGA-D-150).
+  async function assertForgotThrottle(login, label) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const repeat = await call(base, tenantRoute('/access/password/forgot'), {
+        method: 'POST',
+        body: { login },
+      });
+      assertEqual(repeat.status, 200, `${label} forgot repeat status`);
+      assertEqual(repeat.body.accepted, true, `${label} forgot repeat accepted`);
+    }
+    const throttled = await call(base, tenantRoute('/access/password/forgot'), {
+      method: 'POST',
+      body: { login },
+    });
+    assertState(throttled, 429, 'Reset · too many codes', `${label} fourth forgot in an hour`);
+  }
+  await assertForgotThrottle(ownerLogin, 'owner');
+  await assertForgotThrottle('nobody@ashaiman.water', 'unknown');
+  console.log('PASS forgot throttle · 429 for a real and an unknown login');
+
   console.log('SMOKE PASS — bootstrap, cookie session, CSRF, 401/403 matrix, roles, grants, members, logout, revoke, email verification and password reset');
   return 0;
 }

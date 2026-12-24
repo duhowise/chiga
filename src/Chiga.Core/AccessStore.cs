@@ -60,6 +60,7 @@ public sealed class AccessStore
     private const string LoginAttemptPrefix = "access.login_attempt.";
     private const string EmailMetaPrefix = "access.email.";
     private const string ResetMetaPrefix = "access.reset.";
+    private const string ResetWindowPrefix = "access.reset_window.";
 
     private readonly ITenantSqlDatabase _db;
     private readonly Func<DateTimeOffset> _clock;
@@ -433,19 +434,16 @@ public sealed class AccessStore
             return null;
         }
         var now = _clock();
-        var key = ResetKey(normalized);
-        var record = ReadResetRecord(key);
-        var windowStart = ParseTimeOrNull(record?.WindowStart);
-        var sentCount = record?.SentCount ?? 0;
-        if (windowStart is null || now - windowStart.Value >= CodeWindow)
-        {
-            windowStart = now;
-            sentCount = 0;
-        }
+        var windowKey = ResetWindowKey(normalized);
+        var windowStart = ReadResetWindow(windowKey, now, out var sentCount);
         if (sentCount >= MaxCodesPerWindow)
         {
-            return null;
+            throw new AccessRefusalException(429, "Reset · too many codes");
         }
+        // Every request spends one slot of the hourly window, whether or not
+        // the login resolves to a verified address: the 429 never tells a
+        // missing login from a real one (CHIGA-D-150).
+        WriteResetWindow(windowKey, windowStart, sentCount + 1);
         var user = FindUserByLogin(normalized);
         if (user is null || !user.Active)
         {
@@ -457,12 +455,12 @@ public sealed class AccessStore
             return null;
         }
         var code = AccessCrypto.NewNumericCode(EmailCodeLength);
-        WriteResetRecord(key, new ResetRecord(
+        WriteResetRecord(ResetKey(normalized), new ResetRecord(
             user.Id,
             HashResetCode(user.Id, code),
             (now + CodeLifetime).ToString("O"),
             0,
-            windowStart.Value.ToString("O"),
+            windowStart.ToString("O"),
             sentCount + 1));
         return new AccessResetIssued(email.Email, user.Login, code);
     }
@@ -717,6 +715,37 @@ public sealed class AccessStore
     private static string ResetKey(string normalizedLogin)
         => ResetMetaPrefix + AccessCrypto.HashToken(normalizedLogin);
 
+    private static string ResetWindowKey(string normalizedLogin)
+        => ResetWindowPrefix + AccessCrypto.HashToken(normalizedLogin);
+
+    private DateTimeOffset ReadResetWindow(string key, DateTimeOffset now, out int sentCount)
+    {
+        sentCount = 0;
+        var rows = _db.Exec("SELECT value FROM tenant_meta WHERE key = ?", key).Rows;
+        if (rows.Count == 0)
+        {
+            return now;
+        }
+        var parts = (rows[0].GetNullableString("value") ?? string.Empty).Split('|');
+        if (parts.Length != 2)
+        {
+            return now;
+        }
+        var start = ParseTimeOrNull(parts[0]);
+        var count = ParseCount(parts[1]);
+        if (start is null || count <= 0 || now - start.Value >= CodeWindow)
+        {
+            return now;
+        }
+        sentCount = count;
+        return start.Value;
+    }
+
+    private void WriteResetWindow(string key, DateTimeOffset windowStart, int sentCount)
+        => WriteMeta(
+            key,
+            windowStart.ToString("O") + "|" + sentCount.ToString(CultureInfo.InvariantCulture));
+
     private static string HashEmailCode(long userId, string code)
         => AccessCrypto.HashToken(
             "email:" + userId.ToString(CultureInfo.InvariantCulture) + ":" + code);
@@ -775,6 +804,8 @@ public sealed class AccessStore
         {
             return null;
         }
+        // WindowStart and SentCount stay in the record shape for rows written
+        // before CHIGA-D-150 moved the counter to its own key.
         return new ResetRecord(
             userId,
             parts[1],

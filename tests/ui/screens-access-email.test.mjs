@@ -55,7 +55,7 @@ test('sign-in forgot password sends a code and resets with a new password', asyn
     assert.deepEqual(forgotCall.body, { login: 'owner@adomops.gh' });
 
     assert.equal(text(root.querySelector('.access-title')), 'Reset password');
-    assert.match(text(root.querySelector('.access-notice')), /If that login has an email on file/);
+    assert.match(text(root.querySelector('.access-notice')), /If that login has a verified email on file/);
     assert.deepEqual(
         [...root.querySelectorAll('form.access-card .access-label')].map((node) => text(node)),
         ['Code', 'New password'],

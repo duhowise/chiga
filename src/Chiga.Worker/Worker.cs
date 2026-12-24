@@ -74,6 +74,7 @@ public sealed record ResendMailRequest(
 [JsonSerializable(typeof(MailSettingsRequest))]
 [JsonSerializable(typeof(MailSettingsRecord))]
 [JsonSerializable(typeof(MailSettingsResponse))]
+[JsonSerializable(typeof(MailSendRecord))]
 [JsonSerializable(typeof(MailTestRequest))]
 [JsonSerializable(typeof(MailTestResponse))]
 [JsonSerializable(typeof(PlatformSettingsRecord))]
@@ -906,12 +907,19 @@ public sealed class Worker : WorkerEntrypoint
         }
         catch (JsonException)
         {
-            // An unreadable reminder is still accepted: this route never says
-            // whether a login exists.
+            // An unreadable reminder is still accepted: a login that exists
+            // and has no verified address answers the same way as an unknown
+            // one (CHIGA-D-132).
         }
         if (delivery?.Mail is not null)
         {
-            await Mailer.SendAsync(ctx.Env, delivery.Mail);
+            // A code that could not be sent is refused — the caller must not
+            // wait for a mail the provider never accepted.
+            var sent = await Mailer.SendAsync(ctx.Env, delivery.Mail);
+            if (!sent)
+            {
+                return AccessMailRefuse(502, "Mail · not sent");
+            }
         }
         var accepted = delivery?.State ?? new AccessPasswordForgotResponse(true);
         return CfResponse.Json(accepted, AccessJsonContext.Default.AccessPasswordForgotResponse);

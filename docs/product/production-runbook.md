@@ -253,12 +253,17 @@ by the cron.
   priority over the deploy variables; repository secrets `RESEND_API_KEY`
   and `MAIL_FROM` (a sender on a domain verified in Resend) still work as a
   fallback and the deploy script adds them to the Worker secrets file when
-  present. Without a saved key or `RESEND_API_KEY` the send routes answer
+  present. Every provider call stores its outcome in OPS KV `ops:mail:last`
+  and the Mail screen shows it as `Last send` (`Sent` / `Failed` with the
+  time) plus `Provider reply` — the provider's own message, never the key —
+  so a refused sender or key is visible without the Resend dashboard
+  (CHIGA-D-150). Without a saved key or `RESEND_API_KEY` the send routes answer
   `503 Mail · not available` and the dev sink stays off; local `wrangler.jsonc` sets `CHIGA_MAIL_SINK=true` so
   `GET /api/v1/public/mail-sink` returns recent mails for smoke runs — the
   route is `404` in production. Codes live hashed in `tenant_meta`
-  (`access.email.<userId>`, `access.reset.<sha256(login)>`), 6 digits,
-  15 minutes, 5 attempts, 3 sends an hour. Every email is a branded HTML
+  (`access.email.<userId>`, `access.reset.<sha256(login)>`) and the forgot
+  throttle window in `access.reset_window.<sha256(login)>`, 6 digits,
+  15 minutes, 5 attempts, 3 requests an hour. Every email is a branded HTML
   template (`AccessMail`, CHIGA-D-139) with a plain-text fallback and no
   links, images or buttons; the code stays in the body, never the subject.
 - Sign-up email confirmation (CHIGA-D-140): the Setup wizard calls
@@ -300,12 +305,23 @@ The platform `Settings` screen (`GET`/`PUT /api/v1/ops/settings`, OPS KV
    clicks **Send code**; the code from the email verifies it. Only a verified
    address receives reset codes.
 2. On the sign-in card, **Forgot password?** → enter the login → **Send code**.
-   The forgot route always answers accepted, so it never confirms a login.
-   Enter the emailed code with the new password on the next step: the password
-   changes through the same hashing path as sign-in, every session for that
-   user is signed out, the login lockout clears and an `access_reset` audit row
-   is written.
-3. If the owner has no verified email or the mailbox is unreachable, there is
+   The route answers `200 accepted` for an unknown login, an account without a
+   verified address and a sent code alike, so it never confirms a login. A
+   fourth request for the same login within the hour answers
+   `429 Reset · too many codes` (unknown logins throttle on the same count).
+   A code the mail provider refused answers `502 Mail · not sent` instead of
+   pretending the mail is on its way. Enter the emailed code with the new
+   password on the next step: the password changes through the same hashing
+   path as sign-in, every session for that user is signed out, the login
+   lockout clears and an `access_reset` audit row is written.
+3. When the mail provider refuses a send, open the platform **Mail** screen
+   (`GET /api/v1/ops/mail`): `Last send` shows `Failed` with the time, and
+   `Provider reply` repeats the provider's message (for example an unverified
+   sender domain or a rejected key). `Send test email` exercises the same
+   settings. Fix the sender or key there — a Resend sender must be on a domain
+   verified in Resend, and `onboarding@resend.dev` only delivers to the Resend
+   account's own mailbox — then send a new code.
+4. If the owner has no verified email or the mailbox is unreachable, there is
    no platform-side password override; the shop's remaining route is a
    restore into an empty tenant from the last verified backup or a user
    re-created by another signed-in owner.

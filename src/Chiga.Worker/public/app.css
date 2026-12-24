@@ -1365,6 +1365,11 @@ button.access-reset {
     white-space: nowrap;
 }
 
+.kv-value.kv-wrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .table-wrap {
     width: 100%;
     overflow-x: auto;

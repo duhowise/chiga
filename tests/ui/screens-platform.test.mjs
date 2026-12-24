@@ -512,6 +512,12 @@ test('platform mail shows delivery status, saves sender and key, clears and send
         saved: true,
         updatedAt: '2026-12-22T10:00:00+00:00',
         updatedBy: 'platform@chiga.local',
+        lastSend: {
+            at: '2026-12-22T09:30:00+00:00',
+            ok: false,
+            status: 403,
+            detail: 'The chiga.app domain is not verified',
+        },
     };
     const ui = createUi({
         routes: {
@@ -538,6 +544,12 @@ test('platform mail shows delivery status, saves sender and key, clears and send
                     saved: false,
                     updatedAt: '',
                     updatedBy: '',
+                    lastSend: {
+                        at: '2026-12-22T11:15:00+00:00',
+                        ok: true,
+                        status: 0,
+                        detail: '',
+                    },
                 };
                 return settings;
             },
@@ -552,6 +564,9 @@ test('platform mail shows delivery status, saves sender and key, clears and send
     assert.match(text(stat(node, 'Sender')), /Sender Chiga <no-reply@chiga.app> Platform/);
     assert.match(text(panel(node, 'Access mail')),
         /Mode Resend Credential Platform Sender Chiga <no-reply@chiga.app> Sender from Platform Saved 22 Dec 2026 Saved by platform@chiga.local/);
+    assert.match(text(panel(node, 'Access mail')), /Last send Failed ·/);
+    assert.match(text(panel(node, 'Access mail')),
+        /Provider reply The chiga\.app domain is not verified/);
 
     const form = openDetails(node, 'Mail settings');
     assert.equal(form.open, true, 'mail settings form starts open');
@@ -571,6 +586,11 @@ test('platform mail shows delivery status, saves sender and key, clears and send
     const del = ui.calls.find((call) => call.method === 'DELETE' && call.path === '/api/v1/ops/mail');
     assert.ok(del, 'DELETE /api/v1/ops/mail missing');
     assert.equal(del.csrf, 'platform-csrf');
+
+    // A clean send shows only the outcome, without a provider reply line.
+    const after = await ui.render('Mail', PLATFORM_CTX);
+    assert.match(text(panel(after.node, 'Access mail')), /Last send Sent ·/);
+    assert.doesNotMatch(text(panel(after.node, 'Access mail')), /Provider reply/);
 
     const testPanel = panel(node, 'Test email');
     assert.ok(testPanel, 'test email panel missing');
