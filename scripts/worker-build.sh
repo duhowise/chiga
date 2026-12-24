@@ -12,7 +12,9 @@
 #     (the local gates start up to 8 smokes at once, CHIGA-D-149; 34 serial
 #     no-op `dotnet build`s were 50 s of the run).
 #  3. Otherwise: the Release build, serialised with a lock directory so
-#     concurrent `wrangler dev` instances do not race the same project.
+#     concurrent `wrangler dev` instances do not race the same project, then
+#     one more Binaryen pass over the emitted wasm (scripts/wasm-postopt.sh,
+#     CHIGA-D-153).
 set -e
 cd "$(dirname "$0")/../src/Chiga.Worker"
 
@@ -43,4 +45,7 @@ done
 rc=0
 dotnet build Chiga.Worker.csproj -c Release || rc=$?
 rmdir "$lock" 2>/dev/null || true
+if [ "$rc" -eq 0 ]; then
+    sh ../../scripts/wasm-postopt.sh || true
+fi
 exit "$rc"

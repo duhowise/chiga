@@ -6770,3 +6770,60 @@ remaining CLI/API until those routes are auth-gated.
   `/tenants/refresh-all`, `GET /api/v1/ops/tenants` and
   `POST /api/v1/ops/tenants/refresh-all` answer `401 Platform · signed out`
   (no `503 error code: 1102`), `/api/v1/public/onboarding-policy` 200.
+
+## CHIGA-D-153 · One more Binaryen pass over the emitted bundle: 46.8 MB → 24.3 MB wasm
+
+- **Date:** 2026-12-24
+- **Status:** accepted
+- **Context:** the Worker bundle is one `Chiga.Worker.wasm` that NetWasm emits
+  after its own `wasm-opt -Oz` step (build log: `Optimizing the 100.0 MB module
+  with wasm-opt -Oz... Optimized the module in 381.2s` → 46,760,329 bytes).
+  Looking for ways to make the binary smaller: running the shipped Binaryen
+  (`netwasm.hosttools.osx-arm64/0.17.1/tools/bin/wasm-opt`, version 132) on
+  the emitted module with every wasm feature enabled
+  (`-all -Oz --low-memory-unused`) shrinks it to 24,255,939 bytes — 48.2 %
+  smaller — in 223 s; without `-all` the same optimizer cannot even validate
+  the module, so the NetWasm pass and this one see different feature sets. A
+  third pass finds another 0.5 % (24,140,332 bytes). The module carries no
+  debug info or large custom section: 45,646,789 of its 46,760,329 bytes are
+  the `code` section (48,459 functions); the pass drops about 11,600 functions
+  and re-encodes the rest (23,088,522 bytes of code). `--merge-similar-functions`
+  was measured too and changes nothing (−221 bytes). Compressed sizes move
+  far less: gzip -9 4,603,670 → 4,335,789 (−5.8 %), Brotli-11 2,022,813 →
+  1,983,989 (−1.9 %). The smaller module passes the tenant-do smoke and all 36
+  local gates (`sh scripts/ci.sh local`, `failed: none`); the JS host, the
+  interop manifest and the exports are unchanged.
+- **Decision:**
+  - **Post-optimizer step.** New `scripts/wasm-postopt.sh` runs the shipped
+    `wasm-opt` (`-all -Oz --low-memory-unused`) over
+    `src/Chiga.Worker/build/worker/Chiga.Worker.wasm`, replaces the module
+    only when the result is smaller and rewrites `sharpflare-manifest.json`
+    `wasmSizeBytes`; a missing optimizer or a refused module leaves the
+    NetWasm output in place and never fails the build.
+  - Called on the compile paths only: after `dotnet build Chiga.slnx` in
+    `scripts/ci.sh`'s build gate and after `dotnet build Chiga.Worker.csproj`
+    in `scripts/worker-build.sh` — an up-to-date build or a CI cache-hit
+    bundle is already post-optimized and is left alone.
+  - **CI cache key `worker-release-v2-…`**: the v1 entries hold the 46.8 MB
+    module; the bump forces one cold build that saves the post-optimized
+    bundle.
+  - Not changed: the NetWasm compiler settings (`NetWasmOptimization=Oz`,
+    `NetWasmOptimizerConverge=true`), the bundle layout, the JS host and the
+    interop manifest. Still open, and outside this change: `NetWasmTypeNames`
+    (untried — needs a compiler rebuild to measure) and splitting rarely used
+    module families into a second Worker (the only way to cut the compressed
+    size substantially).
+- **Evidence:** measured on the CHIGA-D-152 bundle (46,760,329 bytes):
+  `wasm-opt -all -Oz --low-memory-unused` → 24,255,939 bytes in 223 s
+  (3m42s in `scripts/wasm-postopt.sh`, `sharpflare-manifest.json`
+  `wasmSizeBytes` rewritten to 24255939); gzip -9 (node zlib) 4,603,670 →
+  4,335,789, Brotli-11 2,022,813 → 1,983,989; a third pass 24,140,332
+  (−0.5 %); `--merge-similar-functions` −221 bytes against the control;
+  without `-all` wasm-opt refuses to validate the module (`Fatal: error
+  validating input`); sections: `code` 45,646,789 / 48,459 functions →
+  23,088,522 / 36,837 functions, `data` 1,048,621 unchanged. The
+  24,255,939-byte module passes `node scripts/smoke-tenant-do.mjs` (health,
+  migrations, isolation, R2 backup/restore, queue, websocket, cron) and
+  `sh scripts/ci.sh local` 36 gates `ok`, `failed: none`, `local gates green`
+  (20:28:36 → 20:30:56 UTC) and the pre-push runs that followed; `sh -n` on
+  the three scripts and a YAML load of `ci.yml` are clean.

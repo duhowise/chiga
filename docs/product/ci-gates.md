@@ -27,7 +27,10 @@ CHIGA-D-147): the workflow checks the restored `shim.mjs`,
 `CHIGA_WORKER_PREBUILT=true` — the build gate reuses the bundle and wrangler's
 build command (`scripts/worker-build.sh`) exits without compiling. A C# change
 misses the key and compiles in full; a prefix-only fallback restore is left
-unmarked and also compiles. NuGet packages are cached by `actions/setup-dotnet`.
+unmarked and also compiles. The key is `worker-release-v2-…` since
+CHIGA-D-153: the compile paths finish with `scripts/wasm-postopt.sh`, so a
+saved bundle is the post-optimized module (the v1 entries hold the 46.8 MB
+one and are not reused). NuGet packages are cached by `actions/setup-dotnet`.
 
 `copy` and `acceptance` stay in the script but are no longer part of `all`
 (CHIGA-D-119): they answer "is the operator copy clean?" and "do the Ashaiman
@@ -89,9 +92,9 @@ Everything that exercises the built Worker runs **locally, before a push** —
 | --- | --- | --- | --- |
 | build · `dotnet build Chiga.slnx -c Release` | CI | 2 179.7 s (36m 20s) | produces the bundle Deploy ships; the clean-room build is the artifact |
 | format · `dotnet format --verify-no-changes` | CI | 40.1 s | drift guard, cheap |
-| test · xUnit 195 (`tests/Chiga.Tests`) | CI | 24.8 s | bookkeeping rules in-process, no server, cheap |
+| test · xUnit 196 (`tests/Chiga.Tests`) | CI | 24.8 s | bookkeeping rules in-process, no server, cheap |
 | 33 runtime smokes (`scripts/smoke-*.mjs`) | local | 134.1 s (2m 14s, 3–8 s each) | end-to-end exercise of the built bundle on `workerd`: DO migrations, CSRF/RBAC, day close, backup/restore, passport, ops, telemetry; they need the Release bundle |
-| ui · UI contract + jsdom 39 (`tests/ui`) | local | 2.2 s | screen rendering and the client ↔ worker contract (CHIGA-D-146) |
+| ui · UI contract + jsdom 40 (`tests/ui`) | local | 2.2 s | screen rendering and the client ↔ worker contract (CHIGA-D-146) |
 | copy · `scripts/copy-audit.py` | local | ~1 s | operator-copy lint (CHIGA-D-119) |
 | acceptance · `run-acceptance.mjs` | local | ~20 s | Ashaiman fixture day, 35 checks (also the admin Verification screen) |
 
@@ -108,7 +111,10 @@ NetWasm Release compile dominates. Other levers on it: the Release build cache
 (CHIGA-D-145 / CHIGA-D-147 — a push whose C# is unchanged restores the bundle
 and the build gate prints `cached`), `NetWasmOptimizerConverge=false`
 (~3–4 min, module +0.04 %) and a larger paid runner (nwc's analysis uses
-~4.8 cores).
+~4.8 cores). The bundle size lever is `scripts/wasm-postopt.sh` (CHIGA-D-153):
+one more `wasm-opt -all -Oz --low-memory-unused` pass after a compile takes the
+emitted wasm from 46.8 MB to 24.3 MB raw (−48 %; gzip −6 %, Brotli-11 −2 %)
+for ~3m40s of compile time, on cold builds only.
 
 The local suite runs **one gate at a time**, gated by the tracked pre-push hook
 (CHIGA-D-149): `.githooks/pre-push` (installed once per clone with
@@ -126,7 +132,7 @@ kept (`scripts/smoke-*.mjs`, `scripts/worker-build.sh`).
 
 | Gate | Command | Pass condition |
 | --- | --- | --- |
-| build | `dotnet build Chiga.slnx -c Release` | 0 warnings, 0 errors (the worker's Debug profile exceeds the NetWasm 2 GiB buffer — CHIGA-D-096) |
+| build | `dotnet build Chiga.slnx -c Release` then `sh scripts/wasm-postopt.sh` | 0 warnings, 0 errors (the worker's Debug profile exceeds the NetWasm 2 GiB buffer — CHIGA-D-096); the post-optimizer step replaces the emitted 46.8 MB wasm with the 24.3 MB module (CHIGA-D-153) |
 | format | `dotnet format Chiga.slnx --verify-no-changes --no-restore` | no diff (after build/restore) |
 | test | `dotnet test tests/Chiga.Tests/Chiga.Tests.csproj` | 196 tests, 0 failed |
 | copy (manual — not in `all`) | `python3 scripts/copy-audit.py` | 1338 state words, 177 refusal literals, 0 findings |

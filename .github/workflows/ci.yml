@@ -77,8 +77,10 @@ jobs:
       # rebuilds.
       - name: Compute the Worker build cache key
         id: worker-key
+        # v2 (CHIGA-D-153): bundles saved by the build gate have been through
+        # scripts/wasm-postopt.sh, so the v1 entries are not reused.
         run: |
-          key="worker-release-v1-${{ runner.os }}-$(dotnet --version)-${{ hashFiles('src/Chiga.Core/**', 'src/Chiga.Worker/*.cs', 'src/Chiga.Worker/*.csproj', 'src/Chiga.Worker/wrangler.jsonc') }}"
+          key="worker-release-v2-${{ runner.os }}-$(dotnet --version)-${{ hashFiles('src/Chiga.Core/**', 'src/Chiga.Worker/*.cs', 'src/Chiga.Worker/*.csproj', 'src/Chiga.Worker/wrangler.jsonc') }}"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
       - name: Restore the Worker Release build cache
@@ -93,7 +95,7 @@ jobs:
             src/Chiga.Worker/build/worker
           key: ${{ steps.worker-key.outputs.key }}
           restore-keys: |
-            worker-release-v1-${{ runner.os }}-
+            worker-release-v2-${{ runner.os }}-
 
       - name: Restore NuGet packages
         run: dotnet restore Chiga.slnx --nologo -v q

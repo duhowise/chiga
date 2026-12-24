@@ -41,7 +41,9 @@ dotnet build src/Chiga.Worker/Chiga.Worker.csproj -t:WranglerDev
 ```
 
 `wrangler.jsonc` carries `build.command: "sh ../../scripts/worker-build.sh"`
-(the Release build, `dotnet build Chiga.Worker.csproj -c Release`), so
+(the Release build, `dotnet build Chiga.Worker.csproj -c Release`, then
+`scripts/wasm-postopt.sh` — one more Binaryen pass over the bundle,
+CHIGA-D-153), so
 `wrangler dev` builds the worker itself on startup — unless the bundle is
 marked prebuilt from the CI build cache (CHIGA-D-145/147). `Chiga.Worker.csproj` pins
 NetWasm.Sdk 0.17.1 ahead of the SharpFlare 0.2.1 default (0.16.1) — see decision

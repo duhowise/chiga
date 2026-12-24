@@ -88,6 +88,7 @@ build_solution() {
         return 0
     fi
     dotnet build Chiga.slnx --nologo -v q -c Release
+    sh scripts/wasm-postopt.sh
 }
 
 test_dotnet() {
