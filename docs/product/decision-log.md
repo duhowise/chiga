@@ -6584,7 +6584,15 @@ remaining CLI/API until those routes are auth-gated.
   throttle · 429 for a real and an unknown login`; `node scripts/smoke-ops.mjs`
   → `PASS platform mail settings · key write-only · test email` (with the
   `lastSend` checks); `sh scripts/ci.sh local` → 36 gates `ok`, `failed:
-  none`, `local gates green`.
+  none`, `local gates green`. CI `51604952499` (`35d8d89`, cold — a C#
+  change takes a new cache key) success in 38m59s (14:29:36 → 15:08:35 UTC),
+  Deploy `51611497073` success in 51 s; live after deploy: `/sw.js` v13,
+  fourth `forgot` for `owner@adomnsuo.gh` → `429 Reset · too many codes`,
+  the same 200×3 → 429 for an unknown login, `owner@adomnsuo.gh` (no
+  verified address) → `200 accepted`, and `POST /api/v1/public/onboarding/email`
+  still `502 Mail · not sent` — production Resend still refuses every send,
+  now recorded with its reply in `ops:mail:last` for the platform Mail
+  screen to show.
 - **Not changed:** `AccessPasswordForgotDelivery` / the code response shape,
   reset code length (6), expiry (15 min) and attempt limit (5), the onboarding
   and email-verify routes, or the mail templates.
