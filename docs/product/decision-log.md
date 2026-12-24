@@ -6826,4 +6826,41 @@ remaining CLI/API until those routes are auth-gated.
   migrations, isolation, R2 backup/restore, queue, websocket, cron) and
   `sh scripts/ci.sh local` 36 gates `ok`, `failed: none`, `local gates green`
   (20:28:36 → 20:30:56 UTC) and the pre-push runs that followed; `sh -n` on
-  the three scripts and a YAML load of `ci.yml` are clean.
+  the three scripts and a YAML load of `ci.yml` are clean. CI `51668613833`
+  (`3def7f7`, cold — the new `worker-release-v2` key) success in 42m44s
+  (21:17:39 → 22:00:23 UTC, build gate including the 3m42s post-opt), Deploy
+  `51674515521` success in 47 s; live after deploy: `/health` 200, `/sw.js`
+  `CACHE_NAME = CACHE_PREFIX + 'v15'`, `/screens.js` 200 (491,656 bytes),
+  `GET /api/v1/ops/tenants` `401 Platform · signed out`,
+  `/api/v1/public/onboarding-policy` 200.
+
+## CHIGA-D-154 · Tenant and user administration: invitations, first-login password and the reset split (proposal)
+
+- **Date:** 2026-12-24
+- **Status:** proposed — gate **TU-G0** pending operator approval
+- **Context:** the live platform Tenants screen offers no per-row action, no
+  way to reset a tenant, no first-login password setup and no way to invite
+  users to a tenant. Research of Azure Architecture Center, Microsoft 365 /
+  Entra, GitHub, Stripe, Shopify, WorkOS AuthKit, Google Workspace and Slack
+  is in `docs/product/tenant-administration-research.md`: suspension is a
+  reversible state that never deletes data; invitations are single-use,
+  7–10-day email links with resend/revoke and the role fixed up front; the
+  invitee sets their own password at acceptance (no password is ever emailed);
+  and "reset" is three separate operations — reset a sign-in, re-invite a
+  person, offboard the tenant.
+- **Proposal:**
+  - `access_invites` (append-only, next migration `0030`), routes under
+    `access/invites` + public
+    `GET/POST /api/v1/public/tenants/:tenant/invites/:token[/accept]`, an
+    `/invite` PWA page, `Chiga · Invite to <shop>` mail, and an invitations
+    panel on the Roles screen; 7-day single-use hashed tokens, resend/revoke
+    pending only.
+  - First-login: the invitee chooses the password at acceptance; legacy
+    admin-created users get `must_change_password` and a *Set your password*
+    screen before anything else.
+  - Platform: Suspend/Reactivate as a list row action; platform invite of a
+    shop user; platform reset of a shop user's sign-in by email; "reset
+    tenant" split into reset owner sign-in, replace from backup, and a
+    backup-gated, typed-confirmation, two-operator *Wipe shop*.
+- **Gate TU-G0:** go = build phase 1 (shop-side invitations + first-login
+  password) first; no-go = revise this design only.
