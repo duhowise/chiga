@@ -130,8 +130,15 @@ usual on both.
    `GET /api/v1/ops/tenants[/:tenant]` reads the `ops:tenant:<tenant>`
    `TenantRegistryRecord` in `OPS` KV — press `Refresh tenant` (or
    `POST /api/v1/ops/tenants/:tenant/refresh`) to pull the admin row from the
-   DO again. The `Errors`, `Alerts`, `Health` and `Backup` platform views
-   still call tenant DOs and can still answer `1102` on Free.
+   DO again, or `Refresh all` (`POST /api/v1/ops/tenants/refresh-all`) to
+   re-read up to 12 registered tenants in one call (press again for the rest).
+   Platform `Edit tenant`, `Suspend` and `Resume` write the registry record in
+   the Worker and queue the tenant DO sync (`tenant.admin.sync`), so they
+   answer without a tenant DO call; the shop sees a suspend or resume once
+   that sync lands, usually a second or two. A tenant with a sync still
+   pending is pushed by `Refresh tenant` or `Refresh all` before its store is
+   read. The `Errors`, `Alerts`, `Health` and `Backup` platform views still
+   call tenant DOs and can still answer `1102` on Free.
 
 ## Provisioning (first deploy)
 

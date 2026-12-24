@@ -46,12 +46,23 @@ public sealed record PlatformTenantListResponse(
     int Count,
     List<PlatformTenantRow> Tenants);
 
+public sealed record TenantRefreshAllResponse(
+    int Total,
+    int Refreshed,
+    int Failed,
+    int Remaining);
+
 // The value of an OPS KV registry key `ops:tenant:<tenant>` (CHIGA-D-151):
 // written when a shop opens, after a platform edit/suspend/resume, after an
 // import and by the on-demand refresh. The platform list and detail read this
 // record instead of calling each tenant DO, which exceeds the Workers Free
 // 10 ms CPU budget (Cloudflare error 1102). Legacy registry values (`"1"`)
 // read as a fallback row until refreshed.
+//
+// CHIGA-D-152: the record is also the control plane for platform edits —
+// `edit`, `suspend` and `resume` write it in the Worker and queue the tenant
+// DO sync (`PendingSync`) instead of waiting on a DO that may exceed the same
+// budget, and `UpdatedBy` names the last platform operator that wrote it.
 public sealed class TenantRegistryRecord
 {
     public string Name { get; set; } = string.Empty;
@@ -61,6 +72,8 @@ public sealed class TenantRegistryRecord
     public string? SuspendedAt { get; set; }
     public string? SuspendedBy { get; set; }
     public string UpdatedAt { get; set; } = string.Empty;
+    public string UpdatedBy { get; set; } = string.Empty;
+    public string? PendingSync { get; set; }
 }
 
 public sealed class ClientErrorRequest
@@ -86,6 +99,7 @@ public sealed record ResendMailRequest(
 [JsonSerializable(typeof(PlatformSessionRecord))]
 [JsonSerializable(typeof(PlatformTenantRow))]
 [JsonSerializable(typeof(PlatformTenantListResponse))]
+[JsonSerializable(typeof(TenantRefreshAllResponse))]
 [JsonSerializable(typeof(TenantRegistryRecord))]
 [JsonSerializable(typeof(ClientErrorRequest))]
 [JsonSerializable(typeof(ResendMailRequest))]
@@ -124,6 +138,8 @@ public sealed class Worker : WorkerEntrypoint
     private const string OpsVerificationPrefix = "ops:verification:";
     private const string OpsReminderKind = "ops.reminder.sweep";
     private const string TelemetryKind = "production.telemetry";
+    private const string TenantAdminSyncKind = "tenant.admin.sync";
+    private const int TenantRefreshAllBudget = 10;
     private const string PlatformCookieName = "__Host-chiga_platform_session";
     private const string PlatformSessionPrefix = "platform:session:";
     private const string PlatformOperatorPrefix = "platform:operator:";
@@ -246,6 +262,7 @@ public sealed class Worker : WorkerEntrypoint
         .Get("/api/v1/ops/signup-attempts", ctx => GuardedOpsAsync(ctx, () => ServeOpsSignupAttemptsAsync(ctx)))
         .Post("/api/v1/ops/signup-attempts/:id/follow-up", ctx => GuardedOpsAsync(ctx, () => SendOpsSignupFollowUpAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
+        .Post("/api/v1/ops/tenants/refresh-all", ctx => GuardedOpsAsync(ctx, () => PlatformTenantRefreshAllAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx)))
         .Post("/api/v1/ops/tenants/:tenant/refresh", ctx => GuardedOpsAsync(ctx, () => PlatformTenantRefreshAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/tenants/:tenant/verification", ctx => GuardedOpsAsync(ctx, () => ServeOpsVerificationAsync(ctx)))
@@ -1714,7 +1731,8 @@ public sealed class Worker : WorkerEntrypoint
                     await RefreshTenantRegistryAsync(
                         ctx.Env,
                         plan.ShopCode,
-                        await updated.TextAsync());
+                        await updated.TextAsync(),
+                        "Platform onboarding");
                 }
             }
         }
@@ -2290,6 +2308,23 @@ public sealed class Worker : WorkerEntrypoint
 
             try
             {
+                // CHIGA-D-152: a platform edit, suspend or resume wrote the
+                // registry record and queued this message; the store applies
+                // the record's pending change. The message carries no payload
+                // of its own: whatever the registry holds now is the truth,
+                // so an older message can never overwrite a newer edit.
+                if (string.Equals(envelope.Kind, TenantAdminSyncKind, StringComparison.Ordinal))
+                {
+                    if (await SyncTenantAdminAsync(env, envelope.Tenant))
+                    {
+                        message.Ack();
+                    }
+                    else
+                    {
+                        message.Retry();
+                    }
+                    continue;
+                }
                 var isReminder = string.Equals(
                     envelope.Kind,
                     OpsReminderKind,
@@ -2347,7 +2382,7 @@ public sealed class Worker : WorkerEntrypoint
     private static string TelemetrySnapshotKey(string tenant)
         => "ops/telemetry/" + tenant.Trim().ToLowerInvariant() + ".json";
 
-    private static TenantRegistryRecord ToRegistryRecord(TenantAdminResponse admin)
+    private static TenantRegistryRecord ToRegistryRecord(TenantAdminResponse admin, string updatedBy = "")
         => new()
         {
             Name = admin.Name,
@@ -2357,6 +2392,7 @@ public sealed class Worker : WorkerEntrypoint
             SuspendedAt = admin.SuspendedAt,
             SuspendedBy = admin.SuspendedBy,
             UpdatedAt = admin.UpdatedAt,
+            UpdatedBy = updatedBy,
         };
 
     private static TenantAdminResponse ToAdminResponse(string tenant, TenantRegistryRecord? record)
@@ -2402,7 +2438,7 @@ public sealed class Worker : WorkerEntrypoint
         }
     }
 
-    private static async Task<bool> RefreshTenantRegistryAsync(CfEnv env, string tenant, string adminJson)
+    private static async Task<bool> RefreshTenantRegistryAsync(CfEnv env, string tenant, string adminJson, string updatedBy = "")
     {
         TenantAdminResponse? admin;
         try
@@ -2413,7 +2449,162 @@ public sealed class Worker : WorkerEntrypoint
         {
             return false;
         }
-        return admin is not null && await RegisterTenantAsync(env, tenant, ToRegistryRecord(admin));
+        return admin is not null && await RegisterTenantAsync(env, tenant, ToRegistryRecord(admin, updatedBy));
+    }
+
+    // CHIGA-D-152: the pending queue sync is stored on the registry record as
+    // the serialized TenantAdminUpdateRequest holding only the fields the
+    // platform changed. Merging a newer edit over an older pending one keeps
+    // both changes until the tenant store has taken them.
+    private static TenantAdminUpdateRequest ParsePendingSync(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return new TenantAdminUpdateRequest();
+        }
+        try
+        {
+            return JsonSerializer.Deserialize(raw, TenantJsonContext.Default.TenantAdminUpdateRequest)
+                ?? new TenantAdminUpdateRequest();
+        }
+        catch (JsonException)
+        {
+            return new TenantAdminUpdateRequest();
+        }
+    }
+
+    // The same refusals TenantStore.UpdateAdmin throws, checked in the Worker
+    // before the registry write so a refused edit answers the operator even
+    // when the tenant store is out of reach.
+    private static (int Status, string State)? ValidateAdminUpdate(TenantAdminUpdateRequest payload)
+    {
+        if (payload.Name is not null)
+        {
+            var name = payload.Name.Trim();
+            if (name.Length == 0 || name.Length > 160)
+            {
+                return (422, "Tenant · name invalid");
+            }
+        }
+        if (payload.Plan is not null)
+        {
+            var plan = payload.Plan.Trim();
+            if (plan.Length == 0 || plan.Length > 64)
+            {
+                return (422, "Tenant · plan invalid");
+            }
+        }
+        if (payload.Suspended is true && (payload.Reason ?? string.Empty).Trim().Length > 500)
+        {
+            return (422, "Tenant · reason too long");
+        }
+        return null;
+    }
+
+    private static TenantRegistryRecord BuildRegistryUpdate(
+        TenantRegistryRecord? record,
+        TenantAdminUpdateRequest payload,
+        string actor,
+        string now)
+    {
+        var next = new TenantRegistryRecord
+        {
+            Name = record?.Name ?? string.Empty,
+            Plan = record?.Plan ?? string.Empty,
+            Suspended = record?.Suspended ?? false,
+            SuspendedReason = record?.SuspendedReason,
+            SuspendedAt = record?.SuspendedAt,
+            SuspendedBy = record?.SuspendedBy,
+        };
+        var pending = ParsePendingSync(record?.PendingSync);
+        if (payload.Name is not null)
+        {
+            next.Name = payload.Name.Trim();
+            pending.Name = next.Name;
+        }
+        if (payload.Plan is not null)
+        {
+            next.Plan = payload.Plan.Trim();
+            pending.Plan = next.Plan;
+        }
+        if (payload.Suspended is not null)
+        {
+            next.Suspended = payload.Suspended.Value;
+            if (payload.Suspended.Value)
+            {
+                next.SuspendedReason = (payload.Reason ?? string.Empty).Trim();
+                next.SuspendedAt = now;
+                next.SuspendedBy = actor;
+                pending.Reason = next.SuspendedReason;
+            }
+            else
+            {
+                next.SuspendedReason = string.Empty;
+                next.SuspendedAt = string.Empty;
+                next.SuspendedBy = actor;
+                pending.Reason = null;
+            }
+            pending.Suspended = payload.Suspended.Value;
+        }
+        pending.Actor = actor;
+        next.UpdatedAt = now;
+        next.UpdatedBy = actor;
+        next.PendingSync = JsonSerializer.Serialize(
+            pending,
+            TenantJsonContext.Default.TenantAdminUpdateRequest);
+        return next;
+    }
+
+    // Applies the registry record's pending change to the tenant store through
+    // the DO's own `/internal/platform/tenant` update (the same path a direct
+    // platform edit always took, so the shop's audit trail is still written).
+    // Returns true when nothing is pending or the store took the change.
+    private static async Task<bool> SyncTenantAdminAsync(CfEnv env, string tenant)
+    {
+        var (registered, record) = await ReadTenantRegistryRecordAsync(env, tenant);
+        if (!registered || record is null || string.IsNullOrWhiteSpace(record.PendingSync))
+        {
+            return true;
+        }
+        var pendingJson = record.PendingSync;
+        var pending = ParsePendingSync(pendingJson);
+        if (string.IsNullOrWhiteSpace(pending.Actor))
+        {
+            pending.Actor = "platform";
+        }
+        try
+        {
+            using var stub = env.GetDurableObject(TenantBinding).GetByName(tenant);
+            var headers = new CfHeaders();
+            headers.Set("content-type", "application/json");
+            using var request = CfRequest.Create(
+                "https://tenant.internal/internal/platform/tenant",
+                "PUT",
+                headers,
+                JsonSerializer.Serialize(pending, TenantJsonContext.Default.TenantAdminUpdateRequest),
+                null,
+                null);
+            using var response = await stub.FetchAsync(request);
+            if (!response.Ok)
+            {
+                return false;
+            }
+            // Clear the pending change only while the record still carries the
+            // same one; a newer edit keeps its own pending change and message.
+            var (stillRegistered, current) = await ReadTenantRegistryRecordAsync(env, tenant);
+            if (stillRegistered
+                && current is not null
+                && string.Equals(current.PendingSync, pendingJson, StringComparison.Ordinal))
+            {
+                current.PendingSync = null;
+                await RegisterTenantAsync(env, tenant, current);
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static TenantRegistryRecord? ParseRegistryRecord(string? raw)
@@ -3350,10 +3541,18 @@ public sealed class Worker : WorkerEntrypoint
         {
             return PlatformRefuse(400, "Tenant · required");
         }
-        var (registered, _) = await ReadTenantRegistryRecordAsync(ctx.Env, tenant);
+        var (registered, record) = await ReadTenantRegistryRecordAsync(ctx.Env, tenant);
         if (!registered)
         {
             return PlatformRefuse(404, "Tenant · not found");
+        }
+        // A pending platform change is pushed first: reading the store before
+        // it has taken the change would put the older values back.
+        if (record is not null
+            && !string.IsNullOrWhiteSpace(record.PendingSync)
+            && !await SyncTenantAdminAsync(ctx.Env, tenant))
+        {
+            return PlatformRefuse(502, "Tenant · not refreshed");
         }
         CfResponse response;
         try
@@ -3368,12 +3567,80 @@ public sealed class Worker : WorkerEntrypoint
         {
             var raw = await response.TextAsync();
             if (response.Status != 200
-                || !await RefreshTenantRegistryAsync(ctx.Env, tenant, raw))
+                || !await RefreshTenantRegistryAsync(ctx.Env, tenant, raw, session.Login))
             {
                 return PlatformRefuse(502, "Tenant · not refreshed");
             }
             return CfResponse.Json(raw, response.Status);
         }
+    }
+
+    private static async Task<CfResponse> PlatformTenantRefreshAllAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
+        var total = tenants.Count;
+        var refreshed = 0;
+        var failed = 0;
+        var remaining = 0;
+        for (var index = 0; index < total; index++)
+        {
+            // One invocation gets 50 subrequests on Workers Free and a tenant
+            // takes three (registry read, store read, registry write) or four
+            // when a pending change is pushed first, so the rest wait for the
+            // next press.
+            if (index >= TenantRefreshAllBudget)
+            {
+                remaining = total - index;
+                break;
+            }
+            var tenant = tenants[index];
+            var (registered, record) = await ReadTenantRegistryRecordAsync(ctx.Env, tenant);
+            if (!registered)
+            {
+                failed++;
+                continue;
+            }
+            if (record is not null && !string.IsNullOrWhiteSpace(record.PendingSync))
+            {
+                // Push the pending change instead of reading the store: a read
+                // now would put the older values back.
+                if (await SyncTenantAdminAsync(ctx.Env, tenant))
+                {
+                    refreshed++;
+                }
+                else
+                {
+                    failed++;
+                }
+                continue;
+            }
+            try
+            {
+                using var response = await TenantAdminRequestAsync(ctx, tenant, "GET", null, null);
+                var raw = await response.TextAsync();
+                if (response.Status == 200
+                    && await RefreshTenantRegistryAsync(ctx.Env, tenant, raw, session.Login))
+                {
+                    refreshed++;
+                }
+                else
+                {
+                    failed++;
+                }
+            }
+            catch
+            {
+                failed++;
+            }
+        }
+        return CfResponse.Json(
+            new TenantRefreshAllResponse(total, refreshed, failed, remaining),
+            WorkerJsonContext.Default.TenantRefreshAllResponse);
     }
 
     private static async Task<CfResponse> PlatformTenantUpdateAsync(
@@ -3384,13 +3651,13 @@ public sealed class Worker : WorkerEntrypoint
         {
             return refused ?? PlatformRefuse(401, "Platform · signed out");
         }
-        var tenant = ctx.GetRequiredParam("tenant").Trim();
+        var tenant = ctx.GetRequiredParam("tenant").Trim().ToLowerInvariant();
         if (tenant.Length == 0)
         {
             return PlatformRefuse(400, "Tenant · required");
         }
-        var (tenants, _) = await ListRegisteredTenantsAsync(ctx.Env);
-        if (!tenants.Contains(tenant, StringComparer.OrdinalIgnoreCase))
+        var (registered, record) = await ReadTenantRegistryRecordAsync(ctx.Env, tenant);
+        if (!registered)
         {
             return PlatformRefuse(404, "Tenant · not found");
         }
@@ -3402,8 +3669,16 @@ public sealed class Worker : WorkerEntrypoint
         }
         else
         {
-            var parsed = JsonSerializer.Deserialize(
-                body, TenantJsonContext.Default.TenantAdminUpdateRequest);
+            TenantAdminUpdateRequest? parsed;
+            try
+            {
+                parsed = JsonSerializer.Deserialize(
+                    body, TenantJsonContext.Default.TenantAdminUpdateRequest);
+            }
+            catch (JsonException)
+            {
+                return PlatformRefuse(400, "Tenant · unreadable");
+            }
             payload = parsed ?? new TenantAdminUpdateRequest();
         }
         payload.Actor = session.Login;
@@ -3415,18 +3690,35 @@ public sealed class Worker : WorkerEntrypoint
         {
             payload.Suspended = false;
         }
-        using var response = await TenantAdminRequestAsync(
-            ctx,
-            tenant,
-            "PUT",
-            JsonSerializer.Serialize(payload, TenantJsonContext.Default.TenantAdminUpdateRequest),
-            session.Login);
-        var raw = await response.TextAsync();
-        if (response.Status == 200)
+        var invalid = ValidateAdminUpdate(payload);
+        if (invalid is not null)
         {
-            await RefreshTenantRegistryAsync(ctx.Env, tenant, raw);
+            return PlatformRefuse(invalid.Value.Status, invalid.Value.State);
         }
-        return CfResponse.Json(raw, response.Status);
+        // CHIGA-D-152: the registry record answers the platform at once and
+        // the queued sync brings the tenant store in line. An edit no longer
+        // waits on a DO that can exceed the Workers Free 10 ms CPU budget.
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        var next = BuildRegistryUpdate(record, payload, session.Login, now);
+        if (!await RegisterTenantAsync(ctx.Env, tenant, next))
+        {
+            return PlatformRefuse(503, "Tenant · not saved");
+        }
+        var envelope = new TenantEventEnvelope(tenant, TenantAdminSyncKind, action, now);
+        try
+        {
+            await ctx.Env.GetQueue(EventQueue).SendJsonAsync(
+                envelope,
+                TenantJsonContext.Default.TenantEventEnvelope);
+        }
+        catch
+        {
+            // The registry holds the change; a refresh pushes the pending
+            // sync, so a failed enqueue does not lose the edit.
+        }
+        return CfResponse.Json(
+            ToAdminResponse(tenant, next),
+            TenantJsonContext.Default.TenantAdminResponse);
     }
 
     private static async Task<CfResponse> TenantAdminRequestAsync(
@@ -3631,7 +3923,7 @@ public sealed class Worker : WorkerEntrypoint
                         await admin.TextAsync(),
                         TenantJsonContext.Default.TenantAdminResponse) is { } fresh)
                 {
-                    record = ToRegistryRecord(fresh);
+                    record = ToRegistryRecord(fresh, "Backup import");
                 }
             }
             catch

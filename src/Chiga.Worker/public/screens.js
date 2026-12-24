@@ -9477,8 +9477,33 @@
             drawAttempts();
         };
 
+        // CHIGA-D-152: one call re-reads every registered tenant into the
+        // registry record, so legacy rows show their real name and plan.
+        const refreshAll = button('Refresh all', 'btn', () => {});
+        refreshAll.addEventListener('click', actionRunner(refreshAll, feedback, async () => {
+            const result = await platformApi('/tenants/refresh-all', {
+                method: 'POST',
+                csrf: ctx.platformCsrf,
+            });
+            const total = result?.total ?? 0;
+            const parts = [
+                `Refreshed ${qty(result?.refreshed ?? 0)} of ${qty(total)} ${total === 1 ? 'tenant' : 'tenants'}`,
+            ];
+            if ((result?.failed ?? 0) > 0) {
+                parts.push(`${qty(result.failed)} unreachable`);
+            }
+            if ((result?.remaining ?? 0) > 0) {
+                parts.push(`${qty(result.remaining)} left`);
+            }
+            feedback.hidden = false;
+            feedback.replaceChildren(el('span', 'message-text', parts.join(' · ')));
+            await loadList();
+        }));
+        const toolbarActions = el('div', 'action-row');
+        toolbarActions.append(refreshAll);
+
         screen.append(pageSubtitle('Platform registry · every shop on this installation'));
-        screen.append(toolbar(ctx, { date: false, leading: searchForm }));
+        screen.append(toolbar(ctx, { date: false, leading: searchForm, actions: toolbarActions }));
         screen.append(filterRow);
         screen.append(feedback);
         screen.append(listHost);

@@ -131,67 +131,73 @@ public sealed class TenantStore
             throw new ConfigurationRefusalException(400, "Tenant · unreadable");
         }
         var actorName = (actor ?? request.Actor ?? string.Empty).Trim();
-        if (actorName.Length == 0)
+        if (actorName.Length == 0 || actorName.Length > 160)
         {
             throw new ConfigurationRefusalException(422, "Tenant · actor required");
         }
-        if (actorName.Length > 160)
+        // Validate every supplied field before writing any of them, so a
+        // refused edit never leaves half of it behind (CHIGA-D-152).
+        var name = request.Name?.Trim();
+        if (name is not null && (name.Length == 0 || name.Length > 160))
         {
-            throw new ConfigurationRefusalException(422, "Tenant · actor required");
+            throw new ConfigurationRefusalException(422, "Tenant · name invalid");
+        }
+        var plan = request.Plan?.Trim();
+        if (plan is not null && (plan.Length == 0 || plan.Length > 64))
+        {
+            throw new ConfigurationRefusalException(422, "Tenant · plan invalid");
+        }
+        var reason = request.Suspended == true ? (request.Reason ?? string.Empty).Trim() : string.Empty;
+        if (reason.Length > 500)
+        {
+            throw new ConfigurationRefusalException(422, "Tenant · reason too long");
         }
         // Every platform edit lands in the shop's own append-only audit trail
-        // so the owner can see who changed what and why (CHIGA-D-131).
+        // so the owner can see who changed what and why (CHIGA-D-131). Only
+        // fields that actually change are written and audited, so a repeated
+        // or retried update is a no-op (CHIGA-D-152).
+        var now = _clock().ToUniversalTime().ToString("O");
         var changes = new List<string>();
-        if (request.Name is not null)
+        if (name is not null && !string.Equals(GetMeta("name"), name, StringComparison.Ordinal))
         {
-            var name = request.Name.Trim();
-            if (name.Length == 0 || name.Length > 160)
-            {
-                throw new ConfigurationRefusalException(422, "Tenant · name invalid");
-            }
             PutMeta("name", name);
             changes.Add($"Name → {name}");
         }
-        if (request.Plan is not null)
+        if (plan is not null && !string.Equals(GetMeta("tenant.plan"), plan, StringComparison.Ordinal))
         {
-            var plan = request.Plan.Trim();
-            if (plan.Length == 0 || plan.Length > 64)
-            {
-                throw new ConfigurationRefusalException(422, "Tenant · plan invalid");
-            }
             PutMeta("tenant.plan", plan);
             changes.Add($"Plan → {plan}");
         }
+        bool? switched = null;
         if (request.Suspended is not null)
         {
-            var now = _clock().ToUniversalTime().ToString("O");
-            if (request.Suspended.Value)
+            var suspendedNow = string.Equals(GetMeta("tenant.suspended"), "1", StringComparison.Ordinal);
+            if (suspendedNow != request.Suspended.Value)
             {
-                var reason = (request.Reason ?? string.Empty).Trim();
-                if (reason.Length > 500)
+                switched = request.Suspended.Value;
+                if (request.Suspended.Value)
                 {
-                    throw new ConfigurationRefusalException(422, "Tenant · reason too long");
+                    PutMeta("tenant.suspended", "1");
+                    PutMeta("tenant.suspended.reason", reason);
+                    PutMeta("tenant.suspended.at", now);
+                    PutMeta("tenant.suspended.by", actorName);
+                    changes.Add(reason.Length == 0 ? "Suspended" : $"Suspended · {reason}");
                 }
-                PutMeta("tenant.suspended", "1");
-                PutMeta("tenant.suspended.reason", reason);
-                PutMeta("tenant.suspended.at", now);
-                PutMeta("tenant.suspended.by", actorName);
-                changes.Add(reason.Length == 0 ? "Suspended" : $"Suspended · {reason}");
-            }
-            else
-            {
-                PutMeta("tenant.suspended", "0");
-                PutMeta("tenant.suspended.reason", string.Empty);
-                PutMeta("tenant.suspended.at", string.Empty);
-                PutMeta("tenant.suspended.by", actorName);
-                changes.Add("Resumed");
+                else
+                {
+                    PutMeta("tenant.suspended", "0");
+                    PutMeta("tenant.suspended.reason", string.Empty);
+                    PutMeta("tenant.suspended.at", string.Empty);
+                    PutMeta("tenant.suspended.by", actorName);
+                    changes.Add("Resumed");
+                }
             }
         }
-        PutMeta("tenant.updated_at", _clock().ToUniversalTime().ToString("O"));
         if (changes.Count > 0)
         {
-            var action = request.Suspended is true ? "Suspended"
-                : request.Suspended is false ? "Resumed"
+            PutMeta("tenant.updated_at", now);
+            var action = switched is true ? "Suspended"
+                : switched is false ? "Resumed"
                 : "Edited";
             new AuditTrailStore(_db, _clock).Append(
                 actorName,

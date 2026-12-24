@@ -539,10 +539,18 @@ async function main() {
     method: 'POST', session: platform, csrf: pcsrf, body: { reason: 'review' },
   });
   assertEqual(suspended.status, 200, 'platform suspend');
+  assertEqual(suspended.body.suspended, true, 'platform suspend answer');
   const detailSuspended = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
   assertEqual(detailSuspended.body.suspended, true, 'platform registry suspended');
   assertEqual(detailSuspended.body.suspendedReason, 'review', 'platform registry reason');
-  const refused = await call(base, tenant('/money/accounts'), { session });
+  // CHIGA-D-152: edit, suspend and resume write the registry record in the
+  // Worker and queue the tenant store sync, so the platform never waits on a
+  // tenant DO. The shop is refused once that sync lands.
+  let refused = await call(base, tenant('/money/accounts'), { session });
+  for (let attempt = 0; refused.status !== 403 && attempt < 80; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    refused = await call(base, tenant('/money/accounts'), { session });
+  }
   assertEqual(refused.status, 403, 'suspended tenant refusal');
   assertEqual(refused.body.error, 'Tenant · suspended', 'suspended state');
   const resumed = await call(base, `/api/v1/ops/tenants/${SHOP}/resume`, {
@@ -551,6 +559,12 @@ async function main() {
   assertEqual(resumed.status, 200, 'platform resume');
   const detailResumed = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
   assertEqual(detailResumed.body.suspended, false, 'platform registry resumed');
+  let accountsAfter = await call(base, tenant('/money/accounts'), { session });
+  for (let attempt = 0; accountsAfter.status !== 200 && attempt < 80; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    accountsAfter = await call(base, tenant('/money/accounts'), { session });
+  }
+  assertEqual(accountsAfter.status, 200, 'resumed tenant read');
   const refreshNoCsrf = await call(base, `/api/v1/ops/tenants/${SHOP}/refresh`, {
     method: 'POST', session: platform,
   });
@@ -565,8 +579,19 @@ async function main() {
   });
   assertEqual(refreshMissing.status, 404, 'platform unknown tenant refresh status');
   assertEqual(refreshMissing.body.error, 'Tenant · not found', 'platform unknown refresh state');
-  const accountsAfter = await call(base, tenant('/money/accounts'), { session });
-  assertEqual(accountsAfter.status, 200, 'resumed tenant read');
+  // CHIGA-D-152: Refresh all re-reads every registered tenant in one call.
+  const refreshAllNoCsrf = await call(base, '/api/v1/ops/tenants/refresh-all', {
+    method: 'POST', session: platform,
+  });
+  assertEqual(refreshAllNoCsrf.status, 403, 'platform refresh all needs csrf');
+  const refreshedAll = await call(base, '/api/v1/ops/tenants/refresh-all', {
+    method: 'POST', session: platform, csrf: pcsrf,
+  });
+  assertEqual(refreshedAll.status, 200, 'platform refresh all');
+  assertEqual(refreshedAll.body.total, 1, 'platform refresh all total');
+  assertEqual(refreshedAll.body.refreshed, 1, 'platform refresh all refreshed');
+  assertEqual(refreshedAll.body.failed, 0, 'platform refresh all failed');
+  assertEqual(refreshedAll.body.remaining, 0, 'platform refresh all remaining');
 
   console.log('PASS returnables deposit and missing-container forfeit');
   console.log('PASS recurring occurrence, fixed asset depreciation and loan repayment');

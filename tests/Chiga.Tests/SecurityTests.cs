@@ -99,4 +99,62 @@ public class SecurityTests
         Assert.Contains(trail.Rows, row => row.Action == "Resumed"
             && row.Reason == "Name → Adom Nsuo Ltd · Resumed");
     }
+
+    [Fact]
+    public void Tenant_Admin_Update_Writes_And_Audits_Only_Changed_Fields()
+    {
+        using var db = new SqliteTenantDatabase();
+        var now = new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
+        TenantMigrations.ApplyPending(db, () => now);
+        new AccessStore(db, "shop", () => now, passwordIterations: 1000)
+            .BootstrapOwner("Auntie Akos", "owner", "CorrectHorse1!123");
+        var store = new TenantStore(db, "shop", () => now);
+        var trail = new AuditTrailStore(db, () => now);
+        var first = store.UpdateAdmin(new TenantAdminUpdateRequest
+        {
+            Name = "Adom Nsuo Pure Water",
+            Plan = "pro",
+        }, "platform-operator");
+        Assert.Single(trail.List().Rows);
+
+        // The same values again (and an already-active resume) change nothing:
+        // no audit row and no new timestamp. A retried queue sync is a no-op.
+        now = now.AddMinutes(5);
+        var repeat = store.UpdateAdmin(new TenantAdminUpdateRequest
+        {
+            Name = "Adom Nsuo Pure Water",
+            Plan = "pro",
+            Suspended = false,
+        }, "platform-operator");
+        Assert.Equal(first.UpdatedAt, repeat.UpdatedAt);
+        Assert.Single(trail.List().Rows);
+
+        // One changed field writes and audits only that field.
+        now = now.AddMinutes(5);
+        var renamed = store.UpdateAdmin(new TenantAdminUpdateRequest
+        {
+            Name = "Adom Nsuo Ltd",
+            Plan = "pro",
+        }, "platform-operator");
+        Assert.Equal("Adom Nsuo Ltd", renamed.Name);
+        Assert.Equal("pro", renamed.Plan);
+        Assert.NotEqual(first.UpdatedAt, renamed.UpdatedAt);
+        var rows = trail.List().Rows;
+        Assert.Equal(2, rows.Count);
+        Assert.Contains(rows, row => row.Action == "Edited"
+            && row.Reason == "Name → Adom Nsuo Ltd");
+
+        // An invalid field refuses without writing the valid one beside it.
+        var before = store.GetAdmin();
+        var invalid = Assert.Throws<ConfigurationRefusalException>(() =>
+            store.UpdateAdmin(new TenantAdminUpdateRequest
+            {
+                Name = "Another Name",
+                Plan = new string('x', 65),
+            }, "platform-operator"));
+        Assert.Equal(422, invalid.Status);
+        Assert.Equal("Tenant · plan invalid", invalid.State);
+        Assert.Equal(before.Name, store.GetAdmin().Name);
+        Assert.Equal(2, trail.List().Rows.Count);
+    }
 }

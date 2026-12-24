@@ -71,6 +71,35 @@ test('platform tenants renders the registry and filters it with the chips and se
     assert.equal(ui.calls.length, 2);
 });
 
+test('platform tenants refreshes every registry row in one call', async () => {
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 2, tenants: [ASHAIMAN, TEMA] },
+            'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
+            'POST /api/v1/ops/tenants/refresh-all': {
+                total: 2,
+                refreshed: 1,
+                failed: 1,
+                remaining: 0,
+            },
+        },
+    });
+    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+
+    press(node, 'Refresh all');
+    await settle(ui.window);
+
+    const call = ui.calls.find((entry) => entry.path === '/api/v1/ops/tenants/refresh-all');
+    assert.ok(call, 'refresh all POST missing');
+    assert.equal(call.method, 'POST');
+    assert.equal(call.csrf, 'platform-csrf');
+    assert.match(text(node), /Refreshed 1 of 2 tenants · 1 unreachable/);
+    const reloads = ui.calls.filter(
+        (entry) => entry.method === 'GET' && entry.path === '/api/v1/ops/tenants',
+    );
+    assert.equal(reloads.length, 2);
+});
+
 test('platform tenants opens the detail, suspends with a reason and reactivates', async () => {
     let suspended = false;
     let reason = null;

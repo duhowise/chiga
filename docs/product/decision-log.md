@@ -6675,3 +6675,91 @@ remaining CLI/API until those routes are auth-gated.
   `POST /api/v1/ops/tenants/adom-nsuo/refresh` all answer `401 Platform ·
   signed out` (no `503 error code: 1102`), `/api/v1/public/onboarding-policy`
   200, `/health` 200 with `x-request-id`.
+
+## CHIGA-D-152 · Platform tenant management is registry-first: edit, suspend and resume never wait on a tenant DO
+
+- **Date:** 2026-12-24
+- **Status:** accepted
+- **Context:** CHIGA-D-151 moved the platform tenant list, detail and telemetry
+  reads onto OPS KV records and R2 snapshots because a tenant DO call can
+  exceed the Workers Free 10 ms CPU budget (Cloudflare `error code: 1102`).
+  The management actions stayed DO-bound: `PUT /api/v1/ops/tenants/:tenant`,
+  `POST .../suspend`, `POST .../resume` forwarded straight to the tenant DO
+  and returned its answer (a `503 error code: 1102` body on a bad minute), so
+  the operator could read a tenant's row but not reliably edit, suspend or
+  resume it. The same pause left the per-tenant `Refresh tenant` button as the
+  only way to turn a legacy `"1"` registry row into a real name and plan.
+- **Decision:**
+  - **Registry-first edits.** `edit`, `suspend` and `resume` validate the
+    payload in the Worker with the store's own rules (`422 Tenant · name
+    invalid`, `Tenant · plan invalid`, `Tenant · reason too long`; malformed
+    body `400 Tenant · unreadable`), write the `ops:tenant:<tenant>`
+    `TenantRegistryRecord` (`updatedBy` = the operator, `updatedAt`,
+    `pendingSync` = the merged `TenantAdminUpdateRequest` holding only the
+    fields that changed) and answer `200 TenantAdminResponse` from the record.
+    They make no tenant DO call, so they cannot answer `1102`; a failed KV
+    write is `503 Tenant · not saved`.
+  - **Queued sync.** Each write enqueues a `tenant.admin.sync`
+    `TenantEventEnvelope` on `EVENTS`. `QueueAsync` reads the current registry
+    record and applies its `pendingSync` change through the DO's
+    `PUT /internal/platform/tenant` (the path platform edits always used), so
+    the shop's append-only `platform_admin` audit row is still written, then
+    clears `pendingSync` when the record still holds the same change; a failed
+    DO call retries the message. The envelope carries no payload, so an older
+    message can never overwrite a newer edit. Suspend and resume reach the shop
+    when the sync lands (usually a second or two) instead of during the
+    platform request.
+  - **Store `UpdateAdmin` is diff-only.** It validates every field before
+    writing any (a refused edit no longer leaves the earlier field behind),
+    writes and audits only fields that actually change and leaves
+    `tenant.updated_at` alone when nothing did — so a retried or repeated sync
+    is a no-op without a duplicate audit row.
+  - **`Refresh tenant` pushes before it pulls.** When a `pendingSync` change
+    is still set, the refresh applies it first (so the DO read cannot put the
+    older values back) and then rewrites the record from the DO's
+    `GET /internal/platform/tenant` answer. Still `502 Tenant · not refreshed`
+    when either step fails.
+  - **`POST /api/v1/ops/tenants/refresh-all`** (platform session + CSRF):
+    re-reads up to 10 registered tenants per call (three subrequests each,
+    four when a `pendingSync` change is pushed first, against the Workers Free
+    budget of 50) and answers
+    `TenantRefreshAllResponse { total, refreshed, failed, remaining }`; a
+    tenant whose `pendingSync` is set has that change pushed instead of
+    reading the store. The Tenants screen gets a `Refresh all` button that
+    posts it and shows `Refreshed N of M tenants` (plus `· K unreachable`,
+    `· L left` when they apply). `sw.js` cache `chiga-shell-v15`.
+  - Trade-offs: suspend and resume are no longer synchronous with the shop —
+    the platform answers at once and the tenant is refused (or served) once
+    the queue sync lands, seconds later on a healthy account and longer while
+    the DO is failing; the registry row is the source of truth throughout. A
+    legacy `"1"` record still has no name or plan until refreshed: a platform
+    edit on such a tenant syncs only the fields it changed (no placeholder
+    name overwrites the shop's real one).
+  - Not changed: the tenant DO's own `tenant.suspended` gate, the
+    `/internal/platform/tenant` route, onboarding and backup import registry
+    writes, the platform `Verification` DO read and `Refresh`'s DO read (both
+    still DO-bound, `502 Tenant · not refreshed` when the DO fails), and the
+    remaining platform fan-outs (`Errors`, `Alerts`, `Health`, `Backup`) —
+    same remedy applies if they are seen failing.
+- **Evidence:** live probes before the change: `/health` 25/25 `200`,
+  `/api/v1/public/onboarding-policy` 25/25 `200`, the DO-backed
+  `GET /api/v1/tenants/ashaiman/branding` 25/25 `200` — the `1102` failures
+  come in bursts (CHIGA-D-151 probe: 0/40 on the KV route, 7/40 on the DO
+  route), so a DO answer is never guaranteed; xUnit 196/196
+  (`Tenant_Admin_Update_Writes_And_Audits_Only_Changed_Fields`: repeated
+  values and an already-active resume change nothing, one changed field
+  audits one row, an invalid field refuses without writing the valid one
+  beside it); jsdom 40/40 (platform tenants `Refresh all` posts
+  `/api/v1/ops/tenants/refresh-all` with the platform CSRF, shows `Refreshed 1
+  of 2 tenants · 1 unreachable` and reloads the list; `sw.js`
+  `chiga-shell-v15`); UI contract PASS (296 routes · 72 rails · 53 `SCREENS` ·
+  31 grants · 137 body keys vs 271 `*Request` fields); copy audit `1338 state
+  words · 177 refusal literals · 0 findings`; `dotnet format` exit 0; local
+  Release build 29m36s (wasm-opt -Oz 381 s), 0 warnings / 0 errors,
+  45,664.4 KB wasm; `node scripts/smoke-extensions.mjs` → `EXTENSIONS SMOKE
+  PASS` (`PASS login lockout and platform tenant edit/suspend/resume`: edit,
+  suspend and resume answer from the registry, the shop turns `403 Tenant ·
+  suspended` then `200` once the queued `tenant.admin.sync` lands,
+  `POST /api/v1/ops/tenants/refresh-all` needs CSRF and answers `total 1 ·
+  refreshed 1 · failed 0 · remaining 0`); `sh scripts/ci.sh local` 36 gates
+  `ok`, `failed: none`, `local gates green` (20:14:58 → 20:17:10 UTC).

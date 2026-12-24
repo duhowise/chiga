@@ -14,7 +14,7 @@
 | `BACKUPS` | R2 bucket | `chiga-backups`; backups at `tenants/<tenant>/backup.json`, telemetry snapshots at `ops/telemetry/<tenant>.json`, cron heartbeat at `ops/cron-heartbeat.json` |
 | `EVENTS` | Queue producer + consumer | queue `chiga-events`; max batch 10, timeout 1s |
 | `PASSPORTS` | KV namespace | `chiga-passports`; public passport cache keys `passport:v1:<tenant>:<batchCode>`, TTL 300 s (W6-01) |
-| `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02); the value is a `TenantRegistryRecord { name, plan, suspended, suspendedReason, suspendedAt, suspendedBy, updatedAt }` JSON rewritten on onboarding, platform edits, import and `POST /api/v1/ops/tenants/:tenant/refresh` — the platform tenant list and detail read it instead of calling each tenant DO (CHIGA-D-151); a legacy `"1"` value reads as a fallback row |
+| `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02); the value is a `TenantRegistryRecord { name, plan, suspended, suspendedReason, suspendedAt, suspendedBy, updatedAt, updatedBy, pendingSync }` JSON — the platform tenant list and detail read it instead of calling each tenant DO (CHIGA-D-151), and platform `edit`, `suspend` and `resume` write it in the Worker and queue a `tenant.admin.sync` `TenantEventEnvelope` (`pendingSync` holds the merged `TenantAdminUpdateRequest` still to apply) instead of waiting on a tenant DO (CHIGA-D-152); a legacy `"1"` value reads as a fallback row |
 | `ASSETS` | Static Assets | directory `./public`, `run_worker_first: true`, `not_found_handling: "none"`; serves the PWA shell, manifest, service worker, CSS/JS and icons |
 | triggers | Cron | `0 6 * * *` |
 | WebSocket | Worker/DO fetch | `GET /api/v1/tenants/:tenant/connect` with `Upgrade: websocket` |
@@ -604,7 +604,12 @@ commits and never fails the onboarding response.
 `Worker.QueueAsync` routes `ops.reminder.sweep` to the tenant DO's
 `POST /internal/ops/sweep` with `OpsSweepRequest { schedule, at }`, telemetry
 to `POST /internal/telemetry/events` and every other kind to
-`POST /internal/events`. The daily backup is not a queue kind: inside the
+`POST /internal/events`. `tenant.admin.sync` is the exception (`CHIGA-D-152`):
+the envelope carries no payload — `QueueAsync` reads the registry record,
+applies its `pendingSync` change through the DO's
+`PUT /internal/platform/tenant` and clears `pendingSync` only when the record
+still holds the same change, retrying the message on failure, so an older
+message can never overwrite a newer edit. The daily backup is not a queue kind: inside the
 SharpFlare queue export a DO call that performs an R2 write leaves the export
 pending after the acknowledgement, which stalls every later batch, so the cron
 awaits the DO's `POST /internal/ops/backup` itself. That route runs the same
@@ -2906,7 +2911,7 @@ header and tables are unchanged and the compact pieces are not rendered.
   URL and the route reads no shop's branding. After “Open the shop” the
   wizard redirects to `/login?tenant=<new code>&created=1`.
 
-`sw.js` cache name is `chiga-shell-v14`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v15`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 
@@ -3683,4 +3688,4 @@ a fresh tenant reads a zero report instead of `404` (`CHIGA-D-078`).
 - `GET/POST /tax-breadth/paye` (`period`), `/tax-breadth/corporate` (`year`, `taxRateBps`); `GET /tax-breadth/filings`.
 - `GET/POST /pricing/guardrails`; `GET/POST /pricing/overrides`; `POST /pricing/overrides/:overrideNo/decide`.
 - `GET /reports/cost-trend`, `/reports/route-margin`, `/reports/open-variances`; report documents `profit_and_loss`, `balance_sheet`, `cash_flow` through `/reports/documents/:kind`.
-- Platform: `GET /api/v1/ops/tenants`, `GET/PUT /api/v1/ops/tenants/:tenant`, `POST /api/v1/ops/tenants/:tenant/suspend|resume`, `POST /api/v1/ops/tenants/:tenant/refresh` (platform session + CSRF; the list and detail read the `ops:tenant:<tenant>` `TenantRegistryRecord` — an unregistered tenant answers `404 Tenant · not found`; `refresh` asks the tenant DO `GET /internal/platform/tenant` and rewrites the record, `502 Tenant · not refreshed` when the read or the KV write fails; `CHIGA-D-151`).
+- Platform: `GET /api/v1/ops/tenants`, `GET/PUT /api/v1/ops/tenants/:tenant`, `POST /api/v1/ops/tenants/:tenant/suspend|resume`, `POST /api/v1/ops/tenants/:tenant/refresh`, `POST /api/v1/ops/tenants/refresh-all` (platform session + CSRF; the list and detail read the `ops:tenant:<tenant>` `TenantRegistryRecord` — an unregistered tenant answers `404 Tenant · not found`; `CHIGA-D-151`). `edit`, `suspend` and `resume` write the record in the Worker (`updatedBy` = the operator, `pendingSync` = the changed fields) and queue `tenant.admin.sync` for the tenant DO, so they answer `200 TenantAdminResponse` from the record without a DO call; invalid fields are refused with the store's states (`422 Tenant · name invalid`, `Tenant · plan invalid`, `Tenant · reason too long`), a malformed body is `400 Tenant · unreadable` and a failed KV write is `503 Tenant · not saved` (`CHIGA-D-152`). `refresh` first pushes a `pendingSync` change and then asks the tenant DO `GET /internal/platform/tenant` to rewrite the record, `502 Tenant · not refreshed` when the read or the KV write fails; `refresh-all` answers `TenantRefreshAllResponse { total, refreshed, failed, remaining }`, re-reading up to 10 registered tenants per call (three subrequests each, four when a `pendingSync` change is pushed first, against the Workers Free 50-subrequest budget; `remaining` waits for the next press).
