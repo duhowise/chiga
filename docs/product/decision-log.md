@@ -6666,4 +6666,12 @@ remaining CLI/API until those routes are auth-gated.
   · 31 grants · 137 body keys vs 271 `*Request` fields); copy audit `1337
   state words · 176 refusal literals · 0 findings`; xUnit 195/195;
   `dotnet format` exit 0; `sh scripts/ci.sh local` 36 gates `ok`, `failed:
-  none`, `local gates green` (17:01:08 → 17:03:22 UTC).
+  none`, `local gates green` (17:01:08 → 17:03:22 UTC). CI `51631026821`
+  (`166f2b4`, cold — a C# change takes a new cache key) success in 50m45s
+  (17:06:27 → 17:57:12 UTC), Deploy `51639048124` success in 47 s; live after
+  deploy: `/sw.js` `CACHE_NAME = CACHE_PREFIX + 'v14'`, `/screens.js` carries
+  `Refresh tenant` and the `/refresh` call, `GET /api/v1/ops/telemetry`,
+  `GET /api/v1/ops/tenants`, `GET /api/v1/ops/tenants/adom-nsuo` and
+  `POST /api/v1/ops/tenants/adom-nsuo/refresh` all answer `401 Platform ·
+  signed out` (no `503 error code: 1102`), `/api/v1/public/onboarding-policy`
+  200, `/health` 200 with `x-request-id`.
