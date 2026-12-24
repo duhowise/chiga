@@ -6762,4 +6762,11 @@ remaining CLI/API until those routes are auth-gated.
   suspended` then `200` once the queued `tenant.admin.sync` lands,
   `POST /api/v1/ops/tenants/refresh-all` needs CSRF and answers `total 1 ·
   refreshed 1 · failed 0 · remaining 0`); `sh scripts/ci.sh local` 36 gates
-  `ok`, `failed: none`, `local gates green` (20:14:58 → 20:17:10 UTC).
+  `ok`, `failed: none`, `local gates green` (20:14:58 → 20:17:10 UTC). CI
+  `51660406423` (`170f73e`, cold — a C# change takes a new cache key) success
+  in 40m01s (20:19:47 → 20:59:48 UTC), Deploy `51666041924` success in 50 s;
+  live after deploy: `/health` 200, `/sw.js` `CACHE_NAME = CACHE_PREFIX +
+  'v15'`, `/screens.js` carries `Refresh all` (one match) and
+  `/tenants/refresh-all`, `GET /api/v1/ops/tenants` and
+  `POST /api/v1/ops/tenants/refresh-all` answer `401 Platform · signed out`
+  (no `503 error code: 1102`), `/api/v1/public/onboarding-policy` 200.
