@@ -46,6 +46,23 @@ public sealed record PlatformTenantListResponse(
     int Count,
     List<PlatformTenantRow> Tenants);
 
+// The value of an OPS KV registry key `ops:tenant:<tenant>` (CHIGA-D-151):
+// written when a shop opens, after a platform edit/suspend/resume, after an
+// import and by the on-demand refresh. The platform list and detail read this
+// record instead of calling each tenant DO, which exceeds the Workers Free
+// 10 ms CPU budget (Cloudflare error 1102). Legacy registry values (`"1"`)
+// read as a fallback row until refreshed.
+public sealed class TenantRegistryRecord
+{
+    public string Name { get; set; } = string.Empty;
+    public string Plan { get; set; } = string.Empty;
+    public bool Suspended { get; set; }
+    public string? SuspendedReason { get; set; }
+    public string? SuspendedAt { get; set; }
+    public string? SuspendedBy { get; set; }
+    public string UpdatedAt { get; set; } = string.Empty;
+}
+
 public sealed class ClientErrorRequest
 {
     public string? Tenant { get; set; }
@@ -69,6 +86,7 @@ public sealed record ResendMailRequest(
 [JsonSerializable(typeof(PlatformSessionRecord))]
 [JsonSerializable(typeof(PlatformTenantRow))]
 [JsonSerializable(typeof(PlatformTenantListResponse))]
+[JsonSerializable(typeof(TenantRegistryRecord))]
 [JsonSerializable(typeof(ClientErrorRequest))]
 [JsonSerializable(typeof(ResendMailRequest))]
 [JsonSerializable(typeof(MailSettingsRequest))]
@@ -229,6 +247,7 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/ops/signup-attempts/:id/follow-up", ctx => GuardedOpsAsync(ctx, () => SendOpsSignupFollowUpAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
         .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx)))
+        .Post("/api/v1/ops/tenants/:tenant/refresh", ctx => GuardedOpsAsync(ctx, () => PlatformTenantRefreshAsync(ctx), requireCsrf: true))
         .Get("/api/v1/ops/tenants/:tenant/verification", ctx => GuardedOpsAsync(ctx, () => ServeOpsVerificationAsync(ctx)))
         .Post("/api/v1/ops/tenants/:tenant/suspend", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "suspend"), requireCsrf: true))
         .Post("/api/v1/ops/tenants/:tenant/resume", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "resume"), requireCsrf: true))
@@ -1668,7 +1687,12 @@ public sealed class Worker : WorkerEntrypoint
         var response = await stub.FetchAsync(internalRequest);
         if (response.Status == 201)
         {
-            await RegisterTenantAsync(ctx.Env, plan.ShopCode);
+            await RegisterTenantAsync(ctx.Env, plan.ShopCode, new TenantRegistryRecord
+            {
+                Name = plan.ShopName,
+                Plan = "standard",
+                UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            });
             await ClearSignupAttemptAsync(ctx.Env, plan.OwnerEmail);
             var defaultPlan = settings.DefaultPlan.Trim();
             if (defaultPlan.Length > 0
@@ -1685,6 +1709,13 @@ public sealed class Worker : WorkerEntrypoint
                     "PUT",
                     JsonSerializer.Serialize(update, TenantJsonContext.Default.TenantAdminUpdateRequest),
                     "Platform onboarding");
+                if (updated.Status == 200)
+                {
+                    await RefreshTenantRegistryAsync(
+                        ctx.Env,
+                        plan.ShopCode,
+                        await updated.TextAsync());
+                }
             }
         }
         else
@@ -2310,18 +2341,150 @@ public sealed class Worker : WorkerEntrypoint
         }
     }
 
-    private static async Task RegisterTenantAsync(CfEnv env, string tenant)
+    private static string TenantRegistryKey(string tenant)
+        => OpsTenantPrefix + tenant.Trim().ToLowerInvariant();
+
+    private static string TelemetrySnapshotKey(string tenant)
+        => "ops/telemetry/" + tenant.Trim().ToLowerInvariant() + ".json";
+
+    private static TenantRegistryRecord ToRegistryRecord(TenantAdminResponse admin)
+        => new()
+        {
+            Name = admin.Name,
+            Plan = admin.Plan,
+            Suspended = admin.Suspended,
+            SuspendedReason = admin.SuspendedReason,
+            SuspendedAt = admin.SuspendedAt,
+            SuspendedBy = admin.SuspendedBy,
+            UpdatedAt = admin.UpdatedAt,
+        };
+
+    private static TenantAdminResponse ToAdminResponse(string tenant, TenantRegistryRecord? record)
+        => new(
+            tenant,
+            string.IsNullOrWhiteSpace(record?.Name) ? tenant : record!.Name,
+            string.IsNullOrWhiteSpace(record?.Plan) ? "standard" : record!.Plan,
+            record?.Suspended ?? false,
+            record?.SuspendedReason,
+            record?.SuspendedAt,
+            record?.SuspendedBy,
+            record?.UpdatedAt ?? string.Empty);
+
+    private static PlatformTenantRow ToTenantRow(string tenant, TenantRegistryRecord? record)
+    {
+        var admin = ToAdminResponse(tenant, record);
+        return new PlatformTenantRow(
+            admin.Tenant,
+            admin.Name,
+            admin.Plan,
+            admin.Suspended,
+            admin.SuspendedReason,
+            admin.SuspendedAt,
+            admin.SuspendedBy,
+            admin.UpdatedAt);
+    }
+
+    private static async Task<bool> RegisterTenantAsync(CfEnv env, string tenant, TenantRegistryRecord record)
     {
         try
         {
             using var kv = env.GetKv(OpsBinding);
             await kv.PutAsync(
-                OpsTenantPrefix + tenant.Trim().ToLowerInvariant(),
-                "1");
+                TenantRegistryKey(tenant),
+                JsonSerializer.Serialize(record, WorkerJsonContext.Default.TenantRegistryRecord));
+            return true;
         }
         catch
         {
-            // The shop is already committed; a registry miss is retried by the next onboarding.
+            // The shop is already committed; a registry miss is retried by the
+            // next onboarding or the platform refresh.
+            return false;
+        }
+    }
+
+    private static async Task<bool> RefreshTenantRegistryAsync(CfEnv env, string tenant, string adminJson)
+    {
+        TenantAdminResponse? admin;
+        try
+        {
+            admin = JsonSerializer.Deserialize(adminJson, TenantJsonContext.Default.TenantAdminResponse);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+        return admin is not null && await RegisterTenantAsync(env, tenant, ToRegistryRecord(admin));
+    }
+
+    private static TenantRegistryRecord? ParseRegistryRecord(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || !raw.TrimStart().StartsWith('{'))
+        {
+            return null;
+        }
+        try
+        {
+            return JsonSerializer.Deserialize(raw, WorkerJsonContext.Default.TenantRegistryRecord);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<(List<(string Tenant, TenantRegistryRecord? Record)> Entries, bool Ok)> ReadTenantRegistryAsync(CfEnv env)
+    {
+        var entries = new List<(string Tenant, TenantRegistryRecord? Record)>();
+        var ok = true;
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            string? cursor = null;
+            do
+            {
+                var page = await kv.ListAsync(OpsTenantPrefix, 1000, cursor);
+                foreach (var key in page.Keys)
+                {
+                    var name = key.Name;
+                    if (!name.StartsWith(OpsTenantPrefix, StringComparison.Ordinal)
+                        || name.Length <= OpsTenantPrefix.Length)
+                    {
+                        continue;
+                    }
+                    string? raw = null;
+                    try
+                    {
+                        raw = await kv.GetTextAsync(name, null);
+                    }
+                    catch
+                    {
+                        raw = null;
+                    }
+                    entries.Add((name[OpsTenantPrefix.Length..], ParseRegistryRecord(raw)));
+                }
+                cursor = page.ListComplete ? null : page.Cursor;
+            } while (cursor is not null);
+        }
+        catch
+        {
+            ok = false;
+        }
+        entries.Sort((left, right) => string.Compare(
+            left.Tenant, right.Tenant, StringComparison.OrdinalIgnoreCase));
+        return (entries, ok);
+    }
+
+    private static async Task<(bool Registered, TenantRegistryRecord? Record)> ReadTenantRegistryRecordAsync(CfEnv env, string tenant)
+    {
+        try
+        {
+            using var kv = env.GetKv(OpsBinding);
+            var raw = await kv.GetTextAsync(TenantRegistryKey(tenant), null);
+            return raw is null ? (false, null) : (true, ParseRegistryRecord(raw));
+        }
+        catch
+        {
+            return (false, null);
         }
     }
 
@@ -3036,6 +3199,10 @@ public sealed class Worker : WorkerEntrypoint
             OpsJsonContext.Default.PlatformAlertsResponse);
     }
 
+    // Platform telemetry (CHIGA-D-151): each tenant DO writes its own snapshot
+    // to R2 (`ops/telemetry/<tenant>.json`) after an ingest, so this read is an
+    // R2 get per registered tenant and never calls a tenant DO — a DO fan-out
+    // exceeds the Workers Free 10 ms CPU budget (Cloudflare error 1102).
     private static async Task<CfResponse> ServeOpsTelemetryAsync(CfRouteContext ctx)
     {
         var now = DateTimeOffset.UtcNow;
@@ -3044,25 +3211,18 @@ public sealed class Worker : WorkerEntrypoint
         var derivations = new List<PlatformTelemetryDerivationResponse>();
         var accepted = 0;
         var duplicate = 0;
+        using var bucket = ctx.Env.GetBucket(BackupBinding);
         foreach (var tenant in tenants)
         {
             try
             {
-                using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
-                using var request = CfRequest.Create(
-                    "https://tenant.internal/internal/telemetry",
-                    "GET",
-                    new CfHeaders(),
-                    null,
-                    null,
-                    null);
-                using var reply = await stub.FetchAsync(request);
-                if (reply.Status != 200)
+                using var snapshot = await bucket.GetAsync(TelemetrySnapshotKey(tenant));
+                if (snapshot is null)
                 {
                     continue;
                 }
                 var telemetry = JsonSerializer.Deserialize(
-                    await reply.TextAsync(),
+                    await snapshot.TextAsync(),
                     TelemetryJsonContext.Default.TelemetryResponse);
                 if (telemetry is null)
                 {
@@ -3108,7 +3268,8 @@ public sealed class Worker : WorkerEntrypoint
             }
             catch
             {
-                // A tenant that cannot be read contributes no telemetry rows.
+                // A tenant without a readable snapshot contributes no telemetry
+                // rows.
             }
         }
         var channelOrder = new Dictionary<string, int>(StringComparer.Ordinal)
@@ -3149,31 +3310,11 @@ public sealed class Worker : WorkerEntrypoint
 
     private static async Task<CfResponse> PlatformTenantListAsync(CfRouteContext ctx)
     {
-        var (tenants, ok) = await ListRegisteredTenantsAsync(ctx.Env);
-        var rows = new List<PlatformTenantRow>();
-        foreach (var tenant in tenants)
+        var (entries, _) = await ReadTenantRegistryAsync(ctx.Env);
+        var rows = new List<PlatformTenantRow>(entries.Count);
+        foreach (var (tenant, record) in entries)
         {
-            var response = await TenantAdminRequestAsync(ctx, tenant, "GET", null, null);
-            if (response.Status != 200)
-            {
-                continue;
-            }
-            var admin = JsonSerializer.Deserialize(
-                await response.TextAsync(),
-                TenantJsonContext.Default.TenantAdminResponse);
-            if (admin is null)
-            {
-                continue;
-            }
-            rows.Add(new PlatformTenantRow(
-                admin.Tenant,
-                admin.Name,
-                admin.Plan,
-                admin.Suspended,
-                admin.SuspendedReason,
-                admin.SuspendedAt,
-                admin.SuspendedBy,
-                admin.UpdatedAt));
+            rows.Add(ToTenantRow(tenant, record));
         }
         return CfResponse.Json(
             new PlatformTenantListResponse(rows.Count, rows),
@@ -3182,14 +3323,57 @@ public sealed class Worker : WorkerEntrypoint
 
     private static async Task<CfResponse> PlatformTenantGetAsync(CfRouteContext ctx)
     {
-        var tenant = ctx.GetRequiredParam("tenant").Trim();
+        var tenant = ctx.GetRequiredParam("tenant").Trim().ToLowerInvariant();
         if (tenant.Length == 0)
         {
             return PlatformRefuse(400, "Tenant · required");
         }
-        using var response = await TenantAdminRequestAsync(ctx, tenant, "GET", null, null);
-        var raw = await response.TextAsync();
-        return CfResponse.Json(raw, response.Status);
+        var (registered, record) = await ReadTenantRegistryRecordAsync(ctx.Env, tenant);
+        if (!registered)
+        {
+            return PlatformRefuse(404, "Tenant · not found");
+        }
+        return CfResponse.Json(
+            ToAdminResponse(tenant, record),
+            TenantJsonContext.Default.TenantAdminResponse);
+    }
+
+    private static async Task<CfResponse> PlatformTenantRefreshAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var tenant = ctx.GetRequiredParam("tenant").Trim().ToLowerInvariant();
+        if (tenant.Length == 0)
+        {
+            return PlatformRefuse(400, "Tenant · required");
+        }
+        var (registered, _) = await ReadTenantRegistryRecordAsync(ctx.Env, tenant);
+        if (!registered)
+        {
+            return PlatformRefuse(404, "Tenant · not found");
+        }
+        CfResponse response;
+        try
+        {
+            response = await TenantAdminRequestAsync(ctx, tenant, "GET", null, null);
+        }
+        catch
+        {
+            return PlatformRefuse(502, "Tenant · not refreshed");
+        }
+        using (response)
+        {
+            var raw = await response.TextAsync();
+            if (response.Status != 200
+                || !await RefreshTenantRegistryAsync(ctx.Env, tenant, raw))
+            {
+                return PlatformRefuse(502, "Tenant · not refreshed");
+            }
+            return CfResponse.Json(raw, response.Status);
+        }
     }
 
     private static async Task<CfResponse> PlatformTenantUpdateAsync(
@@ -3238,6 +3422,10 @@ public sealed class Worker : WorkerEntrypoint
             JsonSerializer.Serialize(payload, TenantJsonContext.Default.TenantAdminUpdateRequest),
             session.Login);
         var raw = await response.TextAsync();
+        if (response.Status == 200)
+        {
+            await RefreshTenantRegistryAsync(ctx.Env, tenant, raw);
+        }
         return CfResponse.Json(raw, response.Status);
     }
 
@@ -3429,7 +3617,28 @@ public sealed class Worker : WorkerEntrypoint
         var raw = await reply.TextAsync();
         if (reply.Status is >= 200 and < 300)
         {
-            await RegisterTenantAsync(ctx.Env, tenant);
+            var record = new TenantRegistryRecord
+            {
+                Name = tenant,
+                Plan = "standard",
+                UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            };
+            try
+            {
+                using var admin = await TenantAdminRequestAsync(ctx, tenant, "GET", null, null);
+                if (admin.Status == 200
+                    && JsonSerializer.Deserialize(
+                        await admin.TextAsync(),
+                        TenantJsonContext.Default.TenantAdminResponse) is { } fresh)
+                {
+                    record = ToRegistryRecord(fresh);
+                }
+            }
+            catch
+            {
+                // The fallback record still lists the restored tenant.
+            }
+            await RegisterTenantAsync(ctx.Env, tenant, record);
         }
         return CfResponse.Json(raw, reply.Status);
     }

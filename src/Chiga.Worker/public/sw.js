@@ -14,7 +14,7 @@
  * and are never reloaded mid-form.
  */
 const CACHE_PREFIX = 'chiga-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v13';
+const CACHE_NAME = CACHE_PREFIX + 'v14';
 
 const PRECACHE = [
     '/',

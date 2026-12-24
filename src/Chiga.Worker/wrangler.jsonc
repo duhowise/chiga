@@ -14,6 +14,11 @@
     // GET /api/v1/public/mail-sink so smoke runs can read a code (CHIGA-D-132).
     // Production has no vars block and never enables the sink.
     "CHIGA_MAIL_SINK": "true",
+    // Local dev/test only: write the tenant telemetry snapshot to R2 on every
+    // ingest so the platform telemetry read is current in a smoke run
+    // (production leaves it unset and throttles snapshots to one a minute,
+    // CHIGA-D-151).
+    "CHIGA_TELEMETRY_SNAPSHOT_SECONDS": "0",
   },
   "build": {
     // The Release build, run from this directory: scripts/worker-build.sh is

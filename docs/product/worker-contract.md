@@ -11,10 +11,10 @@
 | Binding | Kind | Config |
 | --- | --- | --- |
 | `TENANTS` | Durable Object | class `TenantDurableObject`, SQLite migration `v1` (`new_sqlite_classes`) |
-| `BACKUPS` | R2 bucket | `chiga-backups`; backups at `tenants/<tenant>/backup.json`, cron heartbeat at `ops/cron-heartbeat.json` |
+| `BACKUPS` | R2 bucket | `chiga-backups`; backups at `tenants/<tenant>/backup.json`, telemetry snapshots at `ops/telemetry/<tenant>.json`, cron heartbeat at `ops/cron-heartbeat.json` |
 | `EVENTS` | Queue producer + consumer | queue `chiga-events`; max batch 10, timeout 1s |
 | `PASSPORTS` | KV namespace | `chiga-passports`; public passport cache keys `passport:v1:<tenant>:<batchCode>`, TTL 300 s (W6-01) |
-| `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02) |
+| `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02); the value is a `TenantRegistryRecord { name, plan, suspended, suspendedReason, suspendedAt, suspendedBy, updatedAt }` JSON rewritten on onboarding, platform edits, import and `POST /api/v1/ops/tenants/:tenant/refresh` — the platform tenant list and detail read it instead of calling each tenant DO (CHIGA-D-151); a legacy `"1"` value reads as a fallback row |
 | `ASSETS` | Static Assets | directory `./public`, `run_worker_first: true`, `not_found_handling: "none"`; serves the PWA shell, manifest, service worker, CSS/JS and icons |
 | triggers | Cron | `0 6 * * *` |
 | WebSocket | Worker/DO fetch | `GET /api/v1/tenants/:tenant/connect` with `Upgrade: websocket` |
@@ -295,7 +295,7 @@ production telemetry tables = **96** (host `_cf_KV` is excluded).
 | `GET /api/v1/tenants/:tenant/telemetry[?runNo=]` | session + one of `Production.Runs.Read`, `Production.Batches.Read`, `Overview.Read`, `Close.DayClose.Read`; `TelemetryResponse { asOf, asOfLabel, acceptedCount, duplicateCount, rows, runs, checks, note }`; rows accepted first then duplicate rejections (`eventId`, `machine`, `channel`, `channelLabel`, `sequence`, `reading`, `readingLabel`, `unit`, `runNo`, `state` `accepted`/`duplicate`, `stateLabel` `Accepted`/`Duplicate`, `recordedAt`, `recordedLabel`); `runs[]` carries `runNo`, `batchCode`, `machine`, `bags`, `filmKg`, `filmGramsPerBag`, `filmNormGramsPerBag`, `tolerancePercent`, `deviationPercent`, `normState` (`flagged`/`in_norm`/`no_norm`/`no_reading`), `normStateLabel`, `waterPulses`, `ecgPulses`, `acceptedEvents`; checks `Check · A accepted + D duplicate = T events` and `Check · F kg × 1000 ÷ B bags = G g/bag`; note `Append-only events · duplicate stream rejected` |
 | `POST /api/v1/tenants/:tenant/telemetry/events` | session + CSRF + `Production.Runs.Write`; body `TelemetryEventRequest { eventId, machine, channel, sequence, reading, runNo, occurredAt? }`; validates fields and the run's machine before queueing a `production.telemetry` `TenantEventEnvelope` to `EVENTS`; returns `202 TelemetryQueuedResponse { queued:true, eventId, machine, channel, sequence }`; malformed `400 Telemetry · unreadable`; validation refusals `422 Telemetry · event required/too long`, `Telemetry · machine required/too long`, `Telemetry · channel invalid`, `Telemetry · sequence invalid`, `Telemetry · reading required/invalid`, `Telemetry · run required/not found`, `Telemetry · machine mismatch`, `Telemetry · occurred invalid`; a repeat returns `202` and the DO records a duplicate rejection instead of a second event |
 | `GET /api/v1/tenants/:tenant/telemetry/connect` | WebSocket upgrade; session + `Production.Runs.Write` (anonymous `401`, rider/owner/QA `403`); each text frame is a `TelemetryEventRequest` JSON and is answered with one `TelemetryIngestResponse { accepted, duplicate, state, stateLabel, error?, eventId, machine, channel, channelLabel, sequence, reading, readingLabel, unit, runNo, filmGramsPerBag, receivedAt }`; a duplicate answers `accepted:false`, `duplicate:true`, `state:"duplicate"`, `error:"Telemetry · duplicate"`; a refusal answers `state:"refused"`, `error` = the refusal state |
-| `GET /api/v1/ops/telemetry` | platform operator session read; aggregates every registered tenant's telemetry rows and run derivations; `PlatformTelemetryResponse { asOf, asOfLabel, acceptedCount, duplicateCount, rows, derivations, checks, note }`; rows carry `tenant` (`tenant:{tenant}`) plus the tenant row fields and order accepted rows before duplicates by channel frame order (`sealer_count`, `film_kg`, `water_pulse`, `ecg_pulse`); `derivations[]` repeats the run summary with `tenant`; check `Check · A accepted + D duplicate = T events`; note `Append-only events · duplicate stream rejected`; no `GH¢`, minor amount or customer field |
+| `GET /api/v1/ops/telemetry` | platform operator session read; aggregates every registered tenant's telemetry rows and run derivations from the R2 snapshots (`ops/telemetry/<tenant>.json`, written by each tenant DO after an ingest — no tenant DO call, CHIGA-D-151); `PlatformTelemetryResponse { asOf, asOfLabel, acceptedCount, duplicateCount, rows, derivations, checks, note }`; rows carry `tenant` (`tenant:{tenant}`) plus the tenant row fields and order accepted rows before duplicates by channel frame order (`sealer_count`, `film_kg`, `water_pulse`, `ecg_pulse`); `derivations[]` repeats the run summary with `tenant`; check `Check · A accepted + D duplicate = T events`; note `Append-only events · duplicate stream rejected`; no `GH¢`, minor amount or customer field |
 | `GET /api/v1/tenants/:tenant/backup/export` | session + one of `Overview.Read`, `Reporting.Ledger.Read`, `Close.DayClose.Read`; returns `TenantExportPackage` format 2, `content-disposition: attachment; filename="{tenant}-export.json"`, all 97 schema-owned tables with columns and string rows, row count and SHA-256 checksum |
 | `POST /api/v1/tenants/:tenant/retention/purge` | session + CSRF + `Configuration.Retention.Write`; `RetentionPurgeResponse` — `409 Retention · not configured` while any class is blank, otherwise `state: "ready"`, `stateLabel: "Ready"`, six class rows with `cutoffDate` (`today − periodMonths`) and `note: "Retention gate · no rows removed"`; no row is deleted |
 | `GET /api/v1/tenants/:tenant/audit/export[?format=json|csv&from=&to=]` | `Reporting.Ledger.Read`; default period `2000-01-01`..today; JSON `AuditExportResponse { exportNo: "AUD-0001", tenant, generatedAt, generatedLabel, from, to, rowCount, checksum, rows }`; `format=csv` returns `text/csv; charset=utf-8` attachment `AUD-0001.csv` with `x-audit-checksum` and `x-audit-rows`; unknown format `422 Audit export · format invalid`; bad period `422 Audit export · period invalid` |
@@ -682,8 +682,17 @@ Three ingestion paths converge on the tenant DO:
    calls `TelemetryStore.Ingest` and answers `201` accepted or `200` for a
    duplicate or refusal (so the queue acks instead of retrying a rejected
    event).
-3. **DO** `GET /internal/telemetry` serves the tenant read to the platform
-   aggregate; `GET /api/v1/ops/telemetry` fans out across the `OPS` registry.
+3. **DO** — after an ingest that was accepted or recorded a duplicate, the
+   tenant DO writes its read (`TelemetryStore.List`) to R2
+   `ops/telemetry/<tenant>.json` (`WriteTelemetrySnapshotAsync`), at most once
+   per `CHIGA_TELEMETRY_SNAPSHOT_SECONDS` (default 60; local `wrangler.jsonc`
+   sets `0` so every ingest writes); the last write time lives in
+   `tenant_meta` `telemetry.snapshot_at` and a failed write never fails the
+   ingest. `GET /api/v1/ops/telemetry` aggregates those snapshots (R2 get per
+   registered tenant) and never opens a tenant DO — the DO fan-out exceeded
+   the Workers Free 10 ms CPU budget (Cloudflare `error code: 1102`, HTTP
+   503) (CHIGA-D-151). A tenant with no snapshot yet contributes no rows
+   until its next ingest.
 
 Channels are fixed: `sealer_count` (unit `bags`, whole bags), `film_kg` (unit
 `kg`, decimal), `water_pulse` and `ecg_pulse` (unit `pulses`, whole counts).
@@ -2897,7 +2906,7 @@ header and tables are unchanged and the compact pieces are not rendered.
   URL and the route reads no shop's branding. After “Open the shop” the
   wizard redirects to `/login?tenant=<new code>&created=1`.
 
-`sw.js` cache name is `chiga-shell-v13`; `scripts/ui-contract.py` checks
+`sw.js` cache name is `chiga-shell-v14`; `scripts/ui-contract.py` checks
 every `tabs` entry is a rail screen of its role and that no role lists more
 than four.
 
@@ -3674,4 +3683,4 @@ a fresh tenant reads a zero report instead of `404` (`CHIGA-D-078`).
 - `GET/POST /tax-breadth/paye` (`period`), `/tax-breadth/corporate` (`year`, `taxRateBps`); `GET /tax-breadth/filings`.
 - `GET/POST /pricing/guardrails`; `GET/POST /pricing/overrides`; `POST /pricing/overrides/:overrideNo/decide`.
 - `GET /reports/cost-trend`, `/reports/route-margin`, `/reports/open-variances`; report documents `profit_and_loss`, `balance_sheet`, `cash_flow` through `/reports/documents/:kind`.
-- Platform: `GET /api/v1/ops/tenants`, `GET/PUT /api/v1/ops/tenants/:tenant`, `POST /api/v1/ops/tenants/:tenant/suspend|resume` (platform session + CSRF).
+- Platform: `GET /api/v1/ops/tenants`, `GET/PUT /api/v1/ops/tenants/:tenant`, `POST /api/v1/ops/tenants/:tenant/suspend|resume`, `POST /api/v1/ops/tenants/:tenant/refresh` (platform session + CSRF; the list and detail read the `ops:tenant:<tenant>` `TenantRegistryRecord` — an unregistered tenant answers `404 Tenant · not found`; `refresh` asks the tenant DO `GET /internal/platform/tenant` and rewrites the record, `502 Tenant · not refreshed` when the read or the KV write fails; `CHIGA-D-151`).

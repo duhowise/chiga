@@ -512,15 +512,36 @@ async function main() {
   const listed = await call(base, '/api/v1/ops/tenants', { session: platform });
   assertEqual(listed.status, 200, 'platform tenant list');
   assert(listed.body.tenants.some((row) => row.tenant === SHOP), 'tenant row missing');
+  // CHIGA-D-151: the platform list and detail read the OPS KV registry record
+  // (`ops:tenant:<tenant>`) — no tenant DO call on a 10 ms Workers Free budget.
+  const detail = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
+  assertEqual(detail.status, 200, 'platform tenant detail');
+  assertEqual(detail.body.tenant, SHOP, 'platform tenant detail id');
+  assertEqual(detail.body.plan, 'standard', 'platform tenant detail plan');
+  assertEqual(detail.body.suspended, false, 'platform tenant detail active');
+  const missingTenant = await call(base, '/api/v1/ops/tenants/no-such-shop', {
+    session: platform,
+  });
+  assertEqual(missingTenant.status, 404, 'platform unknown tenant status');
+  assertEqual(missingTenant.body.error, 'Tenant · not found', 'platform unknown tenant state');
   const edited = await call(base, `/api/v1/ops/tenants/${SHOP}`, {
     method: 'PUT', session: platform, csrf: pcsrf,
     body: { name: 'Payroll Pure Water Ltd', plan: 'pro' },
   });
   assertEqual(edited.status, 200, 'platform tenant edit');
+  const detailEdited = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
+  assertEqual(detailEdited.body.name, 'Payroll Pure Water Ltd', 'platform registry name');
+  assertEqual(detailEdited.body.plan, 'pro', 'platform registry plan');
+  const listedEdited = await call(base, '/api/v1/ops/tenants', { session: platform });
+  const editedRow = (listedEdited.body.tenants ?? []).find((row) => row.tenant === SHOP);
+  assertEqual(editedRow?.name, 'Payroll Pure Water Ltd', 'platform list registry name');
   const suspended = await call(base, `/api/v1/ops/tenants/${SHOP}/suspend`, {
     method: 'POST', session: platform, csrf: pcsrf, body: { reason: 'review' },
   });
   assertEqual(suspended.status, 200, 'platform suspend');
+  const detailSuspended = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
+  assertEqual(detailSuspended.body.suspended, true, 'platform registry suspended');
+  assertEqual(detailSuspended.body.suspendedReason, 'review', 'platform registry reason');
   const refused = await call(base, tenant('/money/accounts'), { session });
   assertEqual(refused.status, 403, 'suspended tenant refusal');
   assertEqual(refused.body.error, 'Tenant · suspended', 'suspended state');
@@ -528,6 +549,22 @@ async function main() {
     method: 'POST', session: platform, csrf: pcsrf, body: {},
   });
   assertEqual(resumed.status, 200, 'platform resume');
+  const detailResumed = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
+  assertEqual(detailResumed.body.suspended, false, 'platform registry resumed');
+  const refreshNoCsrf = await call(base, `/api/v1/ops/tenants/${SHOP}/refresh`, {
+    method: 'POST', session: platform,
+  });
+  assertEqual(refreshNoCsrf.status, 403, 'platform tenant refresh needs csrf');
+  const refreshed = await call(base, `/api/v1/ops/tenants/${SHOP}/refresh`, {
+    method: 'POST', session: platform, csrf: pcsrf,
+  });
+  assertEqual(refreshed.status, 200, 'platform tenant refresh');
+  assertEqual(refreshed.body.name, 'Payroll Pure Water Ltd', 'platform tenant refresh name');
+  const refreshMissing = await call(base, '/api/v1/ops/tenants/no-such-shop/refresh', {
+    method: 'POST', session: platform, csrf: pcsrf,
+  });
+  assertEqual(refreshMissing.status, 404, 'platform unknown tenant refresh status');
+  assertEqual(refreshMissing.body.error, 'Tenant · not found', 'platform unknown refresh state');
   const accountsAfter = await call(base, tenant('/money/accounts'), { session });
   assertEqual(accountsAfter.status, 200, 'resumed tenant read');
 

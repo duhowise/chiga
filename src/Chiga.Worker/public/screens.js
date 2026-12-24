@@ -9257,6 +9257,15 @@
         actions.append(button('Edit tenant', 'btn btn-primary', () => {
             openPlatformTenantEdit(ctx, data, host, feedback, refresh);
         }));
+        const refreshTenant = button('Refresh tenant', 'btn', () => {});
+        refreshTenant.addEventListener('click', actionRunner(refreshTenant, feedback, async () => {
+            await platformApi(`/tenants/${encodeURIComponent(data.tenant)}/refresh`, {
+                method: 'POST',
+                csrf: ctx.platformCsrf,
+            });
+            await refresh();
+        }));
+        actions.append(refreshTenant);
         if (suspended) {
             const reactivate = button('Reactivate tenant', 'btn', () => {});
             reactivate.addEventListener('click', actionRunner(reactivate, feedback, async () => {

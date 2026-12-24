@@ -6596,3 +6596,74 @@ remaining CLI/API until those routes are auth-gated.
 - **Not changed:** `AccessPasswordForgotDelivery` / the code response shape,
   reset code length (6), expiry (15 min) and attempt limit (5), the onboarding
   and email-verify routes, or the mail templates.
+
+## CHIGA-D-151 · Platform telemetry and tenants read R2 snapshots and OPS KV records, not every tenant DO
+
+- **Date:** 2026-12-24
+- **Status:** accepted
+- **Context:** the platform Telemetry screen failed with Cloudflare
+  `error code: 1102` (HTTP 503, `text/plain`, no `x-request-id`). Reproduced
+  from outside: `GET /api/v1/public/onboarding-policy` (one KV read) 0/40
+  failures, `GET /api/v1/tenants/ashaiman/branding` (one DO call) 7/40
+  failures. The account is on Workers Free — 10 ms CPU per invocation for the
+  Worker and for each Durable Object — so any DO-backed route sits on the
+  ceiling. `GET /api/v1/ops/telemetry` fanned out to every registered tenant
+  DO (KV list + N DO fetches + aggregation) and `GET /api/v1/ops/tenants[/:tenant]`
+  asked every DO for its admin row: with a handful of tenants those
+  invocations exceed 10 ms, so the screen could not load. The operator chose
+  to stay on Free.
+- **Decision:**
+  - **Telemetry snapshots in R2.** After an ingest that was accepted or
+    recorded a duplicate (WebSocket frame or the queued
+    `POST /internal/telemetry/events`), the tenant DO writes its own
+    `TelemetryStore.List()` read to R2 `ops/telemetry/<tenant>.json`
+    (`WriteTelemetrySnapshotAsync`), at most once per
+    `CHIGA_TELEMETRY_SNAPSHOT_SECONDS` (default 60; local `wrangler.jsonc`
+    sets 0 so every ingest writes), stamped in `tenant_meta`
+    `telemetry.snapshot_at`; a failed write never fails the ingest. A tenant
+    whose last ingest predates this change contributes no rows until its next
+    ingest.
+  - **`GET /api/v1/ops/telemetry`** aggregates those R2 snapshots (one R2 get
+    per registered tenant) and never opens a tenant DO.
+  - **Tenant registry records in OPS KV.** `ops:tenant:<tenant>` now stores a
+    `TenantRegistryRecord { name, plan, suspended, suspendedReason,
+    suspendedAt, suspendedBy, updatedAt }` JSON, rewritten on onboarding,
+    after every platform edit/suspend/resume, after a backup import and by
+    the new refresh route. `GET /api/v1/ops/tenants` and
+    `GET /api/v1/ops/tenants/:tenant` read the record (legacy `"1"` values
+    read as a fallback row; an unregistered tenant answers
+    `404 Tenant · not found`).
+  - **`POST /api/v1/ops/tenants/:tenant/refresh`** (platform session + CSRF)
+    asks the tenant DO `GET /internal/platform/tenant`, rewrites the registry
+    record and answers the admin row; `502 Tenant · not refreshed` when the
+    DO read or the KV write fails. The tenant detail panel carries a
+    `Refresh tenant` button; `sw.js` cache `chiga-shell-v14`.
+  - Trade-offs: the registry row can lag tenant-side changes until
+    `Refresh tenant` (platform edits, suspend/resume and import refresh it
+    immediately); the telemetry snapshot lags by up to the throttle (60 s in
+    production).
+  - Not changed: the tenant telemetry read/ingest routes, WebSocket/queue
+    ingestion, the DO `GET /internal/telemetry` route (kept), the
+    `ops:tenant:` key prefix, or the remaining platform fan-outs (`Errors`,
+    `Alerts`, `Health`, `Backup` still call tenant DOs and can still hit
+    `1102` on Free — same remedy applies if they are seen failing).
+- **Evidence:** production probes before the change (Workers Free):
+  `GET /api/v1/public/onboarding-policy` (one KV read) 40/40 `200`,
+  `GET /api/v1/tenants/ashaiman/branding` (one DO call) 7/40 `503 error code:
+  1102`; local Release build 29m36s (nwc 1362 s, wasm-opt -Oz 408 s), 0
+  warnings / 0 errors, 45.6 MB wasm; `node scripts/smoke-telemetry.mjs` →
+  `PASS platform telemetry snapshot refreshes on ingest` (EV-0120 queued →
+  `GET /api/v1/ops/telemetry` 200, accepted 5, duplicate 2, rows 7, water
+  pulses 25,050, no DO call); `node scripts/smoke-extensions.mjs` → `PASS
+  login lockout and platform tenant edit/suspend/resume` (list carries the
+  registry row, detail 200 `standard` / not suspended, unknown tenant `404
+  Tenant · not found`, edit → name and plan `pro` in detail and list,
+  suspend → `suspended true` with reason, resume → `suspended false`,
+  refresh without CSRF `403`, refresh `200`, refresh unknown `404`); jsdom
+  39/39 (platform tenant detail: `Refresh tenant` posts to
+  `/api/v1/ops/tenants/ashaiman/refresh` with the platform CSRF; `sw.js`
+  `chiga-shell-v14`); UI contract PASS (296 routes · 72 rails · 53 `SCREENS`
+  · 31 grants · 137 body keys vs 271 `*Request` fields); copy audit `1337
+  state words · 176 refusal literals · 0 findings`; xUnit 195/195;
+  `dotnet format` exit 0; `sh scripts/ci.sh local` 36 gates `ok`, `failed:
+  none`, `local gates green` (17:01:08 → 17:03:22 UTC).

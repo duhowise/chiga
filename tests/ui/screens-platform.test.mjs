@@ -88,6 +88,7 @@ test('platform tenants opens the detail, suspends with a reason and reactivates'
             'GET /api/v1/ops/tenants': () => ({ count: 1, tenants: [current()] }),
             'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
             'GET /api/v1/ops/tenants/ashaiman': () => current(),
+            'POST /api/v1/ops/tenants/ashaiman/refresh': () => current(),
             'POST /api/v1/ops/tenants/ashaiman/suspend': (call) => {
                 suspended = true;
                 reason = call.body.reason;
@@ -117,6 +118,13 @@ test('platform tenants opens the detail, suspends with a reason and reactivates'
     let suspension = panel(node, 'Suspension');
     assert.match(text(suspension), /Suspended reason — Suspended at — Suspended by —/);
     assert.match(text(suspension), /Suspend refuses every shop sign-in · no tenant data is deleted/);
+
+    press(node, 'Refresh tenant');
+    await settle(ui.window);
+    const refreshCall = ui.calls.find((call) => call.path === '/api/v1/ops/tenants/ashaiman/refresh');
+    assert.ok(refreshCall, 'refresh POST missing');
+    assert.equal(refreshCall.method, 'POST');
+    assert.equal(refreshCall.csrf, 'platform-csrf');
 
     const suspendPanel = panel(node, 'Suspend tenant');
     assert.ok(suspendPanel, 'suspend panel missing');

@@ -120,6 +120,19 @@ usual on both.
    workers.dev subdomain before publishing to workers.dev` until one exists
    (account `duhowise` registered `duhowise`, 2026-12-21).
 
+   The same 10 ms budget limits what one invocation may do: a tenant DO call
+   or a fan-out across tenant DOs can tip over it and Cloudflare answers
+   `error code: 1102` (HTTP 503, `text/plain`, no `x-request-id`). Platform
+   views therefore do not fan out to tenant DOs (`CHIGA-D-151`):
+   `GET /api/v1/ops/telemetry` aggregates the R2 snapshots each tenant DO
+   writes at `ops/telemetry/<tenant>.json` after an ingest (throttled by
+   `CHIGA_TELEMETRY_SNAPSHOT_SECONDS`, default 60 s, local 0), and
+   `GET /api/v1/ops/tenants[/:tenant]` reads the `ops:tenant:<tenant>`
+   `TenantRegistryRecord` in `OPS` KV — press `Refresh tenant` (or
+   `POST /api/v1/ops/tenants/:tenant/refresh`) to pull the admin row from the
+   DO again. The `Errors`, `Alerts`, `Health` and `Backup` platform views
+   still call tenant DOs and can still answer `1102` on Free.
+
 ## Provisioning (first deploy)
 
 The deploy workflow provisions the account resources itself — nothing has to
@@ -382,7 +395,11 @@ last follow-up (the screen label becomes `Shops` in BO-02, CHIGA-D-144).
   the documented resolution action.
 - Telemetry: `GET /api/v1/ops/telemetry` and per-tenant telemetry expose
   accepted/duplicate counts and derivations; no money or customer token is
-  emitted by alerts or telemetry.
+  emitted by alerts or telemetry. The platform read aggregates the tenant
+  snapshot `ops/telemetry/<tenant>.json` in the backups bucket (written by the
+  tenant DO after an ingest, `CHIGA_TELEMETRY_SNAPSHOT_SECONDS`, default 60 s)
+  — a tenant that has never ingested since `CHIGA-D-151` shows no rows there
+  until its next event.
 - Backup: `/api/v1/ops/backup` shows the last package label, restore label and
   identity checks. Escalate when a tenant row is `blocked`, when `backup_stale`
   or `sweep_missed` appears on `GET /api/v1/ops/alerts`, or when the cron

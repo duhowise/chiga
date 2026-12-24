@@ -18,6 +18,9 @@ public sealed class TenantDurableObject : DurableObjectBase
     private const string PassportBinding = "PASSPORTS";
     private const string EventQueue = "EVENTS";
     private const string TelemetryKind = "production.telemetry";
+    private const string TelemetrySnapshotMetaKey = "telemetry.snapshot_at";
+    private const string TelemetrySnapshotVar = "CHIGA_TELEMETRY_SNAPSHOT_SECONDS";
+    private const int TelemetrySnapshotDefaultSeconds = 60;
     private const string SessionCookieName = "__Host-chiga_session";
     private const string CsrfHeaderName = "X-CSRF-Token";
 
@@ -818,7 +821,7 @@ public sealed class TenantDurableObject : DurableObjectBase
         return CfResponse.NotFound();
     }
 
-    public override Task WebSocketMessageAsync(CfWebSocket webSocket, string? text, byte[]? bytes)
+    public override async Task WebSocketMessageAsync(CfWebSocket webSocket, string? text, byte[]? bytes)
     {
         if (text is not null)
         {
@@ -828,6 +831,10 @@ public sealed class TenantDurableObject : DurableObjectBase
                 webSocket.Send(JsonSerializer.Serialize(
                     reply,
                     TelemetryJsonContext.Default.TelemetryIngestResponse));
+                if (reply.Accepted || reply.Duplicate)
+                {
+                    await WriteTelemetrySnapshotAsync();
+                }
             }
             else
             {
@@ -838,7 +845,6 @@ public sealed class TenantDurableObject : DurableObjectBase
         {
             webSocket.Send(bytes);
         }
-        return Task.CompletedTask;
     }
 
     private bool IsTelemetrySocket(CfWebSocket webSocket, string text)
@@ -897,6 +903,10 @@ public sealed class TenantDurableObject : DurableObjectBase
         try
         {
             var result = Telemetry.Ingest(payload, TelemetryStore.IntakeActor);
+            if (result.Accepted || result.Duplicate)
+            {
+                await WriteTelemetrySnapshotAsync();
+            }
             return CfResponse.Json(
                 result,
                 TelemetryJsonContext.Default.TelemetryIngestResponse,
@@ -908,6 +918,70 @@ public sealed class TenantDurableObject : DurableObjectBase
                 TelemetryIngestResponse.Refused(refused.State),
                 TelemetryJsonContext.Default.TelemetryIngestResponse);
         }
+    }
+
+    /// <summary>
+    /// Refreshes the platform telemetry snapshot (CHIGA-D-151): the platform
+    /// read aggregates R2 `ops/telemetry/&lt;tenant&gt;.json` instead of calling
+    /// every tenant DO, which exceeds the Workers Free 10 ms CPU budget. The
+    /// write runs after an ingest that changed the store, at most once per
+    /// interval (CHIGA_TELEMETRY_SNAPSHOT_SECONDS, default 60; local 0 writes
+    /// every ingest), and never fails the ingest.
+    /// </summary>
+    private async Task WriteTelemetrySnapshotAsync()
+    {
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var interval = TelemetrySnapshotIntervalSeconds();
+            if (interval > 0
+                && DateTimeOffset.TryParse(
+                    Store.GetMeta(TelemetrySnapshotMetaKey),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out var last)
+                && now - last < TimeSpan.FromSeconds(interval))
+            {
+                return;
+            }
+            var snapshot = Telemetry.List();
+            var json = JsonSerializer.Serialize(
+                snapshot,
+                TelemetryJsonContext.Default.TelemetryResponse);
+            using var bucket = Env.GetBucket(BackupBinding);
+            await bucket.PutAsync(
+                "ops/telemetry/" + TenantId.ToLowerInvariant() + ".json",
+                json,
+                new CfR2PutOptions
+                {
+                    ContentType = "application/json",
+                    CustomMetadata = new Dictionary<string, string>
+                    {
+                        ["tenant"] = TenantId,
+                    },
+                });
+            Store.PutMeta(
+                TelemetrySnapshotMetaKey,
+                now.ToString("O", CultureInfo.InvariantCulture));
+        }
+        catch
+        {
+            // The snapshot is a platform diagnostic; a failed write never fails
+            // the ingest.
+        }
+    }
+
+    private int TelemetrySnapshotIntervalSeconds()
+    {
+        var raw = Env.TryGetVar(TelemetrySnapshotVar);
+        return int.TryParse(
+            raw,
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out var seconds)
+            && seconds >= 0
+            ? seconds
+            : TelemetrySnapshotDefaultSeconds;
     }
 
     private async Task<CfResponse> HandleTelemetryAsync(CfRequest request, string subPath)

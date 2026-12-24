@@ -779,6 +779,39 @@ async function main() {
   }
   console.log('PASS platform telemetry rows, derivation and no ledger field');
 
+  // CHIGA-D-151: the platform read aggregates the R2 snapshot each tenant DO
+  // writes after an ingest — no DO fan-out. One more accepted event must show
+  // up in the platform read without the platform route opening the DO.
+  const snapshotIngest = await call(base, telemetryRoute('/events'), {
+    method: 'POST',
+    session: supervisor,
+    csrf: supervisor.csrf,
+    body: {
+      eventId: 'EV-0120',
+      machine: 'M-01',
+      channel: 'water_pulse',
+      sequence: 120,
+      reading: 12600,
+      runNo: 'R-0411',
+    },
+  });
+  assertEqual(snapshotIngest.status, 202, 'snapshot enqueue status');
+  let snapshotRead = null;
+  const snapshotDeadline = Date.now() + 30000;
+  while (Date.now() < snapshotDeadline) {
+    snapshotRead = await call(base, '/api/v1/ops/telemetry', { session: platform });
+    if (snapshotRead.status === 200 && snapshotRead.body.acceptedCount === 5) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assertEqual(snapshotRead.status, 200, 'platform snapshot read status');
+  assertEqual(snapshotRead.body.acceptedCount, 5, 'platform snapshot accepted after ingest');
+  assertEqual(snapshotRead.body.duplicateCount, 2, 'platform snapshot duplicates');
+  assertEqual(snapshotRead.body.rows.length, 7, 'platform snapshot rows');
+  assertEqual(snapshotRead.body.derivations[0].waterPulses, 25050, 'platform snapshot pulses');
+  console.log('PASS platform telemetry snapshot refreshes on ingest');
+
   const tenantHealth = await call(base, tenantRoute('/health'));
   assertEqual(tenantHealth.status, 200, 'tenant health status');
   assertEqual(tenantHealth.body.schema.applied, 29, 'tenant health schema applied');
