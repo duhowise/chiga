@@ -216,6 +216,14 @@ public sealed class SetupStore
 
         var tenant = new TenantStore(_db, TenantId, _clock);
         tenant.PutMeta("name", plan.ShopName);
+        // CHIGA-D-156 (BO-02): the register reads the opened date and the
+        // owner from the registry; the tenant meta is their source of truth.
+        tenant.PutMeta("tenant.created_at", now);
+        tenant.PutMeta("tenant.owner.user_id", owner.Id.ToString(CultureInfo.InvariantCulture));
+        tenant.PutMeta("tenant.owner.name", ownerName);
+        tenant.PutMeta("tenant.owner.email", plan.OwnerEmail);
+        tenant.PutMeta("tenant.lifecycle", TenantLifecycle.Active);
+        tenant.PutMeta("tenant.lifecycle.since", now);
 
         _db.Exec(
             "INSERT INTO configuration_product_lines(" +

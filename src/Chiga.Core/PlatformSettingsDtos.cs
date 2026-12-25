@@ -49,12 +49,16 @@ public sealed record PlatformSettingsResponse(
 // Named platform operators (CHIGA-D-138). The credential is the browser
 // prehash, stored behind one salted SHA-256 like a shop prehash row; the
 // password itself never reaches the worker.
+//
+// CHIGA-D-156 (BO-01): the record carries a role — support, billing, engineer
+// or owner (design §5.1). Operators saved before roles existed read as owner.
 public sealed class PlatformOperatorRecord
 {
     public string Login { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Hash { get; set; } = string.Empty;
     public bool Active { get; set; } = true;
+    public string Role { get; set; } = PlatformRoles.Owner;
     public string CreatedAt { get; set; } = string.Empty;
     public string UpdatedAt { get; set; } = string.Empty;
     public string UpdatedBy { get; set; } = string.Empty;
@@ -66,11 +70,13 @@ public sealed class PlatformOperatorRequest
     public string? Name { get; set; }
     public string? Prehash { get; set; }
     public bool? Active { get; set; }
+    public string? Role { get; set; }
 }
 
 public sealed record PlatformOperatorRow(
     string Login,
     string Name,
+    string Role,
     bool Active,
     string CreatedAt,
     string UpdatedAt,

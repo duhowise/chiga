@@ -23,6 +23,7 @@ public sealed class PlatformSignInRequest
 public sealed record PlatformSessionResponse(
     string Login,
     string Name,
+    string Role,
     string CsrfToken,
     string ExpiresAt);
 
@@ -30,7 +31,8 @@ public sealed record PlatformSessionRecord(
     string Login,
     string Name,
     string CsrfToken,
-    string ExpiresAt);
+    string ExpiresAt,
+    string Role = PlatformRoles.Owner);
 
 public sealed record PlatformTenantRow(
     string Tenant,
@@ -40,7 +42,17 @@ public sealed record PlatformTenantRow(
     string? SuspendedReason,
     string? SuspendedAt,
     string? SuspendedBy,
-    string UpdatedAt);
+    string UpdatedAt,
+    string Lifecycle,
+    string LifecycleLabel,
+    string LifecycleSince,
+    string LifecycleReason,
+    string LifecycleInvoice,
+    string GraceEndsOn,
+    string CloseOn,
+    string CreatedAt,
+    string OwnerName,
+    string OwnerEmail);
 
 public sealed record PlatformTenantListResponse(
     int Count,
@@ -74,6 +86,15 @@ public sealed class TenantRegistryRecord
     public string UpdatedAt { get; set; } = string.Empty;
     public string UpdatedBy { get; set; } = string.Empty;
     public string? PendingSync { get; set; }
+    public string Lifecycle { get; set; } = string.Empty;
+    public string LifecycleSince { get; set; } = string.Empty;
+    public string LifecycleReason { get; set; } = string.Empty;
+    public string LifecycleInvoice { get; set; } = string.Empty;
+    public string GraceEndsOn { get; set; } = string.Empty;
+    public string CloseOn { get; set; } = string.Empty;
+    public string CreatedAt { get; set; } = string.Empty;
+    public string OwnerName { get; set; } = string.Empty;
+    public string OwnerEmail { get; set; } = string.Empty;
 }
 
 public sealed class ClientErrorRequest
@@ -151,6 +172,8 @@ public sealed class Worker : WorkerEntrypoint
     private const string PlatformLoginVar = "PLATFORM_OPERATOR_LOGIN";
     private const string PlatformPasswordVar = "PLATFORM_OPERATOR_PASSWORD";
     private const string PlatformNameVar = "PLATFORM_OPERATOR_NAME";
+    private const string PlatformBinding = "PLATFORM";
+    private const string PlatformObjectName = "platform";
     private const string CsrfHeaderName = "x-csrf-token";
     private const string RequestIdHeader = "x-request-id";
     private const int ClientErrorRateLimit = 60;
@@ -164,10 +187,11 @@ public sealed class Worker : WorkerEntrypoint
             new WorkerHealth("ok", "chiga-worker"),
             WorkerJsonContext.Default.WorkerHealth))
         .Get("/api/v1/tenants/:tenant/health", ctx => ForwardToTenantAsync(ctx))
-        .Post("/api/v1/tenants/:tenant/backup", ctx => GuardedOpsAsync(ctx, () => ForwardToTenantAsync(ctx), requireCsrf: true))
+        .Get("/api/v1/tenants/:tenant/status", ctx => ForwardToTenantAsync(ctx))
+        .Post("/api/v1/tenants/:tenant/backup", ctx => GuardedOpsAsync(ctx, () => ForwardToTenantAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Backup, auditAction: "backup.create"))
         .Get("/api/v1/tenants/:tenant/backup/export", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/retention/purge", ctx => ForwardToTenantAsync(ctx))
-        .Post("/api/v1/tenants/:tenant/restore", ctx => GuardedOpsAsync(ctx, () => ForwardToTenantAsync(ctx), requireCsrf: true))
+        .Post("/api/v1/tenants/:tenant/restore", ctx => GuardedOpsAsync(ctx, () => ForwardToTenantAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Backup, auditAction: "backup.restore"))
         .Get("/api/v1/tenants/:tenant/opening", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/opening/customer-debt", ctx => ForwardToTenantAsync(ctx))
         .Post("/api/v1/tenants/:tenant/opening/supplier-balance", ctx => ForwardToTenantAsync(ctx))
@@ -244,32 +268,40 @@ public sealed class Worker : WorkerEntrypoint
         .Post("/api/v1/ops/sessions", ctx => PlatformSignInAsync(ctx))
         .Get("/api/v1/ops/session", ctx => PlatformSessionAsync(ctx))
         .Post("/api/v1/ops/sign-out", ctx => PlatformSignOutAsync(ctx))
-        .Post("/api/v1/ops/sessions/sign-out-all", ctx => GuardedOpsAsync(ctx, () => PlatformSignOutAllAsync(ctx), requireCsrf: true))
-        .Get("/api/v1/ops/settings", ctx => GuardedOpsAsync(ctx, () => ServeOpsSettingsAsync(ctx)))
-        .Put("/api/v1/ops/settings", ctx => GuardedOpsAsync(ctx, () => SaveOpsSettingsAsync(ctx), requireCsrf: true))
-        .Get("/api/v1/ops/operators", ctx => GuardedOpsAsync(ctx, () => ServeOpsOperatorsAsync(ctx)))
-        .Post("/api/v1/ops/operators", ctx => GuardedOpsAsync(ctx, () => CreateOpsOperatorAsync(ctx), requireCsrf: true))
-        .Put("/api/v1/ops/operators/:login", ctx => GuardedOpsAsync(ctx, () => UpdateOpsOperatorAsync(ctx), requireCsrf: true))
-        .Get("/api/v1/ops/health", ctx => GuardedOpsAsync(ctx, () => ServeOpsHealthAsync(ctx)))
-        .Get("/api/v1/ops/alerts", ctx => GuardedOpsAsync(ctx, () => ServeOpsAlertsAsync(ctx)))
-        .Get("/api/v1/ops/errors", ctx => GuardedOpsAsync(ctx, () => ServeOpsErrorsAsync(ctx)))
-        .Get("/api/v1/ops/telemetry", ctx => GuardedOpsAsync(ctx, () => ServeOpsTelemetryAsync(ctx)))
-        .Get("/api/v1/ops/backup", ctx => GuardedOpsAsync(ctx, () => ServeOpsBackupAsync(ctx)))
-        .Get("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => ServeOpsMailAsync(ctx)))
-        .Put("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => SaveOpsMailAsync(ctx), requireCsrf: true))
-        .Delete("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => ClearOpsMailAsync(ctx), requireCsrf: true))
-        .Post("/api/v1/ops/mail/test", ctx => GuardedOpsAsync(ctx, () => ServeOpsMailTestAsync(ctx), requireCsrf: true))
-        .Get("/api/v1/ops/signup-attempts", ctx => GuardedOpsAsync(ctx, () => ServeOpsSignupAttemptsAsync(ctx)))
-        .Post("/api/v1/ops/signup-attempts/:id/follow-up", ctx => GuardedOpsAsync(ctx, () => SendOpsSignupFollowUpAsync(ctx), requireCsrf: true))
-        .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx)))
-        .Post("/api/v1/ops/tenants/refresh-all", ctx => GuardedOpsAsync(ctx, () => PlatformTenantRefreshAllAsync(ctx), requireCsrf: true))
-        .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx)))
-        .Post("/api/v1/ops/tenants/:tenant/refresh", ctx => GuardedOpsAsync(ctx, () => PlatformTenantRefreshAsync(ctx), requireCsrf: true))
-        .Get("/api/v1/ops/tenants/:tenant/verification", ctx => GuardedOpsAsync(ctx, () => ServeOpsVerificationAsync(ctx)))
-        .Post("/api/v1/ops/tenants/:tenant/suspend", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "suspend"), requireCsrf: true))
-        .Post("/api/v1/ops/tenants/:tenant/resume", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "resume"), requireCsrf: true))
-        .Put("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx, "edit"), requireCsrf: true))
-        .Post("/api/v1/ops/backup/:tenant/import", ctx => GuardedOpsAsync(ctx, () => ImportTenantAsync(ctx), requireCsrf: true))
+        .Post("/api/v1/ops/sessions/sign-out-all", ctx => GuardedOpsAsync(ctx, () => PlatformSignOutAllAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.SettingsWrite, auditAction: "operator.sign-out-all"))
+        .Get("/api/v1/ops/settings", ctx => GuardedOpsAsync(ctx, () => ServeOpsSettingsAsync(ctx), capability: PlatformCapabilities.SettingsRead))
+        .Put("/api/v1/ops/settings", ctx => GuardedOpsAsync(ctx, () => SaveOpsSettingsAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.SettingsWrite, auditAction: "settings.save"))
+        .Get("/api/v1/ops/operators", ctx => GuardedOpsAsync(ctx, () => ServeOpsOperatorsAsync(ctx), capability: PlatformCapabilities.Operators))
+        .Post("/api/v1/ops/operators", ctx => GuardedOpsAsync(ctx, () => CreateOpsOperatorAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Operators, auditAction: "operator.create"))
+        .Put("/api/v1/ops/operators/:login", ctx => GuardedOpsAsync(ctx, () => UpdateOpsOperatorAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Operators, auditAction: "operator.update"))
+        .Get("/api/v1/ops/health", ctx => GuardedOpsAsync(ctx, () => ServeOpsHealthAsync(ctx), capability: PlatformCapabilities.HealthRead))
+        .Get("/api/v1/ops/alerts", ctx => GuardedOpsAsync(ctx, () => ServeOpsAlertsAsync(ctx), capability: PlatformCapabilities.HealthRead))
+        .Get("/api/v1/ops/errors", ctx => GuardedOpsAsync(ctx, () => ServeOpsErrorsAsync(ctx), capability: PlatformCapabilities.HealthRead))
+        .Get("/api/v1/ops/telemetry", ctx => GuardedOpsAsync(ctx, () => ServeOpsTelemetryAsync(ctx), capability: PlatformCapabilities.HealthRead))
+        .Get("/api/v1/ops/backup", ctx => GuardedOpsAsync(ctx, () => ServeOpsBackupAsync(ctx), capability: PlatformCapabilities.Backup))
+        .Get("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => ServeOpsMailAsync(ctx), capability: PlatformCapabilities.Mail))
+        .Put("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => SaveOpsMailAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Mail, auditAction: "mail.save"))
+        .Delete("/api/v1/ops/mail", ctx => GuardedOpsAsync(ctx, () => ClearOpsMailAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Mail, auditAction: "mail.clear"))
+        .Post("/api/v1/ops/mail/test", ctx => GuardedOpsAsync(ctx, () => ServeOpsMailTestAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Mail, auditAction: "mail.test"))
+        .Get("/api/v1/ops/signup-attempts", ctx => GuardedOpsAsync(ctx, () => ServeOpsSignupAttemptsAsync(ctx), capability: PlatformCapabilities.OnboardingRead))
+        .Post("/api/v1/ops/signup-attempts/:id/follow-up", ctx => GuardedOpsAsync(ctx, () => SendOpsSignupFollowUpAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.OnboardingWrite, auditAction: "setup.follow-up"))
+        .Get("/api/v1/ops/approvals", ctx => GuardedOpsAsync(ctx, () => PlatformApprovalsAsync(ctx)))
+        .Post("/api/v1/ops/approvals", ctx => GuardedOpsAsync(ctx, () => CreatePlatformApprovalAsync(ctx), requireCsrf: true, auditAction: "approval.request"))
+        .Post("/api/v1/ops/approvals/:approvalNo/decide", ctx => GuardedOpsAsync(ctx, () => DecidePlatformApprovalAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.ApprovalsDecide, auditAction: "approval.decide"))
+        .Get("/api/v1/ops/audit", ctx => GuardedOpsAsync(ctx, () => PlatformAuditAsync(ctx), capability: PlatformCapabilities.AuditRead))
+        .Get("/api/v1/ops/tenants", ctx => GuardedOpsAsync(ctx, () => PlatformTenantListAsync(ctx), capability: PlatformCapabilities.TenantsRead))
+        .Post("/api/v1/ops/tenants/refresh-all", ctx => GuardedOpsAsync(ctx, () => PlatformTenantRefreshAllAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.TenantsWrite, auditAction: "tenant.refresh-all"))
+        .Get("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantGetAsync(ctx), capability: PlatformCapabilities.TenantsRead))
+        .Post("/api/v1/ops/tenants/:tenant/refresh", ctx => GuardedOpsAsync(ctx, () => PlatformTenantRefreshAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.TenantsWrite, auditAction: "tenant.refresh"))
+        .Get("/api/v1/ops/tenants/:tenant/verification", ctx => GuardedOpsAsync(ctx, () => ServeOpsVerificationAsync(ctx), capability: PlatformCapabilities.HealthRead))
+        .Post("/api/v1/ops/tenants/:tenant/grace", ctx => GuardedOpsAsync(ctx, () => PlatformTenantLifecycleAsync(ctx, "grace"), requireCsrf: true, capability: PlatformCapabilities.TenantsWrite, auditAction: "tenant.grace"))
+        .Post("/api/v1/ops/tenants/:tenant/restrict", ctx => GuardedOpsAsync(ctx, () => PlatformTenantLifecycleAsync(ctx, "restrict"), requireCsrf: true, capability: PlatformCapabilities.TenantsWrite, auditAction: "tenant.restrict"))
+        .Post("/api/v1/ops/tenants/:tenant/suspend", ctx => GuardedOpsAsync(ctx, () => PlatformTenantLifecycleAsync(ctx, "suspend"), requireCsrf: true, capability: PlatformCapabilities.LifecycleOwner, auditAction: "tenant.suspend"))
+        .Post("/api/v1/ops/tenants/:tenant/resume", ctx => GuardedOpsAsync(ctx, () => PlatformTenantLifecycleAsync(ctx, "resume"), requireCsrf: true, capability: PlatformCapabilities.LifecycleOwner, auditAction: "tenant.resume"))
+        .Post("/api/v1/ops/tenants/:tenant/cancel", ctx => GuardedOpsAsync(ctx, () => PlatformTenantLifecycleAsync(ctx, "cancel"), requireCsrf: true, capability: PlatformCapabilities.LifecycleOwner, auditAction: "tenant.cancel"))
+        .Post("/api/v1/ops/tenants/:tenant/close", ctx => GuardedOpsAsync(ctx, () => PlatformTenantLifecycleAsync(ctx, "close"), requireCsrf: true, capability: PlatformCapabilities.LifecycleOwner, auditAction: "tenant.close"))
+        .Put("/api/v1/ops/tenants/:tenant", ctx => GuardedOpsAsync(ctx, () => PlatformTenantUpdateAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.TenantsWrite, auditAction: "tenant.edit"))
+        .Post("/api/v1/ops/backup/:tenant/import", ctx => GuardedOpsAsync(ctx, () => ImportTenantAsync(ctx), requireCsrf: true, capability: PlatformCapabilities.Backup, auditAction: "backup.import"))
         .Get("/api/v1/tenants/:tenant/ops/alerts", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/configuration/settings", ctx => ForwardToTenantAsync(ctx))
         .Get("/api/v1/tenants/:tenant/configuration/settings/:key", ctx => ForwardToTenantAsync(ctx))
@@ -1338,6 +1370,7 @@ public sealed class Worker : WorkerEntrypoint
             .Select(record => new PlatformOperatorRow(
                 record.Login,
                 record.Name,
+                PlatformRoles.Normalize(record.Role),
                 record.Active,
                 record.CreatedAt,
                 record.UpdatedAt,
@@ -1390,6 +1423,16 @@ public sealed class Worker : WorkerEntrypoint
         {
             return PlatformRefuse(409, "Operator · exists");
         }
+        var role = PlatformRoles.Owner;
+        if (!string.IsNullOrWhiteSpace(payload?.Role))
+        {
+            var requestedRole = payload!.Role!.Trim().ToLowerInvariant();
+            if (!PlatformRoles.IsRole(requestedRole))
+            {
+                return PlatformRefuse(422, "Operator · role invalid");
+            }
+            role = requestedRole;
+        }
         var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
         var record = new PlatformOperatorRecord
         {
@@ -1397,6 +1440,7 @@ public sealed class Worker : WorkerEntrypoint
             Name = name,
             Hash = AccessCrypto.HashPrehash(prehash),
             Active = true,
+            Role = role,
             CreatedAt = now,
             UpdatedAt = now,
             UpdatedBy = session.Login,
@@ -1415,6 +1459,7 @@ public sealed class Worker : WorkerEntrypoint
         var row = new PlatformOperatorRow(
             record.Login,
             record.Name,
+            PlatformRoles.Normalize(record.Role),
             record.Active,
             record.CreatedAt,
             record.UpdatedAt,
@@ -1467,17 +1512,57 @@ public sealed class Worker : WorkerEntrypoint
             record.Hash = AccessCrypto.HashPrehash(prehash);
             revoke = true;
         }
+        if (payload?.Role is not null)
+        {
+            var requestedRole = payload.Role.Trim().ToLowerInvariant();
+            if (!PlatformRoles.IsRole(requestedRole))
+            {
+                return PlatformRefuse(422, "Operator · role invalid");
+            }
+            var previousRole = PlatformRoles.Normalize(record.Role);
+            if (!string.Equals(previousRole, requestedRole, StringComparison.Ordinal))
+            {
+                if (string.Equals(previousRole, PlatformRoles.Owner, StringComparison.Ordinal) && record.Active)
+                {
+                    var others = (await ListPlatformOperatorRecordsAsync(ctx.Env))
+                        .Where(item => item.Active
+                            && !string.Equals(item.Login, record.Login, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    var envOperator = !string.IsNullOrWhiteSpace(ctx.Env.TryGetVar(PlatformLoginVar));
+                    if (!others.Any(item => string.Equals(
+                            PlatformRoles.Normalize(item.Role), PlatformRoles.Owner, StringComparison.Ordinal))
+                        && !envOperator)
+                    {
+                        return PlatformRefuse(422, "Operator · last owner");
+                    }
+                }
+                record.Role = requestedRole;
+                revoke = true;
+            }
+            else
+            {
+                record.Role = requestedRole;
+            }
+        }
         if (payload?.Active is not null && payload.Active.Value != record.Active)
         {
             if (!payload.Active.Value)
             {
-                var remaining = (await ListPlatformOperatorRecordsAsync(ctx.Env))
-                    .Count(item => item.Active
-                        && !string.Equals(item.Login, record.Login, StringComparison.OrdinalIgnoreCase));
+                var others = (await ListPlatformOperatorRecordsAsync(ctx.Env))
+                    .Where(item => item.Active
+                        && !string.Equals(item.Login, record.Login, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
                 var envOperator = !string.IsNullOrWhiteSpace(ctx.Env.TryGetVar(PlatformLoginVar));
-                if (remaining == 0 && !envOperator)
+                if (others.Count == 0 && !envOperator)
                 {
                     return PlatformRefuse(422, "Operator · last one");
+                }
+                if (string.Equals(PlatformRoles.Normalize(record.Role), PlatformRoles.Owner, StringComparison.Ordinal)
+                    && !others.Any(item => string.Equals(
+                        PlatformRoles.Normalize(item.Role), PlatformRoles.Owner, StringComparison.Ordinal))
+                    && !envOperator)
+                {
+                    return PlatformRefuse(422, "Operator · last owner");
                 }
                 revoke = true;
             }
@@ -1503,6 +1588,7 @@ public sealed class Worker : WorkerEntrypoint
         var row = new PlatformOperatorRow(
             record.Login,
             record.Name,
+            PlatformRoles.Normalize(record.Role),
             record.Active,
             record.CreatedAt,
             record.UpdatedAt,
@@ -1704,11 +1790,21 @@ public sealed class Worker : WorkerEntrypoint
         var response = await stub.FetchAsync(internalRequest);
         if (response.Status == 201)
         {
+            var openedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            var ownerName = string.Join(
+                " ",
+                new[] { plan.OwnerFirstName, plan.OwnerLastName }
+                    .Where(part => !string.IsNullOrWhiteSpace(part)));
             await RegisterTenantAsync(ctx.Env, plan.ShopCode, new TenantRegistryRecord
             {
                 Name = plan.ShopName,
                 Plan = "standard",
-                UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                UpdatedAt = openedAt,
+                Lifecycle = TenantLifecycle.Active,
+                LifecycleSince = openedAt,
+                CreatedAt = openedAt,
+                OwnerName = ownerName,
+                OwnerEmail = plan.OwnerEmail,
             });
             await ClearSignupAttemptAsync(ctx.Env, plan.OwnerEmail);
             var defaultPlan = settings.DefaultPlan.Trim();
@@ -2393,18 +2489,55 @@ public sealed class Worker : WorkerEntrypoint
             SuspendedBy = admin.SuspendedBy,
             UpdatedAt = admin.UpdatedAt,
             UpdatedBy = updatedBy,
+            Lifecycle = admin.Lifecycle,
+            LifecycleSince = admin.LifecycleSince,
+            LifecycleReason = admin.LifecycleReason,
+            LifecycleInvoice = admin.LifecycleInvoice,
+            GraceEndsOn = admin.GraceEndsOn,
+            CloseOn = admin.CloseOn,
+            CreatedAt = admin.CreatedAt,
+            OwnerName = admin.OwnerName,
+            OwnerEmail = admin.OwnerEmail,
         };
 
+    // The registry record is the platform's read model; rows saved before
+    // CHIGA-D-156 have no lifecycle and read from the suspension flag.
+    private static string RegistryLifecycle(TenantRegistryRecord? record)
+    {
+        if (record is null)
+        {
+            return TenantLifecycle.Active;
+        }
+        if (!string.IsNullOrWhiteSpace(record.Lifecycle))
+        {
+            return TenantLifecycle.Normalize(record.Lifecycle);
+        }
+        return record.Suspended ? TenantLifecycle.Suspended : TenantLifecycle.Active;
+    }
+
     private static TenantAdminResponse ToAdminResponse(string tenant, TenantRegistryRecord? record)
-        => new(
+    {
+        var lifecycle = RegistryLifecycle(record);
+        return new TenantAdminResponse(
             tenant,
             string.IsNullOrWhiteSpace(record?.Name) ? tenant : record!.Name,
             string.IsNullOrWhiteSpace(record?.Plan) ? "standard" : record!.Plan,
-            record?.Suspended ?? false,
+            string.Equals(lifecycle, TenantLifecycle.Suspended, StringComparison.Ordinal),
             record?.SuspendedReason,
             record?.SuspendedAt,
             record?.SuspendedBy,
-            record?.UpdatedAt ?? string.Empty);
+            record?.UpdatedAt ?? string.Empty,
+            lifecycle,
+            TenantLifecycle.Label(lifecycle),
+            record?.LifecycleSince ?? string.Empty,
+            record?.LifecycleReason ?? string.Empty,
+            record?.LifecycleInvoice ?? string.Empty,
+            record?.GraceEndsOn ?? string.Empty,
+            record?.CloseOn ?? string.Empty,
+            record?.CreatedAt ?? string.Empty,
+            record?.OwnerName ?? string.Empty,
+            record?.OwnerEmail ?? string.Empty);
+    }
 
     private static PlatformTenantRow ToTenantRow(string tenant, TenantRegistryRecord? record)
     {
@@ -2417,7 +2550,17 @@ public sealed class Worker : WorkerEntrypoint
             admin.SuspendedReason,
             admin.SuspendedAt,
             admin.SuspendedBy,
-            admin.UpdatedAt);
+            admin.UpdatedAt,
+            admin.Lifecycle,
+            admin.LifecycleLabel,
+            admin.LifecycleSince,
+            admin.LifecycleReason,
+            admin.LifecycleInvoice,
+            admin.GraceEndsOn,
+            admin.CloseOn,
+            admin.CreatedAt,
+            admin.OwnerName,
+            admin.OwnerEmail);
     }
 
     private static async Task<bool> RegisterTenantAsync(CfEnv env, string tenant, TenantRegistryRecord record)
@@ -2515,6 +2658,15 @@ public sealed class Worker : WorkerEntrypoint
             SuspendedReason = record?.SuspendedReason,
             SuspendedAt = record?.SuspendedAt,
             SuspendedBy = record?.SuspendedBy,
+            Lifecycle = record?.Lifecycle ?? string.Empty,
+            LifecycleSince = record?.LifecycleSince ?? string.Empty,
+            LifecycleReason = record?.LifecycleReason ?? string.Empty,
+            LifecycleInvoice = record?.LifecycleInvoice ?? string.Empty,
+            GraceEndsOn = record?.GraceEndsOn ?? string.Empty,
+            CloseOn = record?.CloseOn ?? string.Empty,
+            CreatedAt = record?.CreatedAt ?? string.Empty,
+            OwnerName = record?.OwnerName ?? string.Empty,
+            OwnerEmail = record?.OwnerEmail ?? string.Empty,
         };
         var pending = ParsePendingSync(record?.PendingSync);
         if (payload.Name is not null)
@@ -3011,14 +3163,146 @@ public sealed class Worker : WorkerEntrypoint
     private static async Task<CfResponse> GuardedOpsAsync(
         CfRouteContext ctx,
         Func<Task<CfResponse>> handler,
-        bool requireCsrf = false)
+        bool requireCsrf = false,
+        string? capability = null,
+        string? auditAction = null)
     {
-        var (_, refused) = await RequirePlatformAsync(ctx, requireCsrf);
-        if (refused is not null)
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf);
+        if (refused is not null || session is null)
         {
-            return refused;
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
         }
-        return await handler();
+        if (!PlatformRoles.IsCapable(session.Role, capability))
+        {
+            return PlatformRefuse(403, "Access · not permitted");
+        }
+        var response = await handler();
+        if (response.Status < 400 && IsWorkerMutation(ctx.Request.Method))
+        {
+            // Every successful platform mutation leaves one row in the
+            // platform audit ledger (design §7.4). The write is best effort:
+            // a ledger hiccup never turns a completed action into an error.
+            var action = string.IsNullOrWhiteSpace(auditAction)
+                ? ctx.Request.Method.ToUpperInvariant() + " " + ctx.Request.Path
+                : auditAction!;
+            await AppendPlatformAuditAsync(
+                ctx.Env,
+                session.Login,
+                PlatformRoles.Normalize(session.Role),
+                action,
+                AuditSubject(ctx),
+                string.Empty);
+        }
+        return response;
+    }
+
+    private static bool IsWorkerMutation(string method)
+    {
+        var upper = method.ToUpperInvariant();
+        return upper is "POST" or "PUT" or "DELETE" or "PATCH";
+    }
+
+    private static string AuditSubject(CfRouteContext ctx)
+    {
+        foreach (var name in new[] { "tenant", "login", "approvalNo", "id" })
+        {
+            try
+            {
+                var value = ctx.GetRequiredParam(name);
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value.Trim().ToLowerInvariant();
+                }
+            }
+            catch
+            {
+                // The route has no such parameter.
+            }
+        }
+        return string.Empty;
+    }
+
+    private static async Task<CfResponse> PlatformObjectRequestAsync(
+        CfEnv env, string path, string method, string? body, string? actor)
+    {
+        using var stub = env.GetDurableObject(PlatformBinding).GetByName(PlatformObjectName);
+        var headers = new CfHeaders();
+        if (body is not null)
+        {
+            headers.Set("content-type", "application/json");
+        }
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            headers.Set("x-platform-operator", actor);
+        }
+        using var request = CfRequest.Create(
+            "https://platform.internal" + path,
+            method,
+            headers,
+            body,
+            null,
+            null);
+        return await stub.FetchAsync(request);
+    }
+
+    private static async Task AppendPlatformAuditAsync(
+        CfEnv env, string actor, string role, string action, string subject, string detail)
+    {
+        try
+        {
+            var payload = JsonSerializer.Serialize(
+                new PlatformAuditRequest
+                {
+                    Actor = actor,
+                    Role = role,
+                    Action = action,
+                    Subject = subject,
+                    Detail = detail,
+                },
+                PlatformJsonContext.Default.PlatformAuditRequest);
+            using var response = await PlatformObjectRequestAsync(
+                env, "/internal/platform/audit", "POST", payload, null);
+        }
+        catch
+        {
+            // A ledger write that fails never fails the completed action.
+        }
+    }
+
+    private static async Task AppendPlatformLifecycleEventAsync(
+        CfEnv env,
+        string tenant,
+        string fromState,
+        string toState,
+        string reasonCode,
+        string invoiceNo,
+        string note,
+        string actor,
+        string approvalNo)
+    {
+        try
+        {
+            var payload = JsonSerializer.Serialize(
+                new PlatformLifecycleEventRequest
+                {
+                    Tenant = tenant,
+                    FromState = fromState,
+                    ToState = toState,
+                    ReasonCode = reasonCode,
+                    InvoiceNo = invoiceNo,
+                    Note = note,
+                    Actor = actor,
+                    ApprovalNo = approvalNo,
+                },
+                PlatformJsonContext.Default.PlatformLifecycleEventRequest);
+            using var response = await PlatformObjectRequestAsync(
+                env, "/internal/platform/lifecycle-events", "POST", payload, null);
+        }
+        catch
+        {
+            // The tenant store and the shop audit trail are authoritative;
+            // the platform ledger row is best effort.
+        }
     }
 
     private static async Task<CfResponse> PlatformSignInAsync(CfRouteContext ctx)
@@ -3041,6 +3325,7 @@ public sealed class Worker : WorkerEntrypoint
         var loginKey = suppliedLogin.ToLowerInvariant();
         string login;
         string name;
+        string role;
         var operatorRecord = loginKey.Length == 0
             ? null
             : await FindPlatformOperatorAsync(ctx.Env, loginKey);
@@ -3056,6 +3341,7 @@ public sealed class Worker : WorkerEntrypoint
             }
             login = operatorRecord.Login;
             name = operatorRecord.Name;
+            role = PlatformRoles.Normalize(operatorRecord.Role);
         }
         else
         {
@@ -3081,11 +3367,12 @@ public sealed class Worker : WorkerEntrypoint
             {
                 name = "Platform Operator";
             }
+            role = PlatformRoles.Owner;
         }
         var token = AccessCrypto.NewToken();
         var csrf = AccessCrypto.NewToken();
         var expires = DateTimeOffset.UtcNow.Add(AccessStore.SessionLifetime);
-        var record = new PlatformSessionRecord(login, name, csrf, expires.ToString("O"));
+        var record = new PlatformSessionRecord(login, name, csrf, expires.ToString("O"), role);
         using (var kv = ctx.Env.GetKv(OpsBinding))
         {
             await kv.PutAsync(
@@ -3097,7 +3384,7 @@ public sealed class Worker : WorkerEntrypoint
                 });
         }
         var response = CfResponse.Json(
-            new PlatformSessionResponse(login, name, csrf, record.ExpiresAt),
+            new PlatformSessionResponse(login, name, role, csrf, record.ExpiresAt),
             WorkerJsonContext.Default.PlatformSessionResponse);
         response.WithCookie(PlatformCookieName, token, new CfCookieOptions
         {
@@ -3121,6 +3408,7 @@ public sealed class Worker : WorkerEntrypoint
             new PlatformSessionResponse(
                 session!.Login,
                 session.Name,
+                PlatformRoles.Normalize(session.Role),
                 session.CsrfToken,
                 session.ExpiresAt),
             WorkerJsonContext.Default.PlatformSessionResponse);
@@ -3643,8 +3931,7 @@ public sealed class Worker : WorkerEntrypoint
             WorkerJsonContext.Default.TenantRefreshAllResponse);
     }
 
-    private static async Task<CfResponse> PlatformTenantUpdateAsync(
-        CfRouteContext ctx, string action)
+    private static async Task<CfResponse> PlatformTenantUpdateAsync(CfRouteContext ctx)
     {
         var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
         if (refused is not null || session is null)
@@ -3682,14 +3969,10 @@ public sealed class Worker : WorkerEntrypoint
             payload = parsed ?? new TenantAdminUpdateRequest();
         }
         payload.Actor = session.Login;
-        if (action == "suspend")
-        {
-            payload.Suspended = true;
-        }
-        else if (action == "resume")
-        {
-            payload.Suspended = false;
-        }
+        // The edit route changes name and plan only; the shop state has its
+        // own routes, transition table and approval rule (CHIGA-D-156).
+        payload.Suspended = null;
+        payload.Reason = null;
         var invalid = ValidateAdminUpdate(payload);
         if (invalid is not null)
         {
@@ -3704,7 +3987,7 @@ public sealed class Worker : WorkerEntrypoint
         {
             return PlatformRefuse(503, "Tenant · not saved");
         }
-        var envelope = new TenantEventEnvelope(tenant, TenantAdminSyncKind, action, now);
+        var envelope = new TenantEventEnvelope(tenant, TenantAdminSyncKind, "edit", now);
         try
         {
             await ctx.Env.GetQueue(EventQueue).SendJsonAsync(
@@ -3719,6 +4002,256 @@ public sealed class Worker : WorkerEntrypoint
         return CfResponse.Json(
             ToAdminResponse(tenant, next),
             TenantJsonContext.Default.TenantAdminResponse);
+    }
+
+    // One platform shop-state move (BO-02, CHIGA-D-156). Validates the
+    // transition against the registry first, consumes the two-operator
+    // approval for suspend and cancel, then applies the move in the tenant
+    // store (which writes the shop audit_trail row) and refreshes the registry
+    // from the store's answer.
+    private static async Task<CfResponse> PlatformTenantLifecycleAsync(
+        CfRouteContext ctx, string action)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var tenant = ctx.GetRequiredParam("tenant").Trim().ToLowerInvariant();
+        if (tenant.Length == 0)
+        {
+            return PlatformRefuse(400, "Tenant · required");
+        }
+        var (registered, record) = await ReadTenantRegistryRecordAsync(ctx.Env, tenant);
+        if (!registered || record is null)
+        {
+            return PlatformRefuse(404, "Tenant · not found");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        TenantLifecycleRequest payload;
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            payload = new TenantLifecycleRequest();
+        }
+        else
+        {
+            TenantLifecycleRequest? parsed;
+            try
+            {
+                parsed = JsonSerializer.Deserialize(body, TenantJsonContext.Default.TenantLifecycleRequest);
+            }
+            catch (JsonException)
+            {
+                return PlatformRefuse(400, "Shop state · unreadable");
+            }
+            payload = parsed ?? new TenantLifecycleRequest();
+        }
+        var target = action switch
+        {
+            "grace" => TenantLifecycle.Grace,
+            "restrict" => TenantLifecycle.Restricted,
+            "suspend" => TenantLifecycle.Suspended,
+            "resume" => TenantLifecycle.Active,
+            "cancel" => TenantLifecycle.Canceled,
+            "close" => TenantLifecycle.Closed,
+            _ => string.Empty,
+        };
+        if (target.Length == 0)
+        {
+            return PlatformRefuse(422, "Shop state · transition refused");
+        }
+        var current = RegistryLifecycle(record);
+        if (string.Equals(current, target, StringComparison.Ordinal))
+        {
+            return PlatformRefuse(422, "Shop state · already in state");
+        }
+        if (!TenantLifecycle.CanTransition(current, target))
+        {
+            return PlatformRefuse(422, "Shop state · transition refused");
+        }
+        var reasonCode = (payload.ReasonCode ?? string.Empty).Trim().ToLowerInvariant();
+        if (TenantLifecycle.RequiresReasonCode(target) && !TenantLifecycle.IsReasonCode(reasonCode))
+        {
+            return PlatformRefuse(422, "Shop state · reason required");
+        }
+        if (string.Equals(target, TenantLifecycle.Canceled, StringComparison.Ordinal)
+            && string.IsNullOrWhiteSpace(payload.CloseOn))
+        {
+            return PlatformRefuse(422, "Shop state · transition refused");
+        }
+        // A pending edit is pushed first: the tenant store's answer rewrites
+        // the registry, so an unpushed name or plan change would be lost.
+        if (!string.IsNullOrWhiteSpace(record.PendingSync)
+            && !await SyncTenantAdminAsync(ctx.Env, tenant))
+        {
+            return PlatformRefuse(502, "Shop state · not saved");
+        }
+        var approvalNo = string.Empty;
+        var approvalAction = TenantLifecycle.ApprovalAction(target);
+        if (approvalAction is not null)
+        {
+            approvalNo = (payload.ApprovalNo ?? string.Empty).Trim();
+            if (approvalNo.Length == 0)
+            {
+                return PlatformRefuse(422, "Approval · required");
+            }
+            var consume = JsonSerializer.Serialize(
+                new PlatformApprovalConsumeRequest
+                {
+                    Action = approvalAction,
+                    Subject = tenant,
+                    Actor = session.Login,
+                },
+                PlatformJsonContext.Default.PlatformApprovalConsumeRequest);
+            using var consumed = await PlatformObjectRequestAsync(
+                ctx.Env,
+                "/internal/platform/approvals/" + Uri.EscapeDataString(approvalNo) + "/consume",
+                "POST",
+                consume,
+                session.Login);
+            if (consumed.Status != 200)
+            {
+                return CfResponse.Json(await consumed.TextAsync(), consumed.Status);
+            }
+        }
+        payload.Lifecycle = target;
+        payload.Actor = session.Login;
+        CfResponse storeResponse;
+        try
+        {
+            storeResponse = await TenantLifecycleRequestAsync(
+                ctx,
+                tenant,
+                JsonSerializer.Serialize(payload, TenantJsonContext.Default.TenantLifecycleRequest));
+        }
+        catch
+        {
+            return PlatformRefuse(502, "Shop state · not saved");
+        }
+        using (storeResponse)
+        {
+            var raw = await storeResponse.TextAsync();
+            if (storeResponse.Status != 200)
+            {
+                return CfResponse.Json(raw, storeResponse.Status);
+            }
+            if (!await RefreshTenantRegistryAsync(ctx.Env, tenant, raw, session.Login))
+            {
+                return PlatformRefuse(503, "Shop state · not saved");
+            }
+            await AppendPlatformLifecycleEventAsync(
+                ctx.Env,
+                tenant,
+                current,
+                target,
+                reasonCode,
+                (payload.InvoiceNo ?? string.Empty).Trim(),
+                (payload.Note ?? string.Empty).Trim(),
+                session.Login,
+                approvalNo);
+            return CfResponse.Json(raw, storeResponse.Status);
+        }
+    }
+
+    private static async Task<CfResponse> TenantLifecycleRequestAsync(
+        CfRouteContext ctx, string tenant, string body)
+    {
+        using var stub = ctx.Env.GetDurableObject(TenantBinding).GetByName(tenant);
+        var headers = new CfHeaders();
+        headers.Set("content-type", "application/json");
+        using var request = CfRequest.Create(
+            "https://tenant.internal/internal/platform/lifecycle",
+            "POST",
+            headers,
+            body,
+            null,
+            null);
+        return await stub.FetchAsync(request);
+    }
+
+    private static async Task<CfResponse> PlatformApprovalsAsync(CfRouteContext ctx)
+    {
+        var state = QueryValue(ctx.Request, "state") ?? string.Empty;
+        using var response = await PlatformObjectRequestAsync(
+            ctx.Env,
+            "/internal/platform/approvals?state=" + Uri.EscapeDataString(state),
+            "GET",
+            null,
+            null);
+        return CfResponse.Json(await response.TextAsync(), response.Status);
+    }
+
+    private static async Task<CfResponse> PlatformAuditAsync(CfRouteContext ctx)
+    {
+        var subject = QueryValue(ctx.Request, "subject") ?? string.Empty;
+        var limit = QueryValue(ctx.Request, "limit") ?? string.Empty;
+        var path = "/internal/platform/audit?subject=" + Uri.EscapeDataString(subject)
+            + (limit.Length > 0 ? "&limit=" + Uri.EscapeDataString(limit) : string.Empty);
+        using var response = await PlatformObjectRequestAsync(ctx.Env, path, "GET", null, null);
+        return CfResponse.Json(await response.TextAsync(), response.Status);
+    }
+
+    private static async Task<CfResponse> CreatePlatformApprovalAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        PlatformApprovalRequest? payload;
+        try
+        {
+            payload = string.IsNullOrWhiteSpace(body)
+                ? new PlatformApprovalRequest()
+                : JsonSerializer.Deserialize(body, PlatformJsonContext.Default.PlatformApprovalRequest)
+                    ?? new PlatformApprovalRequest();
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Approval · unreadable");
+        }
+        using var response = await PlatformObjectRequestAsync(
+            ctx.Env,
+            "/internal/platform/approvals",
+            "POST",
+            JsonSerializer.Serialize(payload, PlatformJsonContext.Default.PlatformApprovalRequest),
+            session.Login);
+        return CfResponse.Json(await response.TextAsync(), response.Status);
+    }
+
+    private static async Task<CfResponse> DecidePlatformApprovalAsync(CfRouteContext ctx)
+    {
+        var (session, refused) = await RequirePlatformAsync(ctx, requireCsrf: true);
+        if (refused is not null || session is null)
+        {
+            return refused ?? PlatformRefuse(401, "Platform · signed out");
+        }
+        var approvalNo = ctx.GetRequiredParam("approvalNo").Trim();
+        if (approvalNo.Length == 0)
+        {
+            return PlatformRefuse(404, "Approval · not found");
+        }
+        var body = await ctx.Request.TextAsync() ?? string.Empty;
+        PlatformApprovalDecisionRequest? payload;
+        try
+        {
+            payload = string.IsNullOrWhiteSpace(body)
+                ? new PlatformApprovalDecisionRequest()
+                : JsonSerializer.Deserialize(body, PlatformJsonContext.Default.PlatformApprovalDecisionRequest)
+                    ?? new PlatformApprovalDecisionRequest();
+        }
+        catch (JsonException)
+        {
+            return PlatformRefuse(400, "Approval · unreadable");
+        }
+        using var response = await PlatformObjectRequestAsync(
+            ctx.Env,
+            "/internal/platform/approvals/" + Uri.EscapeDataString(approvalNo) + "/decide",
+            "POST",
+            JsonSerializer.Serialize(payload, PlatformJsonContext.Default.PlatformApprovalDecisionRequest),
+            session.Login);
+        return CfResponse.Json(await response.TextAsync(), response.Status);
     }
 
     private static async Task<CfResponse> TenantAdminRequestAsync(

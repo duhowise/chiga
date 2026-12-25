@@ -6906,3 +6906,55 @@ remaining CLI/API until those routes are auth-gated.
   certificate']` (Worker check ok). Deploy run log: 0 occurrences of the
   Node 20 warning. Live probes after deploy: `/health` 200, `/sw.js`
   `CACHE_PREFIX + 'v15'`, unknown-tenant session 401.
+
+## CHIGA-D-156 · Platform access manages the six shop states: operator roles, two-operator approvals, the PLATFORM ledger and the lifecycle gate
+
+- **Date:** 2026-12-25
+- **Status:** accepted — operator directive (gate BO-G0 accepted for the shop
+  states, the roles/capability map, the approvals and the PLATFORM DO; the
+  remaining BO-G0 items stay pending)
+- **Context:** the operator asked what states a tenant has (BO-02: active,
+  grace, restricted, suspended, canceled, closed) and directed that platform
+  access manage tenants accordingly. The code only had a `suspended` boolean
+  whose DO gate refused every tenant route — the public passport included.
+- **Decision:**
+  - Six shop states in tenant meta (`tenant.lifecycle` +
+    `.since/.reason/.invoice/.grace_ends/.close_on`, legacy `tenant.suspended`
+    mirror), the transition table and reason codes (`invoice_overdue`,
+    `abuse`, `legal`, `security`, `owner_request`); `TenantLifecycle` carries
+    the rules; `TenantStore.SetLifecycle` validates before writing, writes the
+    mirror and appends the shop `audit_trail` row `Platform admin · Shop
+    state · …`.
+  - DO gate: `/health`, `/internal/*` and the public passport never refused by
+    state; `closed` refuses the tenant API (`403 Shop · closed`); `restricted`,
+    `suspended` and `canceled` refuse mutations only (`403 Shop · restricted`,
+    `Shop · suspended`, `Shop · canceled`) — reads and `backup/export` stay
+    (design X-1).
+  - New PLATFORM Durable Object (`PlatformDurableObject`, binding `PLATFORM`,
+    migration `v2`): `platform_approvals`, `platform_audit`,
+    `platform_lifecycle_events` (design X-2); `PlatformStore` in Chiga.Core.
+  - Operator roles `owner`/`billing`/`engineer`/`support` with the §5.1
+    capability matrix on every `/api/v1/ops/*` route (`403 Access · not
+    permitted`); records without a role read `owner`, env operator `owner`
+    (X-3); last-owner protection; a role change revokes the operator's
+    sessions.
+  - Two-operator approvals: request by any operator, decide by an owner other
+    than the requester, valid 30 minutes, single use; suspend and cancel need
+    a consumed `tenant.*` approval (X-4); `Approval · required` without one.
+  - Platform routes `grace|restrict|suspend|resume|cancel|close`, approvals
+    list/create/decide, `GET /api/v1/ops/audit`; the move goes through the
+    tenant DO `POST /internal/platform/lifecycle`, the registry is refreshed
+    from its answer and a `platform_lifecycle_events` row plus the guard's
+    `platform_audit` row are appended. `PUT /api/v1/ops/tenants/:tenant` edits
+    name and plan only. `GET /api/v1/tenants/:tenant/status` (DO
+    `GET /internal/status`) feeds the shop shell's state strip.
+  - Register: `Shops` screen (label renamed, design X-1), six state chips and
+    filters, owner/opened columns, approvals panel with Approve/Decline,
+    detail `Shop state` panel and action forms, two-operator approval request
+    forms; operators get a Role column and a Set role form; the shop shell
+    shows the state strip (grace/restricted/suspended/canceled); `sw` v16.
+  - Not in this slice (queued): BO-05 shop bills (so `grace` is entered by the
+    platform route and `amountLabel` stays empty), the cron that enters grace
+    and closes at `closeOn`, BO-01 settings versions and the `Audit trail`
+    screen, BO-03/04/06/07/08/09.
+- **Evidence:** _to fill after the gates run_.

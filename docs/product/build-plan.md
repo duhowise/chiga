@@ -675,6 +675,11 @@ passport, the credit gate, the audit trail, export or the retention register.
 
 ## BO-01 · Operator roles, platform audit trail, approvals and settings versions
 
+- **Status:** partial (CHIGA-D-156, 2026-12-25) — roles, capability checks,
+  the `PLATFORM` DO, two-operator approvals, the platform audit ledger and the
+  operator Role UI are shipped; settings versions
+  (`platform_setting_versions`, `GET /api/v1/ops/settings?as_of=`, history,
+  `PUT /api/v1/ops/settings/:key`) and the `Audit trail` screen remain queued.
 - **Trigger:** every `/api/v1/ops/*` route accepts any active operator; there
   is no role on the operator record, no platform-side audit ledger and no
   second-operator step for destructive actions; every platform setting sits
@@ -723,6 +728,12 @@ passport, the credit gate, the audit trail, export or the retention register.
 
 ## BO-02 · Shop states and the shop register
 
+- **Status:** done in part (CHIGA-D-156, 2026-12-25) — six shop states, the
+  gate, lifecycle routes, registry fields, `GET /api/v1/tenants/:tenant/status`,
+  the shop strip, the Shops screen and the approvals panel are shipped;
+  `grace` is entered by the platform route until BO-05 bills drive the cron,
+  `closed` has no cron yet (the owner can close a canceled shop), and the other
+  §6.1 detail panels belong to BO-04/BO-05.
 - **Trigger:** shop state is the `suspended` boolean; `TenantDurableObject`
   refuses every tenant route except `/internal/*` and `/health` while
   suspended — the public passport included; the register has no created date,

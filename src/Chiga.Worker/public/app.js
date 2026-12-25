@@ -60,9 +60,9 @@
             role: 'Platform',
             person: 'Platform Operator',
             pinned: null,
-            tabs: ['Tenants', 'Alerts', 'Health', 'Verification'],
+            tabs: ['Shops', 'Alerts', 'Health', 'Verification'],
             groups: [
-                ['Platform', ['Tenants', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification', 'Mail', 'Settings']],
+                ['Platform', ['Shops', 'Alerts', 'Errors', 'Health', 'Telemetry', 'Backup', 'Verification', 'Mail', 'Settings']],
             ],
         },
         rider: {
@@ -198,6 +198,7 @@
         loginNotice: new URLSearchParams(window.location.search).get('created') === '1'
             ? 'Shop created · sign in'
             : '',
+        tenantStatus: null,
         platformNotice: null,
     };
     state.activeScreen = firstScreen(state.role);
@@ -449,7 +450,7 @@
         Settlement: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5h.01M17.5 14.5h.01"/>',
         'Release queue': '<path d="M12 3l8 3v6c0 4.5-3.4 7.5-8 9-4.6-1.5-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
         Batches: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13.5l9 5 9-5"/>',
-        Tenants: '<path d="M4 21V5a2 2 0 012-2h8a2 2 0 012 2v16"/><path d="M16 10h3a1 1 0 011 1v10"/><path d="M8 7h4M8 11h4M8 15h4"/><path d="M2 21h20"/>',
+        Shops: '<path d="M4 21V5a2 2 0 012-2h8a2 2 0 012 2v16"/><path d="M16 10h3a1 1 0 011 1v10"/><path d="M8 7h4M8 11h4M8 15h4"/><path d="M2 21h20"/>',
         Alerts: '<path d="M6 16V11a6 6 0 1112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/>',
         Health: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
         Verification: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h9"/>',
@@ -768,20 +769,14 @@
             shell.classList.add('phone-shell');
             const main = el('main', 'main phone-main');
             surface = renderSurface();
-            const notice = renderPlatformNoticeStrip();
-            if (notice) {
-                main.append(notice);
-            }
+            appendNotices(main);
             main.append(renderPhoneHeader(), surface, renderPhoneTabs(state.role));
             shell.append(main);
         } else if (compactShell()) {
             shell.classList.add('compact-shell');
             const main = el('main', 'main');
             surface = renderSurface();
-            const notice = renderPlatformNoticeStrip();
-            if (notice) {
-                main.append(notice);
-            }
+            appendNotices(main);
             main.append(renderPhoneTopbar(), renderHeader(), surface);
             if (state.menuOpen) {
                 main.inert = true;
@@ -794,10 +789,7 @@
             shell.append(renderRail(state.role));
             const main = el('main', 'main');
             surface = renderSurface();
-            const notice = renderPlatformNoticeStrip();
-            if (notice) {
-                main.append(notice);
-            }
+            appendNotices(main);
             main.append(renderHeader(), surface);
             shell.append(main);
         }
@@ -1019,6 +1011,7 @@
         state.activeScreen = screenForRole(state.role, requested) || firstScreen(state.role);
         state.openSetup = isSetupScreen(state.role, state.activeScreen);
         await loadBusinessDate();
+        await loadTenantStatus();
         writeUrl();
         render();
         if (state.role === 'rider') {
@@ -1030,6 +1023,7 @@
 
     async function showLogin(notice = '') {
         state.session = null;
+        state.tenantStatus = null;
         state.role = 'owner';
         state.activeScreen = 'Overview';
         state.loginNotice = notice;
@@ -1144,6 +1138,65 @@
         const strip = el('div', 'platform-notice', text);
         strip.setAttribute('role', 'status');
         return strip;
+    }
+
+    // CHIGA-D-156 (BO-02): the shop's own state strip. Grace, restricted,
+    // suspended and canceled each say what the shop can still do; a closed
+    // shop never reaches the shell (its tenant API is off).
+    async function loadTenantStatus() {
+        if (!state.tenant) {
+            state.tenantStatus = null;
+            return;
+        }
+        try {
+            const response = await fetch(
+                `/api/v1/tenants/${encodeURIComponent(state.tenant)}/status`,
+                { credentials: 'include', headers: { accept: 'application/json' } },
+            );
+            if (!response.ok) {
+                state.tenantStatus = null;
+                return;
+            }
+            const data = await response.json();
+            state.tenantStatus = data && typeof data === 'object' ? data : null;
+        } catch {
+            // The strip is cosmetic; the shell renders without it.
+            state.tenantStatus = null;
+        }
+    }
+
+    function renderTenantStatusStrip() {
+        const status = state.tenantStatus;
+        if (!status || !status.lifecycle || status.lifecycle === 'active') {
+            return null;
+        }
+        const parts = [status.stateLabel || 'Shop state'];
+        if (status.lifecycle === 'grace' || status.lifecycle === 'restricted') {
+            if (status.invoiceNo) {
+                parts.push(`Bill ${status.invoiceNo}`);
+            }
+            if (status.paymentInstructions) {
+                parts.push(status.paymentInstructions);
+            }
+        } else if (status.lifecycle === 'suspended') {
+            if (status.invoiceNo) {
+                parts.push(`Bill ${status.invoiceNo} · payment overdue`);
+            }
+        } else if (status.lifecycle === 'canceled') {
+            parts.push('Export backup in Shop settings');
+        }
+        const strip = el('div', 'platform-notice', parts.join(' · '));
+        strip.setAttribute('role', 'status');
+        return strip;
+    }
+
+    function appendNotices(main) {
+        const notices = [renderTenantStatusStrip(), renderPlatformNoticeStrip()];
+        for (const notice of notices) {
+            if (notice) {
+                main.append(notice);
+            }
+        }
     }
 
     async function bootstrap() {

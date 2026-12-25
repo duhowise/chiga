@@ -265,6 +265,29 @@ by the cron.
   resetting their password revokes their sessions; `Sign out all sessions`
   (`POST /api/v1/ops/sessions/sign-out-all`) signs every operator out at
   once. Rotating the env secret still needs a redeploy.
+- Operator roles, approvals and shop states (CHIGA-D-156): every operator
+  carries a role — `owner` (everything), `billing` (plan edit, grace,
+  restrict, shop bills), `engineer` (health, telemetry, backup) or `support`
+  (directory reads, setup follow-up) — set on the platform `Settings` →
+  Operators screen (`Add operator` / `Set role`); records without a role and
+  the break-glass env operator read `owner`. A route outside the role answers
+  `403 Access · not permitted`; disabling or demoting the last active owner
+  answers `422 Operator · last owner`, and a role change revokes that
+  operator's sessions. Suspending or canceling a shop needs two operators:
+  one requests (`POST /api/v1/ops/approvals`, valid 30 minutes, one use), a
+  second owner approves or declines (`…/approvals/:no/decide`, same login
+  `422 Approval · self approval`), and the move carries `approvalNo`. Shop
+  states (`active`, `grace`, `restricted`, `suspended`, `canceled`, `closed`)
+  are moved from the platform `Shops` screen: `grace` and `restrict` by
+  owner/billing, `suspend`/`cancel`/`resume`/`close` by an owner only.
+  `restricted`, `suspended` and `canceled` refuse shop writes with `403 Shop ·
+  restricted` / `Shop · suspended` / `Shop · canceled` while reads, the
+  backup export, the status strip (`GET /api/v1/tenants/:tenant/status`) and
+  the public passport stay open; `closed` turns the tenant API off. Each move
+  writes the shop `audit_trail` (`Platform admin · Shop state`) and the
+  platform audit ledger (`GET /api/v1/ops/audit`, `PLATFORM` DO
+  `platform_audit` / `platform_approvals` / `platform_lifecycle_events`;
+  migration `v2` creates the `PlatformDurableObject` class).
 - Access mail (CHIGA-D-132 · CHIGA-D-136): the platform operator configures
   delivery from the platform `Mail` screen — sender (`from`) and the Resend
   provider key (`PUT /api/v1/ops/mail`, stored in OPS KV `ops:mail:settings`;

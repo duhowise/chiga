@@ -297,16 +297,38 @@ public sealed class TenantDurableObject : DurableObjectBase
             path = path[tenantPrefix.Length..];
         }
 
-        if (store.IsSuspended()
-            && path.IndexOf("/internal/", StringComparison.Ordinal) < 0
-            && !path.EndsWith("/health", StringComparison.OrdinalIgnoreCase))
+        // CHIGA-D-156 (BO-02): the shop state gate. `closed` turns the tenant
+        // API off; `restricted`, `suspended` and `canceled` refuse writes
+        // only, so reads and the backup export stay open. `/health`,
+        // `/internal/*` and the public passport are never refused by state.
+        var lifecycle = store.GetLifecycleState();
+        if (path.IndexOf("/internal/", StringComparison.Ordinal) < 0
+            && !path.EndsWith("/health", StringComparison.OrdinalIgnoreCase)
+            && path.IndexOf("/public/passport/", StringComparison.Ordinal) < 0)
         {
-            return Refuse(403, "Tenant · suspended");
+            if (TenantLifecycle.RefusesAll(lifecycle))
+            {
+                return Refuse(403, "Shop · closed");
+            }
+            if (TenantLifecycle.RefusesWrites(lifecycle) && IsMutation(method.ToUpperInvariant()))
+            {
+                return Refuse(403, TenantLifecycle.WriteRefusal(lifecycle) ?? "Shop · restricted");
+            }
         }
 
         if (path.IndexOf("/internal/platform/tenant", StringComparison.Ordinal) >= 0)
         {
             return await HandlePlatformTenantAsync(request);
+        }
+
+        if (path.IndexOf("/internal/platform/lifecycle", StringComparison.Ordinal) >= 0)
+        {
+            return await HandlePlatformLifecycleAsync(request);
+        }
+
+        if (EndsWith(path, "/status") && Is(method, "GET"))
+        {
+            return HandleTenantStatus(request);
         }
 
         // The public passport is read-only and carries no session: the Worker
@@ -2545,6 +2567,77 @@ public sealed class TenantDurableObject : DurableObjectBase
         {
             return Refuse(refused.Status, refused.State);
         }
+    }
+
+    // The platform lifecycle move (BO-02, CHIGA-D-156): the tenant store
+    // validates the transition and the reason code, writes the meta and the
+    // shop audit_trail row and answers with the admin record the Worker uses
+    // to refresh the registry.
+    private async Task<CfResponse> HandlePlatformLifecycleAsync(CfRequest request)
+    {
+        var method = request.Method.ToUpperInvariant();
+        try
+        {
+            if (method == "GET")
+            {
+                return CfResponse.Json(
+                    Store.GetAdmin(),
+                    TenantJsonContext.Default.TenantAdminResponse);
+            }
+            if (method == "POST")
+            {
+                var body = await request.TextAsync() ?? string.Empty;
+                var payload = DeserializeOpening(
+                    body, TenantJsonContext.Default.TenantLifecycleRequest);
+                if (payload is null)
+                {
+                    return Refuse(400, "Shop state · unreadable");
+                }
+                var actor = request.Headers.Get("x-platform-operator");
+                return CfResponse.Json(
+                    Store.SetLifecycle(payload, actor ?? payload.Actor),
+                    TenantJsonContext.Default.TenantAdminResponse);
+            }
+            return Refuse(405, "Method · not available");
+        }
+        catch (ConfigurationRefusalException refused)
+        {
+            return Refuse(refused.Status, refused.State);
+        }
+    }
+
+    // The shop shell's state strip (any signed-in shop user): the state, the
+    // label with its date, the bill line when there is one and the payment
+    // instructions from the shop settings.
+    private CfResponse HandleTenantStatus(CfRequest request)
+    {
+        var lookup = Access.LookupSession(request.GetCookie(SessionCookieName));
+        if (lookup.State != AccessSessionState.Valid || lookup.Session is null)
+        {
+            var state = lookup.State == AccessSessionState.Expired
+                ? "Session · expired"
+                : "Session · signed out";
+            var refused = Refuse(401, state);
+            if (lookup.State == AccessSessionState.Expired)
+            {
+                refused.DeleteCookie(SessionCookieName);
+            }
+            return refused;
+        }
+        var admin = Store.GetAdmin();
+        var payment = Settings.Get("shop.payment_instruction", null)?.Value ?? string.Empty;
+        return CfResponse.Json(
+            new TenantStatusResponse(
+                TenantId,
+                admin.Lifecycle,
+                TenantLifecycle.StatusLabel(admin.Lifecycle, admin.GraceEndsOn, admin.CloseOn),
+                admin.LifecycleSince,
+                admin.LifecycleInvoice,
+                string.Empty,
+                admin.GraceEndsOn,
+                admin.CloseOn,
+                payment),
+            TenantJsonContext.Default.TenantStatusResponse);
     }
 
     private async Task<CfResponse> HandleReturnablesAsync(CfRequest request, string subPath)

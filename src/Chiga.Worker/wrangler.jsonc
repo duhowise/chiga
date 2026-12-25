@@ -28,6 +28,7 @@
     "watch_dir": [
       "Worker.cs",
       "TenantDurableObject.cs",
+      "PlatformDurableObject.cs",
       "SharpFlareTenantDatabase.cs",
       "Chiga.Worker.csproj",
     ],
@@ -44,12 +45,22 @@
         "name": "TENANTS",
         "class_name": "TenantDurableObject",
       },
+      // The singleton platform ledgers: approvals, audit trail and shop
+      // lifecycle events (BO-01, CHIGA-D-156).
+      {
+        "name": "PLATFORM",
+        "class_name": "PlatformDurableObject",
+      },
     ],
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["TenantDurableObject"],
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["PlatformDurableObject"],
     },
   ],
   "r2_buckets": [

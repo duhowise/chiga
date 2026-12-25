@@ -1521,6 +1521,274 @@ async function main() {
   console.log(`PASS tenant health · schema ${tenantHealth.body.schema.applied}/${tenantHealth.body.schema.pending}`
     + ` · ${tenantHealth.body.storage.tables} tables · SQLite ${Math.round(tenantHealth.body.storage.sqliteBytes / 1024)} KB`);
 
+  // CHIGA-D-156 (BO-01/BO-02): operator roles, two-operator approvals and the
+  // shop lifecycle — active → grace → restricted → suspended → active.
+  const secondLogin = 'owner2@chiga.test';
+  const secondPassword = 'Platform pass 2026';
+  const secondPrehash = platformPrehash(secondLogin, secondPassword);
+  const secondNoRole = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { login: secondLogin, name: 'Owner Two', role: 'admin', prehash: secondPrehash },
+  });
+  assertState(secondNoRole, 422, 'Operator · role invalid', 'operator invalid role');
+  const secondCreated = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { login: secondLogin, name: 'Owner Two', role: 'owner', prehash: secondPrehash },
+  });
+  assertEqual(secondCreated.status, 201, 'second owner create status');
+  assertEqual(secondCreated.body.role, 'owner', 'second owner role');
+  const secondSignIn = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: secondLogin, prehash: secondPrehash },
+  });
+  assertEqual(secondSignIn.status, 200, 'second owner sign-in status');
+  assertEqual(secondSignIn.body.role, 'owner', 'second owner sign-in role');
+  const secondRaw = secondSignIn.setCookies.find((cookie) => cookie.startsWith(`${PLATFORM_COOKIE}=`));
+  assert(secondRaw, 'second owner sign-in: missing platform cookie');
+  const secondOwner = { cookieHeader: secondRaw.split(';')[0], csrf: secondSignIn.body.csrfToken };
+
+  const billingLogin = 'billing@chiga.test';
+  const billingPassword = 'Platform pass 2026';
+  const billingPrehash = platformPrehash(billingLogin, billingPassword);
+  const billingCreated = await call(base, '/api/v1/ops/operators', {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { login: billingLogin, name: 'Billing', role: 'billing', prehash: billingPrehash },
+  });
+  assertEqual(billingCreated.status, 201, 'billing operator create status');
+  assertEqual(billingCreated.body.role, 'billing', 'billing operator role');
+  const billingSignIn = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST',
+    body: { login: billingLogin, prehash: billingPrehash },
+  });
+  assertEqual(billingSignIn.status, 200, 'billing sign-in status');
+  assertEqual(billingSignIn.body.role, 'billing', 'billing sign-in role');
+  const billingRaw = billingSignIn.setCookies.find((cookie) => cookie.startsWith(`${PLATFORM_COOKIE}=`));
+  assert(billingRaw, 'billing sign-in: missing platform cookie');
+  const billing = { cookieHeader: billingRaw.split(';')[0], csrf: billingSignIn.body.csrfToken };
+  const billingSettings = await call(base, '/api/v1/ops/settings', {
+    method: 'PUT',
+    session: billing,
+    csrf: billing.csrf,
+    body: { announcement: 'nope' },
+  });
+  assertState(billingSettings, 403, 'Access · not permitted', 'billing cannot save settings');
+  const billingBackup = await call(base, '/api/v1/ops/backup', { session: billing });
+  assertState(billingBackup, 403, 'Access · not permitted', 'billing cannot read backup');
+  const billingOperators = await call(base, '/api/v1/ops/operators', { session: billing });
+  assertState(billingOperators, 403, 'Access · not permitted', 'billing cannot read operators');
+  const billingAudit = await call(base, '/api/v1/ops/audit', { session: billing });
+  assertState(billingAudit, 403, 'Access · not permitted', 'billing cannot read the platform audit');
+  const billingTenants = await call(base, '/api/v1/ops/tenants', { session: billing });
+  assertEqual(billingTenants.status, 200, 'billing reads the shop directory');
+  console.log('PASS operator roles · billing reads the directory, refused settings, backup, operators and audit');
+
+  const beforeLifecycle = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}`, { session: platformAfter });
+  assertEqual(beforeLifecycle.body.lifecycle, 'active', 'lifecycle starts active');
+  assertEqual(beforeLifecycle.body.lifecycleLabel, 'Active', 'lifecycle label active');
+  assert(beforeLifecycle.body.ownerName, 'registry carries the owner name');
+  assert(beforeLifecycle.body.createdAt, 'registry carries the opened date');
+
+  // Two operators: the env owner asks, the second owner approves, the env
+  // owner applies. A login can never approve its own request.
+  const approvalRequest = await call(base, '/api/v1/ops/approvals', {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { action: 'tenant.suspend', subject: SHOP_CODE, reason: 'Bill SB-0001 unpaid' },
+  });
+  assertEqual(approvalRequest.status, 201, 'approval request status');
+  assertEqual(approvalRequest.body.approvalNo, 'AP-0001', 'approval number');
+  assertEqual(approvalRequest.body.state, 'pending', 'approval pending');
+  assertEqual(approvalRequest.body.requestedBy, PLATFORM_LOGIN, 'approval requested by');
+  const selfApproval = await call(base, '/api/v1/ops/approvals/AP-0001/decide', {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { decision: 'approve' },
+  });
+  assertState(selfApproval, 422, 'Approval · self approval', 'self approval refused');
+  const decideBySecond = await call(base, '/api/v1/ops/approvals/AP-0001/decide', {
+    method: 'POST',
+    session: secondOwner,
+    csrf: secondOwner.csrf,
+    body: { decision: 'approve' },
+  });
+  assertEqual(decideBySecond.status, 200, 'second owner approve status');
+  assertEqual(decideBySecond.body.state, 'approved', 'approval approved');
+  assertEqual(decideBySecond.body.decidedBy, secondLogin, 'approval decided by');
+  console.log('PASS two-operator approval · self approval refused, second owner approves');
+
+  // active → grace (billing) → restricted (billing)
+  const grace = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/grace`, {
+    method: 'POST',
+    session: billing,
+    csrf: billing.csrf,
+    body: { invoiceNo: 'SB-0001', graceEndsOn: '2027-01-12' },
+  });
+  assertEqual(grace.status, 200, 'grace status');
+  assertEqual(grace.body.lifecycle, 'grace', 'grace lifecycle');
+  assertEqual(grace.body.lifecycleLabel, 'Grace period', 'grace label');
+  assertEqual(grace.body.graceEndsOn, '2027-01-12', 'grace ends on');
+  const restrict = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/restrict`, {
+    method: 'POST',
+    session: billing,
+    csrf: billing.csrf,
+    body: { reasonCode: 'invoice_overdue', invoiceNo: 'SB-0001' },
+  });
+  assertEqual(restrict.status, 200, 'restrict status');
+  assertEqual(restrict.body.lifecycle, 'restricted', 'restricted lifecycle');
+  assertEqual(restrict.body.lifecycleLabel, 'Restricted · read only', 'restricted label');
+
+  // Restricted: writes refused, reads, export, the status strip and the
+  // public passport stay open.
+  const restrictedWrite = await call(base, tenantRoute('/meta/smoke.restricted'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+    body: 'x',
+  });
+  assertState(restrictedWrite, 403, 'Shop · restricted', 'restricted write refused');
+  const restrictedRead = await call(base, tenantRoute('/money/accounts'), { session: owner });
+  assertEqual(restrictedRead.status, 200, 'restricted read stays open');
+  const restrictedExport = await call(base, tenantRoute('/backup/export'), { session: owner });
+  assertEqual(restrictedExport.status, 200, 'restricted export stays open');
+  const restrictedStatus = await call(base, tenantRoute('/status'), { session: owner });
+  assertEqual(restrictedStatus.status, 200, 'restricted status read');
+  assertEqual(restrictedStatus.body.lifecycle, 'restricted', 'status lifecycle restricted');
+  assertEqual(restrictedStatus.body.stateLabel, 'Restricted · read only', 'status label restricted');
+  const restrictedPassport = await call(base, `/api/v1/public/tenants/${SHOP_CODE}/batches/B-0412-A/passport`);
+  assertEqual(restrictedPassport.status, 200, 'public passport stays live while restricted');
+
+  // Suspension: owner only, approved reference, writes refused, reads and
+  // export open, the public passport stays live.
+  const suspendNoApproval = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/suspend`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { reasonCode: 'invoice_overdue', invoiceNo: 'SB-0001' },
+  });
+  assertState(suspendNoApproval, 422, 'Approval · required', 'suspend needs an approval reference');
+  const suspendByBilling = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/suspend`, {
+    method: 'POST',
+    session: billing,
+    csrf: billing.csrf,
+    body: { approvalNo: 'AP-0001', reasonCode: 'invoice_overdue' },
+  });
+  assertState(suspendByBilling, 403, 'Access · not permitted', 'billing cannot suspend');
+  const suspend = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/suspend`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { approvalNo: 'AP-0001', reasonCode: 'invoice_overdue', invoiceNo: 'SB-0001', note: 'payment overdue' },
+  });
+  assertEqual(suspend.status, 200, 'suspend status');
+  assertEqual(suspend.body.lifecycle, 'suspended', 'suspended lifecycle');
+  assertEqual(suspend.body.suspended, true, 'suspended mirror');
+  const suspendAgain = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/suspend`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { approvalNo: 'AP-0001', reasonCode: 'invoice_overdue' },
+  });
+  assertState(suspendAgain, 422, 'Shop state · already in state', 'suspend twice refused');
+  const approvalUsed = await call(base, '/api/v1/ops/approvals', { session: platformAfter });
+  const usedRow = (approvalUsed.body.approvals ?? []).find((row) => row.approvalNo === 'AP-0001');
+  assertEqual(usedRow?.state, 'used', 'approval marked used');
+
+  const suspendedWrite = await call(base, tenantRoute('/meta/smoke.suspended'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+    body: 'x',
+  });
+  assertState(suspendedWrite, 403, 'Shop · suspended', 'suspended write refused');
+  const suspendedRead = await call(base, tenantRoute('/money/accounts'), { session: owner });
+  assertEqual(suspendedRead.status, 200, 'suspended read stays open');
+  const suspendedExport = await call(base, tenantRoute('/backup/export'), { session: owner });
+  assertEqual(suspendedExport.status, 200, 'suspended export stays open');
+  const suspendedStatus = await call(base, tenantRoute('/status'), { session: owner });
+  assertEqual(suspendedStatus.body.stateLabel, 'Suspended', 'status label suspended');
+  const suspendedPassport = await call(base, `/api/v1/public/tenants/${SHOP_CODE}/batches/B-0412-A/passport`);
+  assertEqual(suspendedPassport.status, 200, 'public passport stays live while suspended');
+  assertEqual(suspendedPassport.body.batchCode, 'B-0412-A', 'passport batch while suspended');
+  console.log('PASS shop state · restricted and suspended refuse writes · reads, export, status and passport stay');
+
+  const shopTrail = await call(base, tenantRoute('/audit/trail'), { session: owner });
+  assertEqual(shopTrail.status, 200, 'shop audit trail status');
+  const stateRows = (shopTrail.body.rows ?? []).filter((row) => row.object === 'Platform admin' && row.action === 'Shop state');
+  assert(stateRows.some((row) => row.reason === 'Grace period · bill SB-0001'), 'shop audit trail carries the grace move');
+  assert(stateRows.some((row) => row.reason.startsWith('Suspended · invoice_overdue · bill SB-0001')),
+    'shop audit trail carries the suspension');
+
+  const resume = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/resume`, {
+    method: 'POST',
+    session: secondOwner,
+    csrf: secondOwner.csrf,
+    body: {},
+  });
+  assertEqual(resume.status, 200, 'resume status');
+  assertEqual(resume.body.lifecycle, 'active', 'resumed lifecycle');
+  const writeAgain = await call(base, tenantRoute('/meta/smoke.active'), {
+    method: 'PUT',
+    session: owner,
+    csrf: owner.csrf,
+    body: 'ok',
+  });
+  assertEqual(writeAgain.status, 200, 'resumed write accepted');
+
+  // Cancel needs its own approval and a close date; a canceled shop can still
+  // be reactivated before closeOn.
+  const cancelRequest = await call(base, '/api/v1/ops/approvals', {
+    method: 'POST',
+    session: secondOwner,
+    csrf: secondOwner.csrf,
+    body: { action: 'tenant.cancel', subject: SHOP_CODE, reason: 'Owner asked to close' },
+  });
+  assertEqual(cancelRequest.status, 201, 'cancel approval request status');
+  const cancelNo = cancelRequest.body.approvalNo;
+  const cancelDecide = await call(base, `/api/v1/ops/approvals/${cancelNo}/decide`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { decision: 'approve' },
+  });
+  assertEqual(cancelDecide.status, 200, 'cancel approval decided');
+  const cancel = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/cancel`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: { approvalNo: cancelNo, reasonCode: 'owner_request', closeOn: '2027-01-24' },
+  });
+  assertEqual(cancel.status, 200, 'cancel status');
+  assertEqual(cancel.body.lifecycle, 'canceled', 'canceled lifecycle');
+  assertEqual(cancel.body.closeOn, '2027-01-24', 'close date');
+  const reactivate = await call(base, `/api/v1/ops/tenants/${SHOP_CODE}/resume`, {
+    method: 'POST',
+    session: platformAfter,
+    csrf: platformAfter.csrf,
+    body: {},
+  });
+  assertEqual(reactivate.body.lifecycle, 'active', 'canceled reactivated');
+  console.log('PASS shop state walk · active → grace → restricted → suspended → active, cancel → reactivate');
+
+  const platformAudit = await call(base, '/api/v1/ops/audit?limit=200', { session: platformAfter });
+  assertEqual(platformAudit.status, 200, 'platform audit status');
+  const auditRows = platformAudit.body.rows ?? [];
+  assert(auditRows.some((row) => row.action === 'operator.create' && row.actor === PLATFORM_LOGIN && row.role === 'owner'),
+    'platform audit carries the operator create with actor and role');
+  assert(auditRows.some((row) => row.action === 'tenant.suspend' && row.subject === SHOP_CODE && row.role === 'owner'),
+    'platform audit carries the suspension');
+  const shopAudit = await call(base, `/api/v1/ops/audit?subject=${encodeURIComponent(SHOP_CODE)}`, { session: platformAfter });
+  assertEqual(shopAudit.status, 200, 'platform audit by subject status');
+  assert((shopAudit.body.rows ?? []).every((row) => row.subject === SHOP_CODE), 'platform audit subject filter');
+  console.log('PASS platform audit ledger · operator create and shop state moves recorded');
+
   console.log('OPS SMOKE PASS — cron heartbeat, queue reminder sweep, idempotence, no ledger writes, watchdog');
   return 0;
 }

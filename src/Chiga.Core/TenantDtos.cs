@@ -50,6 +50,22 @@ public sealed class TenantAdminUpdateRequest
     public string? Reason { get; set; }
 }
 
+// CHIGA-D-156: one platform lifecycle move (BO-02). `Lifecycle` is the target
+// state; the platform ever only asks for `grace`, `restricted`, `suspended`,
+// `active`, `canceled` or `closed`. `ApprovalNo` is required for suspend and
+// cancel and is checked and consumed by the Worker before this reaches the DO.
+public sealed class TenantLifecycleRequest
+{
+    public string? Lifecycle { get; set; }
+    public string? ReasonCode { get; set; }
+    public string? InvoiceNo { get; set; }
+    public string? GraceEndsOn { get; set; }
+    public string? CloseOn { get; set; }
+    public string? Note { get; set; }
+    public string? Actor { get; set; }
+    public string? ApprovalNo { get; set; }
+}
+
 public sealed record TenantAdminResponse(
     string Tenant,
     string Name,
@@ -58,7 +74,29 @@ public sealed record TenantAdminResponse(
     string? SuspendedReason,
     string? SuspendedAt,
     string? SuspendedBy,
-    string UpdatedAt);
+    string UpdatedAt,
+    string Lifecycle,
+    string LifecycleLabel,
+    string LifecycleSince,
+    string LifecycleReason,
+    string LifecycleInvoice,
+    string GraceEndsOn,
+    string CloseOn,
+    string CreatedAt,
+    string OwnerName,
+    string OwnerEmail);
+
+// The shop shell's state strip read (any signed-in shop user).
+public sealed record TenantStatusResponse(
+    string Tenant,
+    string Lifecycle,
+    string StateLabel,
+    string LifecycleSince,
+    string InvoiceNo,
+    string AmountLabel,
+    string GraceEndsOn,
+    string CloseOn,
+    string PaymentInstructions);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(TenantHealthResponse))]
@@ -74,7 +112,9 @@ public sealed record TenantAdminResponse(
 [JsonSerializable(typeof(TenantRestoreResult))]
 [JsonSerializable(typeof(TenantEventEnvelope))]
 [JsonSerializable(typeof(TenantAdminUpdateRequest))]
+[JsonSerializable(typeof(TenantLifecycleRequest))]
 [JsonSerializable(typeof(TenantAdminResponse))]
+[JsonSerializable(typeof(TenantStatusResponse))]
 [JsonSerializable(typeof(List<TenantMetaRow>))]
 [JsonSerializable(typeof(List<AuditEventRow>))]
 [JsonSerializable(typeof(AuditTrailEntryRow))]

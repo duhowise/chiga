@@ -11,10 +11,11 @@
 | Binding | Kind | Config |
 | --- | --- | --- |
 | `TENANTS` | Durable Object | class `TenantDurableObject`, SQLite migration `v1` (`new_sqlite_classes`) |
+| `PLATFORM` | Durable Object | class `PlatformDurableObject`, SQLite migration `v2` (`new_sqlite_classes`); singleton `platform`; holds the platform ledgers — `platform_approvals`, `platform_audit`, `platform_lifecycle_events` (BO-01, CHIGA-D-156) |
 | `BACKUPS` | R2 bucket | `chiga-backups`; backups at `tenants/<tenant>/backup.json`, telemetry snapshots at `ops/telemetry/<tenant>.json`, cron heartbeat at `ops/cron-heartbeat.json` |
 | `EVENTS` | Queue producer + consumer | queue `chiga-events`; max batch 10, timeout 1s |
 | `PASSPORTS` | KV namespace | `chiga-passports`; public passport cache keys `passport:v1:<tenant>:<batchCode>`, TTL 300 s (W6-01) |
-| `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02); the value is a `TenantRegistryRecord { name, plan, suspended, suspendedReason, suspendedAt, suspendedBy, updatedAt, updatedBy, pendingSync }` JSON — the platform tenant list and detail read it instead of calling each tenant DO (CHIGA-D-151), and platform `edit`, `suspend` and `resume` write it in the Worker and queue a `tenant.admin.sync` `TenantEventEnvelope` (`pendingSync` holds the merged `TenantAdminUpdateRequest` still to apply) instead of waiting on a tenant DO (CHIGA-D-152); a legacy `"1"` value reads as a fallback row |
+| `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02); the value is a `TenantRegistryRecord { name, plan, suspended, suspendedReason, suspendedAt, suspendedBy, updatedAt, updatedBy, pendingSync, lifecycle, lifecycleSince, lifecycleReason, lifecycleInvoice, graceEndsOn, closeOn, createdAt, ownerName, ownerEmail }` JSON — the platform tenant list and detail read it instead of calling each tenant DO (CHIGA-D-151), and platform `edit` writes it in the Worker and queues a `tenant.admin.sync` `TenantEventEnvelope` (`pendingSync` holds the merged `TenantAdminUpdateRequest` still to apply) instead of waiting on a tenant DO (CHIGA-D-152); lifecycle moves are applied in the tenant store and the registry is refreshed from its answer (CHIGA-D-156); a legacy `"1"` value reads as a fallback row, and a record without `lifecycle` reads `suspended` when its suspension flag is set and `active` otherwise |
 | `ASSETS` | Static Assets | directory `./public`, `run_worker_first: true`, `not_found_handling: "none"`; serves the PWA shell, manifest, service worker, CSS/JS and icons |
 | triggers | Cron | `0 6 * * *` |
 | WebSocket | Worker/DO fetch | `GET /api/v1/tenants/:tenant/connect` with `Upgrade: websocket` |
@@ -165,6 +166,32 @@ receivable write-offs table + 5 payables payout/utility schedule/accrual/
 reversal/difference tables + 1 tax filings table + 7 close/audit tables + 1
 rider stop events table + 2 rider sync tables + 1 ops alerts table + 2
 production telemetry tables = **96** (host `_cf_KV` is excluded).
+
+### Shop state gate and lifecycle (BO-02 · CHIGA-D-156)
+
+Tenant meta `tenant.lifecycle` holds one of `active`, `grace`, `restricted`,
+`suspended`, `canceled`, `closed` (plus `.since`, `.reason`, `.invoice`,
+`.grace_ends`, `.close_on`; `tenant.suspended` stays as the mirror, `1` only
+while suspended; `tenant.created_at` and `tenant.owner.user_id/name/email`
+are written at onboarding). Rows written before the lifecycle read as
+`suspended` when `tenant.suspended` is `1` and `active` otherwise.
+
+The DO's state gate runs before routing: `/health`, `/internal/*` and the
+public passport (`/public/passport/<batch>`) are never refused by state;
+`closed` refuses the tenant API with `403 Shop · closed`; `restricted`,
+`suspended` and `canceled` refuse mutations only (`403 Shop · restricted`,
+`Shop · suspended`, `Shop · canceled`), so reads and `backup/export` stay
+open. `POST /internal/platform/lifecycle` takes a `TenantLifecycleRequest`
+(`lifecycle`, `reasonCode`, `invoiceNo`, `graceEndsOn`, `closeOn`, `note`,
+`actor`), validates the transition table and the reason code
+(`invoice_overdue`, `abuse`, `legal`, `security`, `owner_request`), writes
+the meta, the mirror and the shop `audit_trail` row (`Platform admin`,
+`Shop state`, detail such as `Suspended · invoice_overdue · bill SB-0001 ·
+payment overdue`), and answers `TenantAdminResponse`; refusals
+`Shop state · unreadable`, `Shop state · actor required`,
+`Shop state · already in state`, `Shop state · transition refused`,
+`Shop state · reason required`. `GET /internal/status` (signed-in shop user)
+backs `GET /api/v1/tenants/:tenant/status`.
 
 ## HTTP surface
 
@@ -3688,4 +3715,4 @@ a fresh tenant reads a zero report instead of `404` (`CHIGA-D-078`).
 - `GET/POST /tax-breadth/paye` (`period`), `/tax-breadth/corporate` (`year`, `taxRateBps`); `GET /tax-breadth/filings`.
 - `GET/POST /pricing/guardrails`; `GET/POST /pricing/overrides`; `POST /pricing/overrides/:overrideNo/decide`.
 - `GET /reports/cost-trend`, `/reports/route-margin`, `/reports/open-variances`; report documents `profit_and_loss`, `balance_sheet`, `cash_flow` through `/reports/documents/:kind`.
-- Platform: `GET /api/v1/ops/tenants`, `GET/PUT /api/v1/ops/tenants/:tenant`, `POST /api/v1/ops/tenants/:tenant/suspend|resume`, `POST /api/v1/ops/tenants/:tenant/refresh`, `POST /api/v1/ops/tenants/refresh-all` (platform session + CSRF; the list and detail read the `ops:tenant:<tenant>` `TenantRegistryRecord` — an unregistered tenant answers `404 Tenant · not found`; `CHIGA-D-151`). `edit`, `suspend` and `resume` write the record in the Worker (`updatedBy` = the operator, `pendingSync` = the changed fields) and queue `tenant.admin.sync` for the tenant DO, so they answer `200 TenantAdminResponse` from the record without a DO call; invalid fields are refused with the store's states (`422 Tenant · name invalid`, `Tenant · plan invalid`, `Tenant · reason too long`), a malformed body is `400 Tenant · unreadable` and a failed KV write is `503 Tenant · not saved` (`CHIGA-D-152`). `refresh` first pushes a `pendingSync` change and then asks the tenant DO `GET /internal/platform/tenant` to rewrite the record, `502 Tenant · not refreshed` when the read or the KV write fails; `refresh-all` answers `TenantRefreshAllResponse { total, refreshed, failed, remaining }`, re-reading up to 10 registered tenants per call (three subrequests each, four when a `pendingSync` change is pushed first, against the Workers Free 50-subrequest budget; `remaining` waits for the next press).
+- Platform: `GET /api/v1/ops/tenants`, `GET/PUT /api/v1/ops/tenants/:tenant`, `POST /api/v1/ops/tenants/:tenant/suspend|resume`, `POST /api/v1/ops/tenants/:tenant/refresh`, `POST /api/v1/ops/tenants/refresh-all` (platform session + CSRF; the list and detail read the `ops:tenant:<tenant>` `TenantRegistryRecord` — an unregistered tenant answers `404 Tenant · not found`; `CHIGA-D-151`). `edit`, `suspend` and `resume` write the record in the Worker (`updatedBy` = the operator, `pendingSync` = the changed fields) and queue `tenant.admin.sync` for the tenant DO, so they answer `200 TenantAdminResponse` from the record without a DO call; invalid fields are refused with the store's states (`422 Tenant · name invalid`, `Tenant · plan invalid`, `Tenant · reason too long`), a malformed body is `400 Tenant · unreadable` and a failed KV write is `503 Tenant · not saved` (`CHIGA-D-152`). `refresh` first pushes a `pendingSync` change and then asks the tenant DO `GET /internal/platform/tenant` to rewrite the record, `502 Tenant · not refreshed` when the read or the KV write fails; `refresh-all` answers `TenantRefreshAllResponse { total, refreshed, failed, remaining }`, re-reading up to 10 registered tenants per call (three subrequests each, four when a `pendingSync` change is pushed first, against the Workers Free 50-subrequest budget; `remaining` waits for the next press). CHIGA-D-156 (BO-01/BO-02): every `/api/v1/ops/*` route checks an operator capability after the session and CSRF (`403 Access · not permitted`): operator records carry `role` (`owner`, `billing`, `engineer`, `support`; records without one read as `owner`; env operator is `owner`; `Operator · role invalid`, `Operator · last owner`, role change revokes sessions), the session response carries `role`, and every successful platform mutation appends one `platform_audit` row in the `PLATFORM` DO. Two-operator approvals: `GET /api/v1/ops/approvals[?state=]`, `POST /api/v1/ops/approvals` `{ action: "tenant.suspend" | "tenant.cancel", subject, reason }` → `AP-0001` pending, valid 30 minutes (any operator may request), `POST /api/v1/ops/approvals/:approvalNo/decide` `{ decision: "approve" | "decline" }` (owner; same login `422 Approval · self approval`, `422 Approval · expired`, `409 Approval · already decided`, `404 Approval · not found`), consumed once when the move applies (`422 Approval · required` when missing or not approved). Lifecycle: `POST /api/v1/ops/tenants/:tenant/grace|restrict` (owner/billing), `POST …/suspend` (owner + approval `tenant.suspend`), `POST …/cancel` (owner + approval `tenant.cancel` + `closeOn`), `POST …/resume` (owner; also reactivates `canceled`), `POST …/close` (owner); the move is applied through the tenant DO `POST /internal/platform/lifecycle`, the registry is refreshed from the store's answer, the `platform_lifecycle_events` row and the audit row are appended (`422 Shop state · already in state | transition refused | reason required`, `503 Shop state · not saved`); `PUT /api/v1/ops/tenants/:tenant` edits name and plan only; `GET /api/v1/ops/audit[?subject=&limit=]` reads the platform audit ledger (owner); `GET /api/v1/tenants/:tenant/status` returns `TenantStatusResponse { tenant, lifecycle, stateLabel, lifecycleSince, invoiceNo, amountLabel, graceEndsOn, closeOn, paymentInstructions }` for the shop shell's state strip.

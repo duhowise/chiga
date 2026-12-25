@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createUi, panel, stat, openDetails, fill, select, submit, text, settle } from './harness.mjs';
+import { createUi, panel, stat, openDetails, fill, select, submit, text, settle, fieldLabels } from './harness.mjs';
 
 // ------------------------------------------------------ R-53 platform tenants
 
@@ -13,17 +13,35 @@ const ASHAIMAN = {
     suspendedAt: null,
     suspendedBy: null,
     updatedAt: '2026-12-15T08:00:00+00:00',
+    lifecycle: 'active',
+    lifecycleLabel: 'Active',
+    lifecycleSince: '2026-12-01T08:00:00+00:00',
+    lifecycleReason: '',
+    lifecycleInvoice: '',
+    graceEndsOn: '',
+    closeOn: '',
+    createdAt: '2026-12-01T08:00:00+00:00',
+    ownerName: 'Ama Mensah',
+    ownerEmail: 'owner@ashaiman.gh',
 };
 
 const TEMA = {
+    ...ASHAIMAN,
     tenant: 'tema',
     name: 'Tema Sachet Co',
     plan: 'pro',
     suspended: true,
-    suspendedReason: 'non-payment',
+    suspendedReason: 'invoice_overdue',
     suspendedAt: '2026-12-20T09:00:00+00:00',
     suspendedBy: 'platform@chiga.local',
     updatedAt: '2026-12-20T09:00:00+00:00',
+    lifecycle: 'suspended',
+    lifecycleLabel: 'Suspended',
+    lifecycleSince: '2026-12-20T09:00:00+00:00',
+    lifecycleReason: 'invoice_overdue',
+    lifecycleInvoice: 'SB-0001',
+    ownerName: 'Kofi Boateng',
+    ownerEmail: 'owner@tema.gh',
 };
 
 const PLATFORM_CTX = { platformCsrf: 'platform-csrf' };
@@ -35,46 +53,51 @@ function press(root, label) {
     return found;
 }
 
-test('platform tenants renders the registry and filters it with the chips and search', async () => {
+test('platform shops renders the register with the six state chips and filters it', async () => {
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': { count: 2, tenants: [ASHAIMAN, TEMA] },
+            'GET /api/v1/ops/approvals': { count: 0, approvals: [] },
             'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
         },
     });
-    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
 
     assert.match(text(node), /Platform registry · every shop on this installation/);
-    const registry = panel(node, 'Tenants');
-    assert.match(text(registry), /Ashaiman Pure Water ashaiman standard Active 15 Dec 2026/);
-    assert.match(text(registry), /Tema Sachet Co tema pro Suspended 20 Dec 2026/);
-    assert.match(text(registry), /2 tenants 1 active · 1 suspended/);
-    assert.match(text(registry), /Suspend refuses every shop sign-in · no tenant data is deleted/);
-    assert.match(text(node), /All 2 Active 1 Suspended 1/);
+    const registry = panel(node, 'Shops');
+    assert.match(text(registry), /Ashaiman Pure Water ashaiman standard Active Ama Mensah 15 Dec 2026/);
+    assert.match(text(registry), /Tema Sachet Co tema pro Suspended Kofi Boateng 20 Dec 2026/);
+    assert.match(text(registry), /2 shops 1 active · 1 suspended/);
+    assert.match(text(registry), /Writes refused in Restricted and Suspended · reads and export stay/);
+    assert.match(text(node), /All 2 Active 1 Grace 0 Restricted 0 Suspended 1 Canceled 0 Closed 0/);
+    assert.match(text(panel(node, 'Approvals')), /No approvals/);
     assert.match(text(panel(node, 'Setup attempts')), /No open setup attempts/);
-    assert.equal(ui.calls.length, 2);
+    assert.equal(ui.calls.length, 3);
     assert.equal(ui.calls[0].method, 'GET');
     assert.equal(ui.calls[0].path, '/api/v1/ops/tenants');
     assert.equal(ui.calls[1].method, 'GET');
-    assert.equal(ui.calls[1].path, '/api/v1/ops/signup-attempts');
+    assert.equal(ui.calls[1].path, '/api/v1/ops/approvals');
+    assert.equal(ui.calls[2].method, 'GET');
+    assert.equal(ui.calls[2].path, '/api/v1/ops/signup-attempts');
 
     press(node, 'Suspended 1');
-    assert.match(text(panel(node, 'Tenants')), /Tema Sachet Co tema pro Suspended 20 Dec 2026/);
-    assert.doesNotMatch(text(panel(node, 'Tenants')), /Ashaiman Pure Water/);
+    assert.match(text(panel(node, 'Shops')), /Tema Sachet Co tema pro Suspended Kofi Boateng/);
+    assert.doesNotMatch(text(panel(node, 'Shops')), /Ashaiman Pure Water/);
 
     press(node, 'All 2');
     const search = node.querySelector('.search-input');
     search.value = 'ashaiman';
     search.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
-    assert.match(text(panel(node, 'Tenants')), /Ashaiman Pure Water ashaiman standard Active/);
-    assert.doesNotMatch(text(panel(node, 'Tenants')), /Tema Sachet Co/);
-    assert.equal(ui.calls.length, 2);
+    assert.match(text(panel(node, 'Shops')), /Ashaiman Pure Water ashaiman standard Active/);
+    assert.doesNotMatch(text(panel(node, 'Shops')), /Tema Sachet Co/);
+    assert.equal(ui.calls.length, 3);
 });
 
-test('platform tenants refreshes every registry row in one call', async () => {
+test('platform shops refreshes every registry row in one call', async () => {
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': { count: 2, tenants: [ASHAIMAN, TEMA] },
+            'GET /api/v1/ops/approvals': { count: 0, approvals: [] },
             'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
             'POST /api/v1/ops/tenants/refresh-all': {
                 total: 2,
@@ -84,7 +107,7 @@ test('platform tenants refreshes every registry row in one call', async () => {
             },
         },
     });
-    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
 
     press(node, 'Refresh all');
     await settle(ui.window);
@@ -93,113 +116,248 @@ test('platform tenants refreshes every registry row in one call', async () => {
     assert.ok(call, 'refresh all POST missing');
     assert.equal(call.method, 'POST');
     assert.equal(call.csrf, 'platform-csrf');
-    assert.match(text(node), /Refreshed 1 of 2 tenants · 1 unreachable/);
+    assert.match(text(node), /Refreshed 1 of 2 shops · 1 unreachable/);
     const reloads = ui.calls.filter(
         (entry) => entry.method === 'GET' && entry.path === '/api/v1/ops/tenants',
     );
     assert.equal(reloads.length, 2);
 });
 
-test('platform tenants opens the detail, suspends with a reason and reactivates', async () => {
-    let suspended = false;
-    let reason = null;
-    let by = null;
-    let at = null;
-    const current = () => ({
-        ...ASHAIMAN,
-        suspended,
-        suspendedReason: reason,
-        suspendedAt: at,
-        suspendedBy: by,
-    });
+test('platform shops walks the lifecycle: grace, restrict, suspend with an approval, resume', async () => {
+    const record = { ...ASHAIMAN };
+    const tenant = () => ({ ...record });
     const ui = createUi({
         routes: {
-            'GET /api/v1/ops/tenants': () => ({ count: 1, tenants: [current()] }),
+            'GET /api/v1/ops/tenants': () => ({ count: 1, tenants: [tenant()] }),
+            'GET /api/v1/ops/approvals': { count: 0, approvals: [] },
             'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
-            'GET /api/v1/ops/tenants/ashaiman': () => current(),
-            'POST /api/v1/ops/tenants/ashaiman/refresh': () => current(),
+            'GET /api/v1/ops/tenants/ashaiman': () => tenant(),
+            'POST /api/v1/ops/tenants/ashaiman/grace': (call) => {
+                Object.assign(record, {
+                    lifecycle: 'grace',
+                    lifecycleLabel: 'Grace period',
+                    lifecycleSince: '2026-12-21T09:00:00+00:00',
+                    lifecycleInvoice: call.body.invoiceNo,
+                    graceEndsOn: call.body.graceEndsOn,
+                });
+                return tenant();
+            },
+            'POST /api/v1/ops/tenants/ashaiman/restrict': (call) => {
+                Object.assign(record, {
+                    lifecycle: 'restricted',
+                    lifecycleLabel: 'Restricted · read only',
+                    lifecycleSince: '2026-12-22T09:00:00+00:00',
+                    lifecycleReason: call.body.reasonCode,
+                });
+                return tenant();
+            },
             'POST /api/v1/ops/tenants/ashaiman/suspend': (call) => {
-                suspended = true;
-                reason = call.body.reason;
-                by = 'platform@chiga.local';
-                at = '2026-12-20T09:00:00+00:00';
-                return current();
+                Object.assign(record, {
+                    lifecycle: 'suspended',
+                    lifecycleLabel: 'Suspended',
+                    lifecycleSince: '2026-12-23T09:00:00+00:00',
+                    lifecycleReason: call.body.reasonCode,
+                    suspended: true,
+                    suspendedReason: call.body.reasonCode,
+                });
+                return tenant();
             },
             'POST /api/v1/ops/tenants/ashaiman/resume': () => {
-                suspended = false;
-                reason = '';
-                at = '';
-                by = 'platform@chiga.local';
-                return current();
+                Object.assign(record, {
+                    lifecycle: 'active',
+                    lifecycleLabel: 'Active',
+                    lifecycleSince: '2026-12-24T09:00:00+00:00',
+                    lifecycleReason: '',
+                    lifecycleInvoice: '',
+                    graceEndsOn: '',
+                    suspended: false,
+                    suspendedReason: null,
+                });
+                return tenant();
             },
+            'POST /api/v1/ops/tenants/ashaiman/refresh': () => tenant(),
+            'POST /api/v1/ops/approvals': (call) => ({
+                approvalNo: 'AP-0001',
+                action: call.body.action,
+                subject: call.body.subject,
+                reason: call.body.reason,
+                state: 'pending',
+            }),
         },
     });
-    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
 
     press(node, 'Ashaiman Pure Water');
     await settle(ui.window);
 
-    let detail = panel(node, 'Tenant · Ashaiman Pure Water');
+    let detail = panel(node, 'Shop · Ashaiman Pure Water');
     assert.ok(detail, 'detail panel missing');
     assert.match(text(detail), /Platform registry · ashaiman · Active/);
     assert.match(text(detail), /Active · plan standard/);
-    assert.match(text(detail), /Trading name Ashaiman Pure Water Shop code ashaiman Plan standard State Active Last change 15 Dec 2026/);
-    let suspension = panel(node, 'Suspension');
-    assert.match(text(suspension), /Suspended reason — Suspended at — Suspended by —/);
-    assert.match(text(suspension), /Suspend refuses every shop sign-in · no tenant data is deleted/);
+    assert.match(text(detail), /Trading name Ashaiman Pure Water Shop code ashaiman Plan standard Owner Ama Mensah · owner@ashaiman\.gh Opened 1 Dec 2026 Last change 15 Dec 2026/);
+    let statePanel = panel(node, 'Shop state');
+    assert.ok(statePanel, 'state panel missing');
+    assert.match(text(statePanel), /Writes refused in Restricted and Suspended · reads and export stay/);
+    assert.match(text(statePanel), /State Active · since 1 Dec 2026 Reason code — Shop bill — Grace ends — Closes —/);
 
-    press(node, 'Refresh tenant');
+    press(node, 'Refresh shop');
     await settle(ui.window);
     const refreshCall = ui.calls.find((call) => call.path === '/api/v1/ops/tenants/ashaiman/refresh');
     assert.ok(refreshCall, 'refresh POST missing');
     assert.equal(refreshCall.method, 'POST');
     assert.equal(refreshCall.csrf, 'platform-csrf');
 
-    const suspendPanel = panel(node, 'Suspend tenant');
-    assert.ok(suspendPanel, 'suspend panel missing');
-    const suspendDetails = openDetails(suspendPanel, 'Suspend tenant');
-    fill(suspendDetails, 'Reason', 'non-payment');
-    await submit(suspendDetails);
+    let actions = panel(node, 'Shop state actions');
+    assert.ok(actions, 'state actions panel missing');
+    const grace = openDetails(actions, 'Start grace');
+    fill(grace, 'Shop bill', 'SB-0001');
+    fill(grace, 'Grace ends on', '2027-01-12');
+    await submit(grace);
+    const graceCall = ui.calls.find((call) => call.path === '/api/v1/ops/tenants/ashaiman/grace');
+    assert.ok(graceCall, 'grace POST missing');
+    assert.equal(graceCall.csrf, 'platform-csrf');
+    assert.equal(graceCall.body.invoiceNo, 'SB-0001');
+    assert.equal(graceCall.body.graceEndsOn, '2027-01-12');
+    detail = panel(node, 'Shop · Ashaiman Pure Water');
+    assert.match(text(detail), /Platform registry · ashaiman · Grace period/);
+    assert.match(text(detail), /Grace period · plan standard/);
+    statePanel = panel(node, 'Shop state');
+    assert.match(text(statePanel), /State Grace period · since 21 Dec 2026 Reason code — Shop bill SB-0001 Grace ends 12 Jan 2027 Closes —/);
 
+    actions = panel(node, 'Shop state actions');
+    const restrict = openDetails(actions, 'Restrict shop');
+    select(restrict, 'Reason code', 'invoice_overdue');
+    await submit(restrict);
+    const restrictCall = ui.calls.find((call) => call.path === '/api/v1/ops/tenants/ashaiman/restrict');
+    assert.ok(restrictCall, 'restrict POST missing');
+    assert.equal(restrictCall.body.reasonCode, 'invoice_overdue');
+    detail = panel(node, 'Shop · Ashaiman Pure Water');
+    assert.match(text(detail), /Restricted · read only · plan standard/);
+
+    actions = panel(node, 'Shop state actions');
+    const suspend = openDetails(actions, 'Suspend shop');
+    assert.deepEqual(fieldLabels(suspend), ['Approval', 'Reason code', 'Shop bill', 'Note']);
+    fill(suspend, 'Approval', 'AP-0001');
+    select(suspend, 'Reason code', 'invoice_overdue');
+    fill(suspend, 'Shop bill', 'SB-0001');
+    await submit(suspend);
     const suspendCall = ui.calls.find((call) => call.path === '/api/v1/ops/tenants/ashaiman/suspend');
     assert.ok(suspendCall, 'suspend POST missing');
-    assert.equal(suspendCall.method, 'POST');
-    assert.deepEqual(suspendCall.body, { reason: 'non-payment' });
-    assert.equal(suspendCall.csrf, 'platform-csrf');
-
-    detail = panel(node, 'Tenant · Ashaiman Pure Water');
-    assert.match(text(detail), /Platform registry · ashaiman · Suspended/);
+    assert.equal(suspendCall.body.approvalNo, 'AP-0001');
+    assert.equal(suspendCall.body.reasonCode, 'invoice_overdue');
+    assert.equal(suspendCall.body.invoiceNo, 'SB-0001');
+    detail = panel(node, 'Shop · Ashaiman Pure Water');
     assert.match(text(detail), /Suspended · plan standard/);
-    assert.match(text(detail), /State Suspended/);
-    suspension = panel(node, 'Suspension');
-    assert.match(text(suspension), /Suspended reason non-payment Suspended at 20 Dec 2026 Suspended by platform@chiga.local/);
-    assert.match(text(suspension), /Suspended tenant · every shop request is refused until reactivated/);
-    assert.equal(panel(node, 'Suspend tenant'), undefined);
 
-    press(node, 'Reactivate tenant');
-    await settle(ui.window);
+    actions = panel(node, 'Shop state actions');
+    assert.ok(actions, 'suspended actions missing');
+    const resume = openDetails(actions, 'Resume shop');
+    await submit(resume);
     const resumeCall = ui.calls.find((call) => call.path === '/api/v1/ops/tenants/ashaiman/resume');
     assert.ok(resumeCall, 'resume POST missing');
-    assert.equal(resumeCall.method, 'POST');
-    assert.equal(resumeCall.csrf, 'platform-csrf');
+    detail = panel(node, 'Shop · Ashaiman Pure Water');
+    assert.match(text(detail), /Active · plan standard/);
+    assert.ok(openDetails(panel(node, 'Shop state actions'), 'Start grace'), 'grace action did not return');
 
-    detail = panel(node, 'Tenant · Ashaiman Pure Water');
-    assert.match(text(detail), /State Active/);
-    assert.ok(panel(node, 'Suspend tenant'), 'suspend panel did not return');
+    const approvalPanel = panel(node, 'Two-operator approval');
+    assert.ok(approvalPanel, 'approval request panel missing');
+    assert.match(text(approvalPanel), /A second operator approves the request before the move applies/);
+    const request = openDetails(approvalPanel, 'Request suspension approval');
+    fill(request, 'Reason', 'Non-payment');
+    await submit(request);
+    const approvalCall = ui.calls.find((call) => call.method === 'POST' && call.path === '/api/v1/ops/approvals');
+    assert.ok(approvalCall, 'approval request POST missing');
+    assert.deepEqual(approvalCall.body, {
+        action: 'tenant.suspend',
+        subject: 'ashaiman',
+        reason: 'Non-payment',
+    });
+    assert.equal(approvalCall.csrf, 'platform-csrf');
+    assert.match(text(node.querySelector('.screen-feedback')), /Approval AP-0001 requested · a second operator decides/);
 
     press(node, 'Close');
     await settle(ui.window);
-    assert.equal(panel(node, 'Tenant · Ashaiman Pure Water'), undefined);
-    assert.match(text(panel(node, 'Tenants')), /Ashaiman Pure Water ashaiman standard Active/);
+    assert.equal(panel(node, 'Shop · Ashaiman Pure Water'), undefined);
 });
 
-test('platform tenants edits the trading name and plan and cancels without a write', async () => {
+test('platform shops lists approvals and decides a pending one', async () => {
+    let approvals = [
+        {
+            approvalNo: 'AP-0001',
+            action: 'tenant.suspend',
+            subject: 'ashaiman',
+            reason: 'Invoice overdue',
+            state: 'pending',
+            requestedBy: 'billing@chiga.local',
+            requestedAt: '2026-12-23T09:00:00+00:00',
+            expiresAt: '2026-12-23T09:30:00+00:00',
+            decidedBy: '',
+            decidedAt: '',
+            usedBy: '',
+            usedAt: '',
+        },
+        {
+            approvalNo: 'AP-0000',
+            action: 'tenant.cancel',
+            subject: 'tema',
+            reason: 'Owner asked to close',
+            state: 'used',
+            requestedBy: 'support@chiga.local',
+            requestedAt: '2026-12-22T09:00:00+00:00',
+            expiresAt: '2026-12-22T09:30:00+00:00',
+            decidedBy: 'owner@chiga.local',
+            decidedAt: '2026-12-22T09:10:00+00:00',
+            usedBy: 'support@chiga.local',
+            usedAt: '2026-12-22T09:20:00+00:00',
+        },
+    ];
+    const ui = createUi({
+        routes: {
+            'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/approvals': () => ({ count: approvals.length, approvals }),
+            'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
+            'POST /api/v1/ops/approvals/AP-0001/decide': (call) => {
+                approvals = approvals.map((row) => (row.approvalNo === 'AP-0001'
+                    ? {
+                        ...row,
+                        state: call.body.decision === 'approve' ? 'approved' : 'declined',
+                        decidedBy: 'owner@chiga.local',
+                        decidedAt: '2026-12-23T09:10:00+00:00',
+                    }
+                    : row));
+                return approvals[0];
+            },
+        },
+    });
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
+
+    let panelNode = panel(node, 'Approvals');
+    assert.ok(panelNode, 'approvals panel missing');
+    assert.match(text(panelNode), /AP-0001 Suspend ashaiman billing@chiga\.local Pending Approve Decline/);
+    assert.match(text(panelNode), /AP-0000 Cancel tema support@chiga\.local Used/);
+    assert.match(text(panelNode), /2 approvals 1 pending/);
+
+    press(panelNode, 'Approve');
+    await settle(ui.window);
+
+    const decide = ui.calls.find((call) => call.path === '/api/v1/ops/approvals/AP-0001/decide');
+    assert.ok(decide, 'decide POST missing');
+    assert.deepEqual(decide.body, { decision: 'approve' });
+    assert.equal(decide.csrf, 'platform-csrf');
+    panelNode = panel(node, 'Approvals');
+    assert.match(text(panelNode), /AP-0001 Suspend ashaiman billing@chiga\.local Approved/);
+    assert.doesNotMatch(text(panelNode), /Pending/);
+    assert.match(text(panelNode), /2 approvals/);
+});
+
+test('platform shops edits the trading name and plan and cancels without a write', async () => {
     let name = ASHAIMAN.name;
     let plan = ASHAIMAN.plan;
     const current = () => ({ ...ASHAIMAN, name, plan });
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': () => ({ count: 1, tenants: [current()] }),
+            'GET /api/v1/ops/approvals': { count: 0, approvals: [] },
             'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
             'GET /api/v1/ops/tenants/ashaiman': () => current(),
             'PUT /api/v1/ops/tenants/ashaiman': (call) => {
@@ -209,32 +367,32 @@ test('platform tenants edits the trading name and plan and cancels without a wri
             },
         },
     });
-    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
 
     press(node, 'Ashaiman Pure Water');
     await settle(ui.window);
-    press(node, 'Edit tenant');
+    press(node, 'Edit shop');
 
-    let edit = panel(node, 'Edit tenant');
+    let edit = panel(node, 'Edit shop');
     assert.ok(edit, 'edit panel missing');
     assert.match(text(edit), /Platform registry · ashaiman · draft/);
     assert.match(text(edit), /Draft · nothing posted/);
     assert.match(text(edit), /Shop code ashaiman State Active/);
-    assert.match(text(edit), /Shop code and state are not edited here · suspension is its own act/);
+    assert.match(text(edit), /Shop code and shop state are not edited here · the shop state has its own actions/);
 
     const callsBeforeCancel = ui.calls.length;
-    let details = openDetails(edit, 'Edit tenant');
+    let details = openDetails(edit, 'Edit shop');
     press(details, 'Cancel');
     await settle(ui.window);
     const writesAfterCancel = ui.calls
         .slice(callsBeforeCancel)
         .filter((call) => call.method !== 'GET');
     assert.deepEqual(writesAfterCancel, []);
-    assert.ok(panel(node, 'Tenant · Ashaiman Pure Water'), 'cancel did not return to the detail');
+    assert.ok(panel(node, 'Shop · Ashaiman Pure Water'), 'cancel did not return to the detail');
 
-    press(node, 'Edit tenant');
-    edit = panel(node, 'Edit tenant');
-    details = openDetails(edit, 'Edit tenant');
+    press(node, 'Edit shop');
+    edit = panel(node, 'Edit shop');
+    details = openDetails(edit, 'Edit shop');
     fill(details, 'Trading name', 'Ashaiman Pure Water Ltd');
     fill(details, 'Plan', 'pro');
     await submit(details);
@@ -245,35 +403,36 @@ test('platform tenants edits the trading name and plan and cancels without a wri
     assert.deepEqual(putCall.body, { name: 'Ashaiman Pure Water Ltd', plan: 'pro' });
     assert.equal(putCall.csrf, 'platform-csrf');
 
-    const detail = panel(node, 'Tenant · Ashaiman Pure Water Ltd');
-    assert.ok(detail, 'detail did not re-read the edited tenant');
-    assert.match(text(detail), /Trading name Ashaiman Pure Water Ltd Shop code ashaiman Plan pro State Active/);
+    const detail = panel(node, 'Shop · Ashaiman Pure Water Ltd');
+    assert.ok(detail, 'detail did not re-read the edited shop');
+    assert.match(text(detail), /Trading name Ashaiman Pure Water Ltd Shop code ashaiman Plan pro/);
 });
 
-test('platform tenants surfaces a refused suspension in the feedback banner', async () => {
+test('platform shops surfaces a refused suspension in the feedback banner', async () => {
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/approvals': { count: 0, approvals: [] },
             'GET /api/v1/ops/signup-attempts': { count: 0, attempts: [] },
             'GET /api/v1/ops/tenants/ashaiman': ASHAIMAN,
             'POST /api/v1/ops/tenants/ashaiman/suspend': {
                 status: 422,
-                body: { error: 'Tenant · reason too long' },
+                body: { error: 'Approval · required' },
             },
         },
     });
-    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
     press(node, 'Ashaiman Pure Water');
     await settle(ui.window);
 
-    const details = openDetails(panel(node, 'Suspend tenant'), 'Suspend tenant');
-    fill(details, 'Reason', 'x'.repeat(501));
+    const actions = panel(node, 'Shop state actions');
+    const details = openDetails(actions, 'Suspend shop');
     await submit(details);
 
     const feedback = node.querySelector('.screen-feedback');
     assert.equal(feedback.hidden, false);
-    assert.match(text(feedback), /Tenant · reason too long/);
-    assert.ok(panel(node, 'Tenant · Ashaiman Pure Water'), 'detail disappeared after a refusal');
+    assert.match(text(feedback), /Approval · required/);
+    assert.ok(panel(node, 'Shop · Ashaiman Pure Water'), 'detail disappeared after a refusal');
 });
 
 // -------------------------------------------- CHIGA-D-142 setup attempts
@@ -295,6 +454,7 @@ test('platform tenants lists abandoned setup attempts and sends one follow-up a 
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/approvals': { count: 0, approvals: [] },
             'GET /api/v1/ops/signup-attempts': () => ({ count: 1, attempts: [attempt()] }),
             'POST /api/v1/ops/signup-attempts/a1b2c3d4/follow-up': () => {
                 followed = true;
@@ -302,7 +462,7 @@ test('platform tenants lists abandoned setup attempts and sends one follow-up a 
             },
         },
     });
-    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
 
     let attempts = panel(node, 'Setup attempts');
     assert.ok(attempts, 'attempts panel missing');
@@ -334,10 +494,11 @@ test('platform tenants says when setup attempts cannot be read', async () => {
     const ui = createUi({
         routes: {
             'GET /api/v1/ops/tenants': { count: 1, tenants: [ASHAIMAN] },
+            'GET /api/v1/ops/approvals': { count: 0, approvals: [] },
             'GET /api/v1/ops/signup-attempts': { status: 503, body: { error: 'Attempts · unreadable' } },
         },
     });
-    const { node } = await ui.render('Tenants', PLATFORM_CTX);
+    const { node } = await ui.render('Shops', PLATFORM_CTX);
     assert.match(text(panel(node, 'Setup attempts')), /Attempts · unreadable/);
 });
 
@@ -662,6 +823,7 @@ test('platform settings manages operators, onboarding, monitoring and maintenanc
     const operators = [{
         login: 'owner@chiga.app',
         name: 'Ama Mensah',
+        role: 'owner',
         active: true,
         createdAt: '2026-12-20T09:00:00+00:00',
         updatedAt: '2026-12-22T10:00:00+00:00',
@@ -682,6 +844,7 @@ test('platform settings manages operators, onboarding, monitoring and maintenanc
             'POST /api/v1/ops/operators': (call) => ({
                 login: call.body.login,
                 name: call.body.name,
+                role: call.body.role,
                 active: true,
                 createdAt: '2026-12-23T06:00:00+00:00',
                 updatedAt: '2026-12-23T06:00:00+00:00',
@@ -690,6 +853,11 @@ test('platform settings manages operators, onboarding, monitoring and maintenanc
             'PUT /api/v1/ops/operators/owner%40chiga.app': () => ({
                 ...operators[0],
                 active: false,
+            }),
+            'PUT /api/v1/ops/operators/billing%40chiga.app': (call) => ({
+                ...operators[0],
+                login: 'billing@chiga.app',
+                role: call.body.role,
             }),
             'POST /api/v1/ops/sessions/sign-out-all': { status: 204, body: null },
         },
@@ -708,7 +876,7 @@ test('platform settings manages operators, onboarding, monitoring and maintenanc
     assert.match(text(node), /Platform settings · operators · onboarding · monitoring/);
     const operatorPanel = panel(node, 'Operators');
     assert.ok(operatorPanel, 'operators panel missing');
-    assert.match(text(operatorPanel), /owner@chiga\.app Ama Mensah Active 22 Dec 2026 Disable/);
+    assert.match(text(operatorPanel), /owner@chiga\.app Ama Mensah Owner Active 22 Dec 2026 Disable/);
     assert.match(text(operatorPanel), /Deploy operator still signs in · add a named operator before rotating the deploy secret/);
 
     press(operatorPanel, 'Disable');
@@ -721,14 +889,25 @@ test('platform settings manages operators, onboarding, monitoring and maintenanc
     const add = openDetails(operatorPanel, 'Add operator');
     fill(add, 'Login', 'second@chiga.app');
     fill(add, 'Name', 'Kofi Boateng');
+    select(add, 'Role', 'billing');
     fill(add, 'Initial password', 'Second pass 2026');
     await submit(add);
     const created = ui.calls.find((call) => call.method === 'POST' && call.path === '/api/v1/ops/operators');
     assert.ok(created, 'create operator POST missing');
     assert.equal(created.body.login, 'second@chiga.app');
     assert.equal(created.body.name, 'Kofi Boateng');
+    assert.equal(created.body.role, 'billing');
     assert.match(created.body.prehash, /^[0-9a-f]{64}$/);
     assert.equal(created.csrf, 'platform-csrf');
+
+    const setRole = openDetails(operatorPanel, 'Set role');
+    fill(setRole, 'Login', 'billing@chiga.app');
+    select(setRole, 'Role', 'engineer');
+    await submit(setRole);
+    const rolePut = ui.calls.find((call) => call.method === 'PUT' && call.path === '/api/v1/ops/operators/billing%40chiga.app');
+    assert.ok(rolePut, 'set role PUT missing');
+    assert.deepEqual(rolePut.body, { role: 'engineer' });
+    assert.equal(rolePut.csrf, 'platform-csrf');
 
     const onboarding = panel(node, 'Onboarding');
     assert.match(text(onboarding), /Mode Open Invite code — Default plan standard Plans standard · pro/);

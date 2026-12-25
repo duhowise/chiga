@@ -106,21 +106,153 @@ public sealed class TenantStore
     public TenantAdminResponse GetAdmin()
     {
         Migrate();
+        var lifecycle = GetLifecycleState();
         return new TenantAdminResponse(
             TenantId,
             GetMeta("name") ?? TenantId,
             GetMeta("tenant.plan") ?? "standard",
-            string.Equals(GetMeta("tenant.suspended"), "1", StringComparison.Ordinal),
+            string.Equals(lifecycle, TenantLifecycle.Suspended, StringComparison.Ordinal),
             GetMeta("tenant.suspended.reason"),
             GetMeta("tenant.suspended.at"),
             GetMeta("tenant.suspended.by"),
-            GetMeta("tenant.updated_at") ?? _clock().ToString("O"));
+            GetMeta("tenant.updated_at") ?? _clock().ToString("O"),
+            lifecycle,
+            TenantLifecycle.Label(lifecycle),
+            GetMeta("tenant.lifecycle.since") ?? string.Empty,
+            GetMeta("tenant.lifecycle.reason") ?? string.Empty,
+            GetMeta("tenant.lifecycle.invoice") ?? string.Empty,
+            GetMeta("tenant.lifecycle.grace_ends") ?? string.Empty,
+            GetMeta("tenant.lifecycle.close_on") ?? string.Empty,
+            GetMeta("tenant.created_at") ?? string.Empty,
+            GetMeta("tenant.owner.name") ?? string.Empty,
+            GetMeta("tenant.owner.email") ?? string.Empty);
+    }
+
+    // CHIGA-D-156 (BO-02): the lifecycle state. Rows written before the
+    // lifecycle existed only carry the suspension flag — they read as
+    // `suspended` when it is set and `active` otherwise.
+    public string GetLifecycleState()
+    {
+        Migrate();
+        var raw = GetMetaInternal("tenant.lifecycle");
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            return TenantLifecycle.Normalize(raw);
+        }
+        return string.Equals(GetMetaInternal("tenant.suspended"), "1", StringComparison.Ordinal)
+            ? TenantLifecycle.Suspended
+            : TenantLifecycle.Active;
     }
 
     public bool IsSuspended()
     {
         Migrate();
-        return string.Equals(GetMeta("tenant.suspended"), "1", StringComparison.Ordinal);
+        return string.Equals(GetLifecycleState(), TenantLifecycle.Suspended, StringComparison.Ordinal);
+    }
+
+    // One platform lifecycle move (BO-02). Validates the transition table and
+    // the reason code before writing anything, then writes the meta, the
+    // compatibility suspension mirror and the shop's own audit trail row.
+    public TenantAdminResponse SetLifecycle(TenantLifecycleRequest? request, string? actor)
+    {
+        Migrate();
+        if (request is null)
+        {
+            throw new ConfigurationRefusalException(400, "Shop state · unreadable");
+        }
+        var actorName = (actor ?? request.Actor ?? string.Empty).Trim();
+        if (actorName.Length == 0 || actorName.Length > 160)
+        {
+            throw new ConfigurationRefusalException(422, "Shop state · actor required");
+        }
+        var target = (request.Lifecycle ?? string.Empty).Trim().ToLowerInvariant();
+        if (!TenantLifecycle.IsState(target))
+        {
+            throw new ConfigurationRefusalException(422, "Shop state · transition refused");
+        }
+        var current = GetLifecycleState();
+        if (string.Equals(current, target, StringComparison.Ordinal))
+        {
+            throw new ConfigurationRefusalException(422, "Shop state · already in state");
+        }
+        if (!TenantLifecycle.CanTransition(current, target))
+        {
+            throw new ConfigurationRefusalException(422, "Shop state · transition refused");
+        }
+        var reasonCode = (request.ReasonCode ?? string.Empty).Trim().ToLowerInvariant();
+        if (TenantLifecycle.RequiresReasonCode(target) && !TenantLifecycle.IsReasonCode(reasonCode))
+        {
+            throw new ConfigurationRefusalException(422, "Shop state · reason required");
+        }
+        var closeOn = (request.CloseOn ?? string.Empty).Trim();
+        if (string.Equals(target, TenantLifecycle.Canceled, StringComparison.Ordinal) && closeOn.Length == 0)
+        {
+            throw new ConfigurationRefusalException(422, "Shop state · transition refused");
+        }
+        var graceEndsOn = (request.GraceEndsOn ?? string.Empty).Trim();
+        var invoiceNo = (request.InvoiceNo ?? string.Empty).Trim();
+        if (invoiceNo.Length > 64)
+        {
+            invoiceNo = invoiceNo[..64];
+        }
+        var note = (request.Note ?? string.Empty).Trim();
+        if (note.Length > 500)
+        {
+            note = note[..500];
+        }
+        var now = _clock().ToUniversalTime().ToString("O");
+        PutMeta("tenant.lifecycle", target);
+        PutMeta("tenant.lifecycle.since", now);
+        PutMeta("tenant.lifecycle.reason", string.Equals(target, TenantLifecycle.Active, StringComparison.Ordinal) ? string.Empty : reasonCode);
+        PutMeta("tenant.lifecycle.invoice", string.Equals(target, TenantLifecycle.Active, StringComparison.Ordinal) ? string.Empty : invoiceNo);
+        PutMeta("tenant.lifecycle.grace_ends", string.Equals(target, TenantLifecycle.Grace, StringComparison.Ordinal) ? graceEndsOn : string.Empty);
+        PutMeta("tenant.lifecycle.close_on", target is TenantLifecycle.Canceled or TenantLifecycle.Closed ? closeOn : string.Empty);
+        if (string.Equals(target, TenantLifecycle.Suspended, StringComparison.Ordinal))
+        {
+            PutMeta("tenant.suspended", "1");
+            PutMeta("tenant.suspended.reason", reasonCode);
+            PutMeta("tenant.suspended.at", now);
+            PutMeta("tenant.suspended.by", actorName);
+        }
+        else
+        {
+            PutMeta("tenant.suspended", "0");
+            PutMeta("tenant.suspended.reason", string.Empty);
+            PutMeta("tenant.suspended.at", string.Empty);
+            PutMeta("tenant.suspended.by", actorName);
+        }
+        PutMeta("tenant.updated_at", now);
+        new AuditTrailStore(_db, _clock).Append(
+            actorName,
+            "Platform admin",
+            "Shop state",
+            LifecycleDetail(target, reasonCode, invoiceNo, note),
+            null,
+            "platform_admin");
+        return GetAdmin();
+    }
+
+    private static string LifecycleDetail(string target, string reasonCode, string invoiceNo, string note)
+    {
+        var parts = new List<string>
+        {
+            string.Equals(target, TenantLifecycle.Active, StringComparison.Ordinal)
+                ? "Resumed"
+                : TenantLifecycle.Label(target),
+        };
+        if (reasonCode.Length > 0)
+        {
+            parts.Add(reasonCode);
+        }
+        if (invoiceNo.Length > 0)
+        {
+            parts.Add("bill " + invoiceNo);
+        }
+        if (note.Length > 0)
+        {
+            parts.Add(note);
+        }
+        return string.Join(" · ", parts);
     }
 
     public TenantAdminResponse UpdateAdmin(TenantAdminUpdateRequest? request, string? actor)
@@ -181,6 +313,8 @@ public sealed class TenantStore
                     PutMeta("tenant.suspended.reason", reason);
                     PutMeta("tenant.suspended.at", now);
                     PutMeta("tenant.suspended.by", actorName);
+                    PutMeta("tenant.lifecycle", TenantLifecycle.Suspended);
+                    PutMeta("tenant.lifecycle.since", now);
                     changes.Add(reason.Length == 0 ? "Suspended" : $"Suspended · {reason}");
                 }
                 else
@@ -189,6 +323,9 @@ public sealed class TenantStore
                     PutMeta("tenant.suspended.reason", string.Empty);
                     PutMeta("tenant.suspended.at", string.Empty);
                     PutMeta("tenant.suspended.by", actorName);
+                    PutMeta("tenant.lifecycle", TenantLifecycle.Active);
+                    PutMeta("tenant.lifecycle.since", now);
+                    PutMeta("tenant.lifecycle.reason", string.Empty);
                     changes.Add("Resumed");
                 }
             }

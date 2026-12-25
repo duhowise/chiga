@@ -120,6 +120,8 @@ def main() -> int:
     do_bindings = config.get("durable_objects", {}).get("bindings") or []
     if not any(b.get("name") == "TENANTS" for b in do_bindings):
         blockers.append("durable_objects.bindings is missing TENANTS")
+    if not any(b.get("name") == "PLATFORM" for b in do_bindings):
+        blockers.append("durable_objects.bindings is missing PLATFORM")
     migrations = config.get("migrations") or []
     if not any("TenantDurableObject" in (m.get("new_sqlite_classes") or [])
                for m in migrations):

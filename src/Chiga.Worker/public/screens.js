@@ -9169,12 +9169,210 @@
         return screen;
     }
 
+    // CHIGA-D-156 (BO-02): the six shop states, the trade's words for them
+    // and the reason codes every access removal carries.
+    const PLATFORM_LIFECYCLE = [
+        ['active', 'Active'],
+        ['grace', 'Grace'],
+        ['restricted', 'Restricted'],
+        ['suspended', 'Suspended'],
+        ['canceled', 'Canceled'],
+        ['closed', 'Closed'],
+    ];
+
+    const PLATFORM_STATE_LABELS = {
+        active: 'Active',
+        grace: 'Grace period',
+        restricted: 'Restricted · read only',
+        suspended: 'Suspended',
+        canceled: 'Canceled',
+        closed: 'Closed',
+    };
+
+    const PLATFORM_REASON_CODES = [
+        ['invoice_overdue', 'Invoice overdue'],
+        ['abuse', 'Abuse'],
+        ['legal', 'Legal'],
+        ['security', 'Security'],
+        ['owner_request', 'Owner request'],
+    ];
+
+    const PLATFORM_OPERATOR_ROLES = [
+        ['owner', 'Owner'],
+        ['billing', 'Billing'],
+        ['engineer', 'Engineer'],
+        ['support', 'Support'],
+    ];
+
+    function platformOperatorRoleLabel(role) {
+        return PLATFORM_OPERATOR_ROLES.find(([key]) => key === role)?.[1]
+            ?? (role ? role[0].toUpperCase() + role.slice(1) : 'Owner');
+    }
+
+    const PLATFORM_APPROVAL_ACTIONS = {
+        'tenant.suspend': 'Suspend',
+        'tenant.cancel': 'Cancel',
+    };
+
+    const PLATFORM_APPROVAL_STATES = {
+        pending: 'Pending',
+        approved: 'Approved',
+        declined: 'Declined',
+        used: 'Used',
+        expired: 'Expired',
+    };
+
+    function platformTenantLifecycle(row) {
+        if (row?.lifecycle) {
+            return row.lifecycle;
+        }
+        return row?.suspended === true ? 'suspended' : 'active';
+    }
+
     function platformTenantState(row) {
-        return row.suspended === true ? 'Suspended' : 'Active';
+        if (row?.lifecycleLabel) {
+            return row.lifecycleLabel;
+        }
+        return PLATFORM_STATE_LABELS[platformTenantLifecycle(row)] ?? 'Active';
+    }
+
+    function platformLifecycleTone(state) {
+        return state === 'active' ? 'neutral' : 'warning';
+    }
+
+    function platformLifecycleCounts(rows) {
+        const counts = {};
+        for (const [key] of PLATFORM_LIFECYCLE) {
+            counts[key] = 0;
+        }
+        for (const row of rows) {
+            const key = platformTenantLifecycle(row);
+            counts[key] = (counts[key] ?? 0) + 1;
+        }
+        return counts;
+    }
+
+    function platformLifecycleSummary(rows) {
+        const counts = platformLifecycleCounts(rows);
+        const parts = [];
+        for (const [key] of PLATFORM_LIFECYCLE) {
+            if ((counts[key] ?? 0) > 0) {
+                parts.push(`${qty(counts[key])} ${key}`);
+            }
+        }
+        return parts.join(' · ');
+    }
+
+    function platformApprovalActionLabel(action) {
+        return PLATFORM_APPROVAL_ACTIONS[action] ?? action ?? '—';
+    }
+
+    function platformApprovalStateLabel(state) {
+        return PLATFORM_APPROVAL_STATES[state] ?? state ?? '—';
     }
 
     function platformTenantDate(value) {
         return value ? dateLabel(value) : '—';
+    }
+
+    // The moves the transition table allows from each state (CHIGA-D-156).
+    function platformLifecycleMoves(state) {
+        const suspend = {
+            key: 'suspend',
+            label: 'Suspend shop',
+            request: 'Suspension',
+            approval: true,
+            reason: true,
+        };
+        const cancel = {
+            key: 'cancel',
+            label: 'Cancel shop',
+            request: 'Cancellation',
+            approval: true,
+            reason: true,
+            closeOn: true,
+        };
+        if (state === 'active') {
+            return [
+                { key: 'grace', label: 'Start grace', graceEnds: true },
+                suspend,
+                cancel,
+            ];
+        }
+        if (state === 'grace') {
+            return [
+                { key: 'restrict', label: 'Restrict shop', request: 'Restriction', reason: true },
+                suspend,
+                cancel,
+                { key: 'resume', label: 'Resume shop' },
+            ];
+        }
+        if (state === 'restricted') {
+            return [suspend, cancel, { key: 'resume', label: 'Resume shop' }];
+        }
+        if (state === 'suspended') {
+            return [{ key: 'resume', label: 'Resume shop' }, cancel];
+        }
+        if (state === 'canceled') {
+            return [
+                { key: 'resume', label: 'Reactivate shop' },
+                { key: 'close', label: 'Close shop' },
+            ];
+        }
+        return [];
+    }
+
+    function platformLifecycleForm(move, data, ctx, feedback, refresh) {
+        const form = detailsForm(move.label, move.label, feedback, async (controls) => {
+            const body = {};
+            if (controls.approvalNo !== undefined) {
+                body.approvalNo = controls.approvalNo.value.trim();
+            }
+            if (controls.reasonCode !== undefined) {
+                body.reasonCode = controls.reasonCode.value;
+            }
+            if (controls.graceEndsOn !== undefined) {
+                body.graceEndsOn = controls.graceEndsOn.value.trim();
+            }
+            if (controls.closeOn !== undefined) {
+                body.closeOn = controls.closeOn.value.trim();
+            }
+            if (controls.invoiceNo !== undefined) {
+                body.invoiceNo = controls.invoiceNo.value.trim();
+            }
+            if (controls.note !== undefined) {
+                body.note = controls.note.value.trim();
+            }
+            await platformApi(`/tenants/${encodeURIComponent(data.tenant)}/${move.key}`, {
+                method: 'POST',
+                csrf: ctx.platformCsrf,
+                body,
+            });
+            await refresh();
+        });
+        if (move.approval) {
+            form.field({ key: 'approvalNo', label: 'Approval', placeholder: 'AP-0001' });
+        }
+        if (move.reason) {
+            form.field({
+                key: 'reasonCode',
+                label: 'Reason code',
+                type: 'select',
+                options: PLATFORM_REASON_CODES,
+                value: 'invoice_overdue',
+            });
+        }
+        if (move.graceEnds) {
+            form.field({ key: 'graceEndsOn', label: 'Grace ends on', placeholder: '2027-01-12' });
+        }
+        if (move.closeOn) {
+            form.field({ key: 'closeOn', label: 'Closes on', placeholder: '2027-01-24' });
+        }
+        if (move.key !== 'resume' && move.key !== 'close') {
+            form.field({ key: 'invoiceNo', label: 'Shop bill', placeholder: 'SB-0001' });
+            form.field({ key: 'note', label: 'Note', placeholder: 'Optional' });
+        }
+        return form.details;
     }
 
     async function openPlatformTenant(ctx, tenant, host, feedback, reload) {
@@ -9186,14 +9384,14 @@
             host.replaceChildren(el('p', 'empty-state', errorMessage(error)));
             return;
         }
-        const suspended = data.suspended === true;
+        const state = platformTenantLifecycle(data);
         const stateLabel = platformTenantState(data);
         const refresh = async () => {
             await reload();
             await openPlatformTenant(ctx, tenant, host, feedback, reload);
         };
 
-        const tenantPanel = panel(`Tenant · ${data.name || data.tenant}`, {
+        const shopPanel = panel(`Shop · ${data.name || data.tenant}`, {
             subtitle: `Platform registry · ${data.tenant} · ${stateLabel}`,
             chip: stateChip(`${stateLabel} · plan ${data.plan || 'standard'}`),
             actions: button('Close', 'btn', () => {
@@ -9201,88 +9399,99 @@
                 void reload();
             }),
         });
-        tenantPanel.append(kv([
+        shopPanel.append(kv([
             { label: 'Trading name', value: data.name || '—' },
             { label: 'Shop code', value: data.tenant || '—' },
             { label: 'Plan', value: data.plan || '—' },
-            { label: 'State', value: stateLabel },
+            {
+                label: 'Owner',
+                value: data.ownerName || data.ownerEmail
+                    ? `${data.ownerName || '—'} · ${data.ownerEmail || '—'}`
+                    : '—',
+            },
+            { label: 'Opened', value: platformTenantDate(data.createdAt) },
             { label: 'Last change', value: platformTenantDate(data.updatedAt) },
         ]));
 
-        const suspensionPanel = panel('Suspension', {
-            note: suspended
-                ? 'Suspended tenant · every shop request is refused until reactivated'
-                : 'Suspend refuses every shop sign-in · no tenant data is deleted',
+        const statePanel = panel('Shop state', {
+            note: 'Writes refused in Restricted and Suspended · reads and export stay',
         });
-        suspensionPanel.append(kv([
+        statePanel.append(kv([
             {
-                label: 'Suspended reason',
-                value: suspended ? (data.suspendedReason || '—') : '—',
+                label: 'State',
+                value: data.lifecycleSince
+                    ? `${stateLabel} · since ${platformTenantDate(data.lifecycleSince)}`
+                    : stateLabel,
             },
-            {
-                label: 'Suspended at',
-                value: suspended ? platformTenantDate(data.suspendedAt) : '—',
-            },
-            {
-                label: 'Suspended by',
-                value: suspended ? (data.suspendedBy || '—') : '—',
-            },
+            { label: 'Reason code', value: data.lifecycleReason || '—' },
+            { label: 'Shop bill', value: data.lifecycleInvoice || '—' },
+            { label: 'Grace ends', value: data.graceEndsOn ? platformTenantDate(data.graceEndsOn) : '—' },
+            { label: 'Closes', value: data.closeOn ? platformTenantDate(data.closeOn) : '—' },
         ]));
 
-        const nodes = [tenantPanel, suspensionPanel];
-        if (!suspended) {
-            const suspendPanel = panel('Suspend tenant');
-            suspendPanel.append(collapsibleForm(
-                'Suspend tenant',
-                [{
-                    key: 'reason',
-                    label: 'Reason',
-                    placeholder: 'Why the shop is suspended',
-                }],
-                'Suspend tenant',
-                async (controls) => {
-                    await platformApi(`/tenants/${encodeURIComponent(data.tenant)}/suspend`, {
-                        method: 'POST',
-                        csrf: ctx.platformCsrf,
-                        body: { reason: controls.reason.value.trim() },
-                    });
-                    await refresh();
-                },
-                feedback,
-            ));
-            nodes.push(suspendPanel);
+        const moves = platformLifecycleMoves(state);
+        const nodes = [shopPanel, statePanel];
+        if (moves.length > 0) {
+            const actionPanel = panel('Shop state actions', {
+                note: 'No shop state deletes or edits a ledger row · every move writes the shop audit trail',
+            });
+            for (const move of moves) {
+                actionPanel.append(platformLifecycleForm(move, data, ctx, feedback, refresh));
+            }
+            nodes.push(actionPanel);
         }
-
+        const requests = moves.filter((move) => move.approval);
+        if (requests.length > 0) {
+            const requestPanel = panel('Two-operator approval', {
+                note: 'A second operator approves the request before the move applies',
+            });
+            for (const move of requests) {
+                requestPanel.append(collapsibleForm(
+                    `Request ${move.request.toLowerCase()} approval`,
+                    [{ key: 'reason', label: 'Reason', placeholder: 'Why the shop state changes' }],
+                    'Request approval',
+                    async (controls) => {
+                        const result = await platformApi('/approvals', {
+                            method: 'POST',
+                            csrf: ctx.platformCsrf,
+                            body: {
+                                action: `tenant.${move.key}`,
+                                subject: data.tenant,
+                                reason: controls.reason.value.trim(),
+                            },
+                        });
+                        feedback.hidden = false;
+                        feedback.replaceChildren(el(
+                            'span',
+                            'message-text',
+                            `Approval ${result?.approvalNo ?? ''} requested · a second operator decides`,
+                        ));
+                        await refresh();
+                    },
+                    feedback,
+                ));
+            }
+            nodes.push(requestPanel);
+        }
         const actions = el('div', 'action-row');
-        actions.append(button('Edit tenant', 'btn btn-primary', () => {
+        actions.append(button('Edit shop', 'btn btn-primary', () => {
             openPlatformTenantEdit(ctx, data, host, feedback, refresh);
         }));
-        const refreshTenant = button('Refresh tenant', 'btn', () => {});
-        refreshTenant.addEventListener('click', actionRunner(refreshTenant, feedback, async () => {
+        const refreshShop = button('Refresh shop', 'btn', () => {});
+        refreshShop.addEventListener('click', actionRunner(refreshShop, feedback, async () => {
             await platformApi(`/tenants/${encodeURIComponent(data.tenant)}/refresh`, {
                 method: 'POST',
                 csrf: ctx.platformCsrf,
             });
             await refresh();
         }));
-        actions.append(refreshTenant);
-        if (suspended) {
-            const reactivate = button('Reactivate tenant', 'btn', () => {});
-            reactivate.addEventListener('click', actionRunner(reactivate, feedback, async () => {
-                await platformApi(`/tenants/${encodeURIComponent(data.tenant)}/resume`, {
-                    method: 'POST',
-                    csrf: ctx.platformCsrf,
-                });
-                await refresh();
-            }));
-            actions.append(reactivate);
-        }
+        actions.append(refreshShop);
         nodes.push(actions);
         host.replaceChildren(...nodes);
     }
 
     function openPlatformTenantEdit(ctx, data, host, feedback, reopen) {
-        const node = panel('Edit tenant', {
+        const node = panel('Edit shop', {
             subtitle: `Platform registry · ${data.tenant} · draft`,
             chip: stateChip('Draft · nothing posted'),
         });
@@ -9290,7 +9499,7 @@
             { label: 'Shop code', value: data.tenant || '—' },
             { label: 'State', value: platformTenantState(data) },
         ]));
-        const form = detailsForm('Edit tenant', 'Save changes', feedback, async (controls) => {
+        const form = detailsForm('Edit shop', 'Save changes', feedback, async (controls) => {
             await platformApi(`/tenants/${encodeURIComponent(data.tenant)}`, {
                 method: 'PUT',
                 csrf: ctx.platformCsrf,
@@ -9305,26 +9514,29 @@
         form.field({ key: 'plan', label: 'Plan', value: data.plan || 'standard' });
         form.form.append(button('Cancel', 'btn', () => { void reopen(); }));
         node.append(form.details);
-        node.append(el('p', 'panel-note', 'Shop code and state are not edited here · suspension is its own act'));
+        node.append(el('p', 'panel-note', 'Shop code and shop state are not edited here · the shop state has its own actions'));
         host.replaceChildren(node);
     }
 
     async function renderPlatformTenants(ctx) {
         const state = { search: '', filter: 'all' };
         let rows = [];
+        let approvals = [];
+        let approvalsError = false;
         let attempts = [];
         let attemptsError = false;
         const screen = el('div', 'screen');
         const feedback = feedbackBox();
         const host = el('div', 'statement-host');
         const listHost = el('div');
+        const approvalsHost = el('div');
         const attemptsHost = el('div');
 
         const searchForm = el('form', 'toolbar-search');
         const searchInput = el('input', 'search-input');
         searchInput.type = 'search';
-        searchInput.placeholder = 'Search name, shop code or plan';
-        searchInput.setAttribute('aria-label', 'Search name, shop code or plan');
+        searchInput.placeholder = 'Search shop, code or plan';
+        searchInput.setAttribute('aria-label', 'Search shop, code or plan');
         const searchButton = el('button', 'btn', 'Search');
         searchButton.type = 'submit';
         searchForm.append(searchInput, searchButton);
@@ -9341,22 +9553,20 @@
         const filterRow = el('div', 'filter-chips');
 
         const matches = (row) => {
-            const haystack = `${row.name ?? ''} ${row.tenant ?? ''} ${row.plan ?? ''}`.toLowerCase();
+            const haystack = `${row.name ?? ''} ${row.tenant ?? ''} ${row.plan ?? ''} ${row.ownerName ?? ''}`.toLowerCase();
             const bySearch = !state.search || haystack.includes(state.search);
-            const byFilter = state.filter === 'all'
-                || (state.filter === 'active' ? row.suspended !== true : row.suspended === true);
+            const byFilter = state.filter === 'all' || platformTenantLifecycle(row) === state.filter;
             return bySearch && byFilter;
         };
 
         const drawList = () => {
-            const activeCount = rows.filter((row) => row.suspended !== true).length;
-            const suspendedCount = rows.length - activeCount;
+            const counts = platformLifecycleCounts(rows);
             filterRow.replaceChildren();
-            for (const [key, label, count] of [
-                ['all', 'All', rows.length],
-                ['active', 'Active', activeCount],
-                ['suspended', 'Suspended', suspendedCount],
-            ]) {
+            const chips = [['all', 'All', rows.length]];
+            for (const [key, label] of PLATFORM_LIFECYCLE) {
+                chips.push([key, label, counts[key] ?? 0]);
+            }
+            for (const [key, label, count] of chips) {
                 const chip = button(
                     `${label} ${qty(count)}`,
                     `filter-chip${state.filter === key ? ' filter-chip-active' : ''}`,
@@ -9369,15 +9579,13 @@
                 filterRow.append(chip);
             }
             const shown = rows.filter(matches);
-            const activeShown = shown.filter((row) => row.suspended !== true).length;
-            const suspendedShown = shown.length - activeShown;
-            const listPanel = panel('Tenants', {
-                note: 'Suspend refuses every shop sign-in · no tenant data is deleted',
+            const listPanel = panel('Shops', {
+                note: 'Writes refused in Restricted and Suspended · reads and export stay',
             });
             listPanel.append(table(
                 [
                     {
-                        label: 'Tenant',
+                        label: 'Shop',
                         render: (row) => button(row.name || row.tenant || '—', 'btn', () => {
                             void openPlatformTenant(ctx, row.tenant, host, feedback, loadList);
                         }),
@@ -9388,21 +9596,75 @@
                         label: 'State',
                         render: (row) => stateChip(
                             platformTenantState(row),
-                            row.suspended === true ? 'warning' : 'neutral',
+                            platformLifecycleTone(platformTenantLifecycle(row)),
                         ),
                     },
+                    { label: 'Owner', render: (row) => row.ownerName || '—' },
                     { label: 'Modified', render: (row) => platformTenantDate(row.updatedAt) },
                 ],
                 shown,
                 {
-                    empty: 'No tenants match the search',
+                    empty: 'No shops match the search',
                     footer: {
-                        Tenant: `${qty(shown.length)} ${shown.length === 1 ? 'tenant' : 'tenants'}`,
-                        State: `${qty(activeShown)} active${suspendedShown > 0 ? ` · ${qty(suspendedShown)} suspended` : ''}`,
+                        Shop: `${qty(shown.length)} ${shown.length === 1 ? 'shop' : 'shops'}`,
+                        State: platformLifecycleSummary(shown),
                     },
                 },
             ));
             listHost.replaceChildren(listPanel);
+        };
+
+        const drawApprovals = () => {
+            const pending = approvals.filter((row) => row.state === 'pending').length;
+            const approvalPanel = panel('Approvals', {
+                note: 'Suspend and cancel wait for a second operator · each approval lasts 30 minutes',
+            });
+            approvalPanel.append(table(
+                [
+                    { label: 'Approval', key: 'approvalNo' },
+                    { label: 'Action', render: (row) => platformApprovalActionLabel(row.action) },
+                    { label: 'Shop', key: 'subject' },
+                    { label: 'Requested by', key: 'requestedBy' },
+                    {
+                        label: 'State',
+                        render: (row) => stateChip(
+                            platformApprovalStateLabel(row.state),
+                            row.state === 'pending' ? 'warning' : 'neutral',
+                        ),
+                    },
+                    {
+                        label: 'Decide',
+                        render: (row) => {
+                            if (row.state !== 'pending') {
+                                return el('span', 'muted-text', '—');
+                            }
+                            const cell = el('div', 'action-row');
+                            for (const [decision, label] of [['approve', 'Approve'], ['decline', 'Decline']]) {
+                                const decide = button(label, 'btn', () => {});
+                                decide.addEventListener('click', actionRunner(decide, feedback, async () => {
+                                    await platformApi(`/approvals/${encodeURIComponent(row.approvalNo)}/decide`, {
+                                        method: 'POST',
+                                        csrf: ctx.platformCsrf,
+                                        body: { decision: decision },
+                                    });
+                                    await loadList();
+                                }));
+                                cell.append(decide);
+                            }
+                            return cell;
+                        },
+                    },
+                ],
+                approvals,
+                {
+                    empty: approvalsError ? 'Approvals · unreadable' : 'No approvals',
+                    footer: {
+                        Approval: `${qty(approvals.length)} ${approvals.length === 1 ? 'approval' : 'approvals'}`,
+                        State: pending > 0 ? `${qty(pending)} pending` : '',
+                    },
+                },
+            ));
+            approvalsHost.replaceChildren(approvalPanel);
         };
 
         const drawAttempts = () => {
@@ -9466,6 +9728,15 @@
             const data = await platformApi('/tenants');
             rows = data.tenants ?? [];
             drawList();
+            approvalsError = false;
+            try {
+                const approvalData = await platformApi('/approvals');
+                approvals = approvalData?.approvals ?? [];
+            } catch {
+                approvals = [];
+                approvalsError = true;
+            }
+            drawApprovals();
             attemptsError = false;
             try {
                 const attemptData = await platformApi('/signup-attempts');
@@ -9487,7 +9758,7 @@
             });
             const total = result?.total ?? 0;
             const parts = [
-                `Refreshed ${qty(result?.refreshed ?? 0)} of ${qty(total)} ${total === 1 ? 'tenant' : 'tenants'}`,
+                `Refreshed ${qty(result?.refreshed ?? 0)} of ${qty(total)} ${total === 1 ? 'shop' : 'shops'}`,
             ];
             if ((result?.failed ?? 0) > 0) {
                 parts.push(`${qty(result.failed)} unreachable`);
@@ -9507,6 +9778,7 @@
         screen.append(filterRow);
         screen.append(feedback);
         screen.append(listHost);
+        screen.append(approvalsHost);
         screen.append(attemptsHost);
         screen.append(host);
         await loadList();
@@ -9786,6 +10058,7 @@
             [
                 { label: 'Login', key: 'login' },
                 { label: 'Name', key: 'name' },
+                { label: 'Role', render: (row) => platformOperatorRoleLabel(row.role) },
                 {
                     label: 'State',
                     render: (row) => stateChip(
@@ -9823,12 +10096,19 @@
             await platformApi('/operators', {
                 method: 'POST',
                 csrf: ctx.platformCsrf,
-                body: { login, name, prehash },
+                body: { login, name, role: controls.role.value, prehash },
             });
             ctx.refresh();
         });
         addOperator.field({ key: 'login', label: 'Login', placeholder: 'owner@chiga.app' });
         addOperator.field({ key: 'name', label: 'Name', placeholder: 'Ama Mensah' });
+        addOperator.field({
+            key: 'role',
+            label: 'Role',
+            type: 'select',
+            options: PLATFORM_OPERATOR_ROLES,
+            value: 'owner',
+        });
         addOperator.field({ key: 'password', label: 'Initial password', type: 'password' });
         operatorPanel.append(addOperator.details);
 
@@ -9848,6 +10128,25 @@
         resetOperator.field({ key: 'login', label: 'Login', placeholder: 'owner@chiga.app' });
         resetOperator.field({ key: 'password', label: 'New password', type: 'password' });
         operatorPanel.append(resetOperator.details);
+
+        const setRole = detailsForm('Set role', 'Set role', feedback, async (controls) => {
+            const login = controls.login.value.trim();
+            await platformApi(`/operators/${encodeURIComponent(login)}`, {
+                method: 'PUT',
+                csrf: ctx.platformCsrf,
+                body: { role: controls.role.value },
+            });
+            ctx.refresh();
+        });
+        setRole.field({ key: 'login', label: 'Login', placeholder: 'owner@chiga.app' });
+        setRole.field({
+            key: 'role',
+            label: 'Role',
+            type: 'select',
+            options: PLATFORM_OPERATOR_ROLES,
+            value: 'billing',
+        });
+        operatorPanel.append(setRole.details);
 
         const signOutAll = button('Sign out all sessions', 'btn', () => {});
         signOutAll.addEventListener('click', actionRunner(signOutAll, feedback, async () => {
@@ -10285,7 +10584,7 @@
         'Finance': renderFinance,
         'Tax filings': renderTaxFilings,
         'Devices': renderDevices,
-        'Tenants': renderPlatformTenants,
+        'Shops': renderPlatformTenants,
         'Alerts': renderPlatformAlerts,
         'Errors': renderPlatformErrors,
         'Health': renderPlatformHealth,

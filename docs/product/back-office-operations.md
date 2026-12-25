@@ -262,6 +262,15 @@ above content:
 - Suspended: `Suspended` · `Bill SB-0001 · payment overdue`
 - Canceled: `Canceled · closes 24 Jan 2027` · `Export backup in Shop settings`
 
+**Built in CHIGA-D-156 (2026-12-25).** The six states, the transition table,
+the shop gate, `POST /internal/platform/lifecycle`,
+`GET /api/v1/tenants/:tenant/status`, the shop strip and the platform actions
+(role-gated, two-operator approval for suspend and cancel) are shipped. Until
+BO-05, `POST /api/v1/ops/tenants/:tenant/grace` is the platform's way into
+grace and `restrict` is a platform click after it; the bill-driven cron,
+`amountLabel`, the reminder mails and an automatic `closed` at `closeOn` are
+not built yet.
+
 ### 5.3 Shop queries
 
 A shop query is an append-only platform record, numbered `SC-0001` — one
@@ -1104,7 +1113,17 @@ gates since CHIGA-D-146 and CHIGA-D-119 (`sh scripts/ci.sh ui`, `copy`).
 
 ## 9. Gate BO-G0 — design acceptance
 
-**Status: pending.** The gate passes when the operator approves:
+**Status: partly accepted (2026-12-25).** The operator directed that platform
+access manage tenants across the six shop states; that accepts item 3 (the six
+shop states and the gate change) and the parts of item 2 the states need —
+operator roles and the capability map, two-operator approval for suspend and
+cancel, the platform audit ledger and the `PLATFORM` Durable Object (X-1…X-4).
+Built as CHIGA-D-156 (BO-02 plus the BO-01 roles/approvals/audit slice); the
+decision log records the deviations (shop bills, the `grace` cron and settings
+versions stay queued). Items 1, 4 and 5 (the remaining refusals, the settings
+model and due list, the rest of the BO-01…BO-09 queue) remain pending.
+
+The gate passes when the operator approves:
 
 1. The ten domain refusals (§3) — in particular, no impersonation, no ledger
    access from the platform, no paywalled controls, no automatic

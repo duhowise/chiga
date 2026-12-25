@@ -2,6 +2,7 @@
 // R-27 runtime smoke: staff register, advance, payroll run posting net pay,
 // deductions and employer cost, duplicate refusal, trial balance and P&L tie.
 import { spawn } from 'node:child_process';
+import { pbkdf2Sync } from 'node:crypto';
 import { stopWranglerTree } from './wrangler-worker.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -519,6 +520,8 @@ async function main() {
   assertEqual(detail.body.tenant, SHOP, 'platform tenant detail id');
   assertEqual(detail.body.plan, 'standard', 'platform tenant detail plan');
   assertEqual(detail.body.suspended, false, 'platform tenant detail active');
+  assertEqual(detail.body.lifecycle, 'active', 'platform tenant detail lifecycle');
+  assertEqual(detail.body.lifecycleLabel, 'Active', 'platform tenant detail lifecycle label');
   const missingTenant = await call(base, '/api/v1/ops/tenants/no-such-shop', {
     session: platform,
   });
@@ -535,35 +538,77 @@ async function main() {
   const listedEdited = await call(base, '/api/v1/ops/tenants', { session: platform });
   const editedRow = (listedEdited.body.tenants ?? []).find((row) => row.tenant === SHOP);
   assertEqual(editedRow?.name, 'Payroll Pure Water Ltd', 'platform list registry name');
+  // CHIGA-D-156 (BO-02): suspension is a shop state move — owner only, with an
+  // approved reference from a second operator. Writes are refused; reads stay.
+  const approverLogin = 'approver@chiga.test';
+  const approverPassword = 'Platform pass 2026';
+  const approverPrehash = pbkdf2Sync(
+    approverPassword,
+    `chiga-platform-prehash:v1:${approverLogin}`,
+    600000,
+    32,
+    'sha256',
+  ).toString('hex');
+  const approverCreated = await call(base, '/api/v1/ops/operators', {
+    method: 'POST', session: platform, csrf: pcsrf,
+    body: { login: approverLogin, name: 'Approver', role: 'owner', prehash: approverPrehash },
+  });
+  assertEqual(approverCreated.status, 201, 'approver create status');
+  const approverSignIn = await call(base, '/api/v1/ops/sessions', {
+    method: 'POST', body: { login: approverLogin, prehash: approverPrehash },
+  });
+  assertEqual(approverSignIn.status, 200, 'approver sign-in status');
+  const approverCookie = approverSignIn.cookies.find((cookie) => cookie.startsWith('__Host-chiga_platform_session='));
+  assert(approverCookie, 'approver platform cookie missing');
+  const approver = { cookie: approverCookie.split(';')[0] };
+  const approverCsrf = approverSignIn.body.csrfToken;
+  const suspendApproval = await call(base, '/api/v1/ops/approvals', {
+    method: 'POST', session: platform, csrf: pcsrf,
+    body: { action: 'tenant.suspend', subject: SHOP, reason: 'review' },
+  });
+  assertEqual(suspendApproval.status, 201, 'suspend approval request status');
+  assertEqual(suspendApproval.body.state, 'pending', 'suspend approval pending');
+  const suspendNoRef = await call(base, `/api/v1/ops/tenants/${SHOP}/suspend`, {
+    method: 'POST', session: platform, csrf: pcsrf, body: { reasonCode: 'invoice_overdue' },
+  });
+  assertEqual(suspendNoRef.status, 422, 'platform suspend needs an approval');
+  assertEqual(suspendNoRef.body.error, 'Approval · required', 'platform suspend approval refusal');
+  const suspendApproved = await call(base, `/api/v1/ops/approvals/${suspendApproval.body.approvalNo}/decide`, {
+    method: 'POST', session: approver, csrf: approverCsrf, body: { decision: 'approve' },
+  });
+  assertEqual(suspendApproved.status, 200, 'suspend approval decide status');
+  assertEqual(suspendApproved.body.state, 'approved', 'suspend approval approved');
   const suspended = await call(base, `/api/v1/ops/tenants/${SHOP}/suspend`, {
-    method: 'POST', session: platform, csrf: pcsrf, body: { reason: 'review' },
+    method: 'POST', session: platform, csrf: pcsrf,
+    body: {
+      approvalNo: suspendApproval.body.approvalNo,
+      reasonCode: 'invoice_overdue',
+      invoiceNo: 'SB-0001',
+      note: 'review',
+    },
   });
   assertEqual(suspended.status, 200, 'platform suspend');
   assertEqual(suspended.body.suspended, true, 'platform suspend answer');
+  assertEqual(suspended.body.lifecycle, 'suspended', 'platform suspend lifecycle');
   const detailSuspended = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
   assertEqual(detailSuspended.body.suspended, true, 'platform registry suspended');
-  assertEqual(detailSuspended.body.suspendedReason, 'review', 'platform registry reason');
-  // CHIGA-D-152: edit, suspend and resume write the registry record in the
-  // Worker and queue the tenant store sync, so the platform never waits on a
-  // tenant DO. The shop is refused once that sync lands.
-  let refused = await call(base, tenant('/money/accounts'), { session });
-  for (let attempt = 0; refused.status !== 403 && attempt < 80; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    refused = await call(base, tenant('/money/accounts'), { session });
-  }
-  assertEqual(refused.status, 403, 'suspended tenant refusal');
-  assertEqual(refused.body.error, 'Tenant · suspended', 'suspended state');
+  assertEqual(detailSuspended.body.suspendedReason, 'invoice_overdue', 'platform registry reason');
+  assertEqual(detailSuspended.body.lifecycle, 'suspended', 'platform registry lifecycle');
+  const refused = await call(base, tenant('/meta/smoke.suspended'), {
+    method: 'PUT', session, csrf, body: 'x',
+  });
+  assertEqual(refused.status, 403, 'suspended tenant write refusal');
+  assertEqual(refused.body.error, 'Shop · suspended', 'suspended state');
+  const readable = await call(base, tenant('/money/accounts'), { session });
+  assertEqual(readable.status, 200, 'suspended tenant read stays open');
   const resumed = await call(base, `/api/v1/ops/tenants/${SHOP}/resume`, {
     method: 'POST', session: platform, csrf: pcsrf, body: {},
   });
   assertEqual(resumed.status, 200, 'platform resume');
+  assertEqual(resumed.body.lifecycle, 'active', 'platform resume lifecycle');
   const detailResumed = await call(base, `/api/v1/ops/tenants/${SHOP}`, { session: platform });
   assertEqual(detailResumed.body.suspended, false, 'platform registry resumed');
-  let accountsAfter = await call(base, tenant('/money/accounts'), { session });
-  for (let attempt = 0; accountsAfter.status !== 200 && attempt < 80; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    accountsAfter = await call(base, tenant('/money/accounts'), { session });
-  }
+  const accountsAfter = await call(base, tenant('/money/accounts'), { session });
   assertEqual(accountsAfter.status, 200, 'resumed tenant read');
   const refreshNoCsrf = await call(base, `/api/v1/ops/tenants/${SHOP}/refresh`, {
     method: 'POST', session: platform,
