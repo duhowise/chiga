@@ -6891,4 +6891,18 @@ remaining CLI/API until those routes are auth-gated.
   only old .NET versions (`10.0.x` unaffected); setup-node v6 limits
   automatic caching to npm (no `cache` input used here). Not changed: the
   cache key, artifact names, retention, and the Deploy job conditions.
-- **Evidence:** _to fill after the gates run_.
+- **Evidence:** push `49e2b2e` ran every action on its Node 24 major. CI
+  `51690808151` succeeded in 2m19s on the restored
+  `worker-release-v2-Linux-11.0.101-…` cache (xUnit 196/196; bundle uploaded
+  by `upload-artifact@v7`), **0 check-run annotations**, 0 occurrences of
+  "Node.js 20 is deprecated" in the run log. Deploy `51691131943` succeeded in
+  37 s: `download-artifact@v8` fetched `worker-bundle` from the CI run by
+  name + `run-id`, `setup-node@v7` found Node 22 in cache, `upload-artifact@v7`
+  stored `deploy-log` (950 bytes); its only annotation is the pre-existing
+  `RESEND_API_KEY is not set` warning. Verify step: `Deployed:
+  https://chiga-worker.duhowise.workers.dev`, `health: {'status': 'ok',
+  'service': 'chiga-worker'}`, `platform sign-in: HTTP 200`, `ops health:
+  Degraded | tenants: 3 | checks: ['Worker', 'Cron', 'Health check', 'SSL
+  certificate']` (Worker check ok). Deploy run log: 0 occurrences of the
+  Node 20 warning. Live probes after deploy: `/health` 200, `/sw.js`
+  `CACHE_PREFIX + 'v15'`, unknown-tenant session 401.
