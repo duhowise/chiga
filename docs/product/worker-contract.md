@@ -16,7 +16,7 @@
 | `EVENTS` | Queue producer + consumer | queue `chiga-events`; max batch 10, timeout 1s |
 | `PASSPORTS` | KV namespace | `chiga-passports`; public passport cache keys `passport:v1:<tenant>:<batchCode>`, TTL 300 s (W6-01) |
 | `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02); the value is a `TenantRegistryRecord { name, plan, suspended, suspendedReason, suspendedAt, suspendedBy, updatedAt, updatedBy, pendingSync, lifecycle, lifecycleSince, lifecycleReason, lifecycleInvoice, graceEndsOn, closeOn, createdAt, ownerName, ownerEmail }` JSON — the platform tenant list and detail read it instead of calling each tenant DO (CHIGA-D-151), and platform `edit` writes it in the Worker and queues a `tenant.admin.sync` `TenantEventEnvelope` (`pendingSync` holds the merged `TenantAdminUpdateRequest` still to apply) instead of waiting on a tenant DO (CHIGA-D-152); lifecycle moves are applied in the tenant store and the registry is refreshed from its answer (CHIGA-D-156); a legacy `"1"` value reads as a fallback row, and a record without `lifecycle` reads `suspended` when its suspension flag is set and `active` otherwise |
-| `ASSETS` | Static Assets | directory `./public`, `not_found_handling: "none"`, selective `run_worker_first` (CHIGA-D-157): `/index.html` plus each `ShellPolicy` bypass prefix and its wildcard (`/api`, `/health`, `/passport` and `/*`; the retired identity-server prefixes `/bff`, `/connect` and `/.well-known` were removed from the bypass set by CHIGA-D-158). Static files (`/`, `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, `/icons/*`) are served asset-first by Cloudflare's asset store without invoking the Worker (free and unlimited) with the `ShellPolicy` headers, cache policy and content types from `public/_headers`; `/index.html` stays a Worker 200 so it never redirects; extension-less client routes fall through to the Worker shell document; bypass prefixes run the Worker first |
+| `ASSETS` | Static Assets | directory `./public`, `not_found_handling: "single-page-application"`, selective `run_worker_first` = the `ShellPolicy` bypass prefixes only (`/api`, `/health`, `/passport` and `/*`; CHIGA-D-157/159). Static files are asset-first, every client route answers `index.html` from the single-page-application fallback, and `public/_redirects` proxies `/index.html` to `/` with a 200 — no page load invokes the Worker; `public/_headers` carries the `ShellPolicy` headers, cache policy (exact icon rules) and content types |
 | triggers | Cron | `0 6 * * *` |
 | WebSocket | Worker/DO fetch | `GET /api/v1/tenants/:tenant/connect` with `Upgrade: websocket` |
 
@@ -2829,37 +2829,43 @@ unchanged.
 ## Shell, static assets and origin policy (W0-04)
 
 `public/` holds `index.html`, `app.css`, `screens.js`, `app.js`, `sw.js`,
-`manifest.webmanifest`, `icons/` (192 and 512 PNG plus Apple touch icon) and
-`_headers`.
+`manifest.webmanifest`, `icons/` (192 and 512 PNG plus Apple touch icon),
+`_headers` and `_redirects`.
 `app.js` boots the session/login/rail flow and `screens.js` renders the
 API-backed product screens; `/login` shows frame 58 and `/setup` shows the
 four-step onboarding wizard. Step 2 (`Owner`) asks for `First name`, `Last name`,
 `Phone or email`, `Email`, `Email code` with a `Send code` button
 (`POST /api/v1/public/onboarding/email`) and `Password`; an email-code or
 owner-email refusal returns the wizard to step 2 (CHIGA-D-140).
-Since CHIGA-D-157 the Worker is no longer the first answer for the static
-shell: `assets.not_found_handling` stays `"none"` and `assets.run_worker_first`
-is the selective pattern list — `/index.html` plus every `ShellPolicy` bypass
-prefix and its wildcard (`/api`, `/health`, `/passport` and `/*`; the retired
-identity-server prefixes `/bff`, `/connect` and `/.well-known` were removed by
-CHIGA-D-158 and are ordinary client routes now). Cloudflare's asset store
-answers matching static files
-directly (free and unlimited, no Worker invocation, no `x-request-id`) with
-the headers from `public/_headers`; every other path keeps the asset-first
-default and falls through to the Worker:
+Since CHIGA-D-157 the shell is served by Cloudflare's asset store, and since
+CHIGA-D-159 no page load invokes the Worker: `assets.not_found_handling` is
+`"single-page-application"` and `assets.run_worker_first` is the selective
+pattern list — every `ShellPolicy` bypass prefix and its wildcard (`/api`,
+`/health`, `/passport` and `/*`; the retired identity-server prefixes `/bff`,
+`/connect` and `/.well-known` were removed by CHIGA-D-158 and are ordinary
+client routes now). Cloudflare's asset store answers static files directly
+(free and unlimited, no Worker invocation, no `x-request-id`) and every other
+`GET`/`HEAD` path with `index.html` from the single-page-application fallback,
+carrying the headers from `public/_headers`. `public/_redirects` proxies
+`/index.html` to `/` with a `200` so the shell document is a direct 200 (the
+default auto-trailing-slash HTML handling would 307 it, and the service worker
+precache cannot store a redirected response):
 
 | Path | Answer |
 | --- | --- |
-| `/` | shell document `200 text/html` from the asset store (asset-first; `_headers` policy) |
-| `/index.html` | shell document `200 text/html` from the Worker (`run_worker_first`), fetched from ASSETS `/` so it never redirects into the service worker precache |
-| `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, `/icons/*` | static file from the asset store, never the Worker; content types and cache policy from `_headers` |
-| `/login`, `/roles`, other extensionless routes | Worker shell document `200 text/html` (ASSETS `/` + `WithOriginHeaders`) |
-| missing file with an extension (`/missing.js`) | Worker `404` plain, never the shell HTML |
+| `/` | shell document `200 text/html` from the asset store (`_headers` policy) |
+| `/index.html` | shell document `200 text/html` from the asset store through `_redirects` (`/index.html / 200` — no redirect) |
+| `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, the three icons | static file from the asset store, never the Worker; content types and cache policy from `_headers` |
+| `/login`, `/roles`, `/owner/overview`, `/platform`, `/setup`, other extensionless routes | shell document `200 text/html` from the asset store's single-page-application fallback (no Worker invocation, `_headers` policy) |
+| missing path (`/missing.js`, `/icons/missing.png`) | shell document `200 text/html` from the SPA fallback — no longer a `404` (D-008 relaxed, CHIGA-D-159); a missing `/icons/*` path keeps the `/*` no-cache policy because the immutable rules name the three shipped icon files exactly |
 | `/api`, `/health`, `/passport` | Worker first (`run_worker_first`); API Router only; unknown paths are `404`, never the shell |
+| other methods on shell paths (`POST /login`) | `405` from the asset layer, never the Worker |
 
 `scripts/shell_policy.py` reads `ShellPolicy.cs` and refuses drift in both
-Wrangler configs and `public/_headers` (`ui` gate and `preflight-deploy.py`);
-`scripts/smoke-access.mjs` asserts the boundary on `workerd`.
+Wrangler configs, `public/_headers` and `public/_redirects` (`ui` gate and
+`preflight-deploy.py`); `scripts/smoke-access.mjs` asserts the boundary on
+`workerd`. `Worker.FetchAsync`'s `ServeShellAsync` shell fallback remains as
+defense-in-depth but no current route reaches it.
 
 `ShellPolicy` (in `Chiga.Core`) is the single source for the cache boundary and
 headers:
@@ -2868,7 +2874,7 @@ headers:
 | --- | --- |
 | `/api`, `/health`, `/passport` | `no-store` |
 | `/`, `/index.html`, `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest` | `no-cache, must-revalidate` |
-| `/icons/*` | `public, max-age=31536000, immutable` |
+| the three icon files under `/icons/` | `public, max-age=31536000, immutable` |
 
 Every non-101 response carries `Content-Security-Policy` (`default-src 'self'`;
 `script-src 'self'`; `style-src 'self' 'unsafe-inline'`; `img-src 'self' data:
@@ -2878,11 +2884,14 @@ blob:`; `font-src 'self'`; `connect-src 'self'`; `worker-src 'self'`;
 nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and
 `Permissions-Policy: geolocation=(), microphone=()`, plus HSTS on HTTPS only.
 Worker-generated responses get these headers (and `x-request-id`) from
-`Worker.WithOriginHeaders`; asset-store responses get them from
-`public/_headers`, where `Strict-Transport-Security` is unconditional (browsers
-ignore it over local HTTP) and `x-request-id` is absent because the Worker
-never ran. In `public/_headers` the `/icons/*` rule detaches `Cache-Control`
-before setting the immutable value, so the `/*` no-cache value is not joined.
+`Worker.WithOriginHeaders`; asset-store responses — static files and the SPA
+fallback alike — get them from `public/_headers`, where
+`Strict-Transport-Security` is unconditional (browsers ignore it over local
+HTTP) and `x-request-id` is absent because the Worker never ran. In
+`public/_headers` each of the three icon rules detaches `Cache-Control` before
+setting the immutable value, so the `/*` no-cache value is not joined; naming
+the files exactly keeps a missing `/icons/*` SPA fallback on the no-cache
+policy.
 Responses from Durable Object stubs and ASSETS have immutable Fetch headers, so
 `Worker.WithOriginHeaders` copies headers into a mutable `CfHeaders`
 (preserving individual `Set-Cookie` headers), strips hop-by-hop transport
@@ -2890,7 +2899,8 @@ headers and stale `ETag`/`Last-Modified` validators on mutable shell assets,
 adds the origin headers and returns a streaming response.
 
 `sw.js` precaches the nine static shell entries (`/`, `/index.html`, `/app.js`, `/screens.js`,
-`/app.css`, `/manifest.webmanifest`, three icons). `/api`, `/health` and
+`/app.css`, `/manifest.webmanifest`, three icons); `/index.html` is a direct 200
+through `_redirects`, so the precache stores a non-redirected response. `/api`, `/health` and
 `/passport` bypass the worker entirely and are never cached (the retired
 identity-server prefixes `/bff`, `/connect` and `/.well-known` were removed
 from both lists by CHIGA-D-158, and `/passport` joined the service worker's

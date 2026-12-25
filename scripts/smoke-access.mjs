@@ -2,9 +2,11 @@
 // Local workerd smoke for W0-03: bootstrap, cookie sessions, CSRF, the
 // 401/403 permission matrix, roles, grants, members, sign-out and revocation,
 // and the app origin boundary: the static shell is served by the asset store
-// with the ShellPolicy headers from public/_headers, /index.html stays a 200
-// from the Worker, client routes fall back to the shell, missing files stay
-// 404 and the bypass prefixes still run the Worker (CHIGA-D-157).
+// (static files directly, every client route through the single-page-
+// application fallback) with the ShellPolicy headers from public/_headers,
+// /index.html stays a direct 200 through public/_redirects, missing paths fall
+// back to the shell document, and only the bypass prefixes run the Worker
+// (CHIGA-D-157/159).
 //
 // Usage:
 //   node scripts/smoke-access.mjs
@@ -940,10 +942,12 @@ async function main() {
   await assertForgotThrottle('nobody@ashaiman.water', 'unknown');
   console.log('PASS forgot throttle · 429 for a real and an unknown login');
 
-  // 14. The app origin is asset-first (CHIGA-D-157): static files are served by
-  // Cloudflare's asset store (no Worker x-request-id), carrying the ShellPolicy
-  // headers from public/_headers; the Worker still owns /index.html, the shell
-  // fallback for client routes, missing-file 404s and every bypass prefix.
+  // 14. The app origin's shell is served by Cloudflare's asset store
+  // (CHIGA-D-157/159): static files directly, every client route through the
+  // single-page-application fallback, with the ShellPolicy headers from
+  // public/_headers — no x-request-id on any of them, so no page load invokes
+  // the Worker. public/_redirects keeps /index.html a direct 200 (no redirect
+  // into the service worker precache). Only the bypass prefixes run the Worker.
   async function originProbe(path, headers = {}) {
     const response = await fetch(base + path, { headers, redirect: 'manual' });
     return {
@@ -952,6 +956,7 @@ async function main() {
       body: await response.text(),
     };
   }
+  const shellBody = '<div id="root"></div>';
   const originCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     + "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; "
     + "manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
@@ -973,23 +978,25 @@ async function main() {
   function assertWorkerServed(response, label) {
     assert(response.headers.get('x-request-id') !== null, `${label} must be served by the Worker`);
   }
-  const shellBody = '<div id="root"></div>';
+  function assertShellDocument(response, label) {
+    const contentType = response.headers.get('content-type') || '';
+    assert(contentType.startsWith('text/html'), `${label} content-type: ${contentType}`);
+    assertEqual(response.headers.get('cache-control'), 'no-cache, must-revalidate', `${label} cache`);
+    assert(response.body.includes(shellBody), `${label} carries the shell document`);
+  }
 
   const rootDocument = await originProbe('/');
   assertEqual(rootDocument.status, 200, 'app origin / status');
   assertOriginSecurity(rootDocument, 'app origin /');
   assertAssetServed(rootDocument, 'app origin /');
-  assertEqual(rootDocument.headers.get('content-type'), 'text/html; charset=utf-8', '/ content-type');
-  assertEqual(rootDocument.headers.get('cache-control'), 'no-cache, must-revalidate', '/ cache');
-  assert(rootDocument.body.includes(shellBody), '/ carries the shell document');
+  assertShellDocument(rootDocument, 'app origin /');
 
   const indexDocument = await originProbe('/index.html');
   assertEqual(indexDocument.status, 200, '/index.html is a direct 200, never a redirect');
-  assertWorkerServed(indexDocument, '/index.html');
+  assertEqual(indexDocument.headers.get('location'), null, '/index.html has no Location header');
+  assertAssetServed(indexDocument, '/index.html');
   assertOriginSecurity(indexDocument, '/index.html');
-  assertEqual(indexDocument.headers.get('content-type'), 'text/html; charset=utf-8', '/index.html content-type');
-  assertEqual(indexDocument.headers.get('cache-control'), 'no-cache, must-revalidate', '/index.html cache');
-  assert(indexDocument.body.includes(shellBody), '/index.html carries the shell document');
+  assertShellDocument(indexDocument, '/index.html');
 
   const staticAssets = [
     ['/app.js', 'text/javascript; charset=utf-8', 100000],
@@ -1015,21 +1022,36 @@ async function main() {
   assertEqual(icon.headers.get('content-type'), 'image/png', 'icon content-type');
   assertEqual(icon.headers.get('cache-control'), 'public, max-age=31536000, immutable', 'icon cache');
 
-  for (const clientRoute of ['/login', '/roles', '/owner/overview']) {
+  // Every client route — including the retired identity-server prefixes
+  // (CHIGA-D-158) — answers the shell document from the asset store: no Worker
+  // invocation, no x-request-id, headers from public/_headers.
+  const clientRoutes = [
+    '/login',
+    '/roles',
+    '/owner/overview',
+    '/platform',
+    '/setup',
+    '/bff/user',
+    '/connect/authorize',
+    '/.well-known/openid-configuration',
+  ];
+  for (const clientRoute of clientRoutes) {
     const shellRoute = await originProbe(clientRoute, { 'sec-fetch-mode': 'navigate', accept: 'text/html' });
     assertEqual(shellRoute.status, 200, `${clientRoute} shell status`);
-    assertWorkerServed(shellRoute, clientRoute);
+    assertAssetServed(shellRoute, clientRoute);
     assertOriginSecurity(shellRoute, clientRoute);
-    assertEqual(shellRoute.headers.get('content-type'), 'text/html; charset=utf-8', `${clientRoute} content-type`);
-    assertEqual(shellRoute.headers.get('cache-control'), 'no-cache, must-revalidate', `${clientRoute} cache`);
-    assert(shellRoute.body.includes(shellBody), `${clientRoute} carries the shell document`);
+    assertShellDocument(shellRoute, clientRoute);
   }
 
-  for (const missingHeaders of [{}, { 'sec-fetch-mode': 'navigate', accept: 'text/html' }]) {
-    const missing = await originProbe('/missing.js', missingHeaders);
-    assertEqual(missing.status, 404, 'missing file with an extension stays a 404');
-    assertWorkerServed(missing, 'missing file');
-    assert(!missing.body.includes(shellBody), 'missing file is never the shell HTML');
+  // The SPA fallback answers every unmatched path with the shell document (not
+  // a 404). A missing /icons/* path must keep the /* no-cache policy — the
+  // immutable rule names the shipped icon files exactly.
+  for (const missingPath of ['/missing.js', '/icons/missing.png']) {
+    const missing = await originProbe(missingPath, { accept: '*/*' });
+    assertEqual(missing.status, 200, `${missingPath} falls back to the shell document`);
+    assertAssetServed(missing, missingPath);
+    assertOriginSecurity(missing, missingPath);
+    assertShellDocument(missing, missingPath);
   }
 
   const originApi = await originProbe('/api/v1/public/platform-notice');
@@ -1038,6 +1060,11 @@ async function main() {
   assertOriginSecurity(originApi, '/api/v1/public/platform-notice');
   assertEqual(originApi.headers.get('cache-control'), 'no-store', 'public notice cache');
   assertEqual(JSON.parse(originApi.body).maintenance, false, 'public notice body');
+
+  const apiRoot = await originProbe('/api', { accept: '*/*' });
+  assertEqual(apiRoot.status, 404, '/api exact still runs the Worker (bypass prefix)');
+  assertWorkerServed(apiRoot, '/api');
+  assertEqual(apiRoot.headers.get('cache-control'), 'no-store', '/api cache');
 
   const originHealth = await originProbe('/health');
   assertEqual(originHealth.status, 200, '/health status');
@@ -1051,17 +1078,7 @@ async function main() {
   assertEqual(passportBypass.status, 404, 'unknown passport is not the shell (bypass prefix)');
   assertWorkerServed(passportBypass, '/passport/*');
   assertEqual(JSON.parse(passportBypass.body).error, 'Passport · not found', 'passport bypass refusal');
-
-  // The retired identity-server prefixes are gone (CHIGA-D-158): the Worker
-  // Router never handled them, so they are ordinary unknown client routes and
-  // answer the shell document like any other extension-less path.
-  for (const retired of ['/bff/user', '/connect/authorize', '/.well-known/openid-configuration']) {
-    const clientRoute = await originProbe(retired, { 'sec-fetch-mode': 'navigate', accept: 'text/html' });
-    assertEqual(clientRoute.status, 200, `${retired} is an ordinary client route`);
-    assertWorkerServed(clientRoute, retired);
-    assert(clientRoute.body.includes(shellBody), `${retired} answers the shell document`);
-  }
-  console.log('PASS app origin · asset-store shell, _headers policy, Worker owns /index.html, client routes, 404s and bypass prefixes');
+  console.log('PASS app origin · SPA-fallback shell from the asset store, _headers policy, _redirects 200, bypass prefixes run the Worker');
 
   console.log('SMOKE PASS — bootstrap, cookie session, CSRF, 401/403 matrix, roles, grants, members, logout, revoke, email verification, password reset and the app origin boundary');
   return 0;

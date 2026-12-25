@@ -1,14 +1,18 @@
-# App-origin header rules for the static shell (CHIGA-D-157).
+# App-origin header rules for the static shell (CHIGA-D-157, CHIGA-D-159).
 #
-# Since CHIGA-D-157 the shell is served by Cloudflare's asset store, not the
-# Worker, so Worker.WithOriginHeaders no longer wraps these responses. This
-# file mirrors Chiga.Core.ShellPolicy and is checked against it by
-# scripts/shell_policy.py (ui gate and preflight-deploy.py). Cloudflare does
-# not apply these rules to Worker-generated responses — API, /health, /passport
-# and the non-navigation shell fallback keep using WithOriginHeaders.
+# The shell is served by Cloudflare's asset store: static files directly and
+# every client route through the single-page-application fallback, so no page
+# load invokes the Worker and Worker.WithOriginHeaders does not wrap these
+# responses. This file mirrors Chiga.Core.ShellPolicy and is checked against it
+# by scripts/shell_policy.py (ui gate and preflight-deploy.py). Cloudflare does
+# not apply these rules to Worker-generated responses — API, /health and
+# /passport keep using WithOriginHeaders.
 #
-# Rules merge in UTF-8 byte order: /* sorts before /icons/*, so the icon rule
-# detaches Cache-Control before setting the immutable value.
+# Rules merge in UTF-8 byte order: /* sorts before /icons/..., so each icon
+# rule detaches Cache-Control before setting the immutable value. The icon
+# rules name the three shipped files exactly (not /icons/*) so the SPA fallback
+# for a missing /icons/* path keeps the no-cache policy instead of being
+# cached immutable.
 
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
@@ -19,7 +23,15 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Cache-Control: no-cache, must-revalidate
 
-/icons/*
+/icons/apple-touch-icon.png
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/icons/icon-192.png
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/icons/icon-512.png
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 

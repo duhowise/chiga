@@ -8,12 +8,14 @@ Checks the things a local test run cannot see:
               enable the local fixture routes;
   bindings  — the Durable Object, R2 bucket, queue, KV namespaces and cron
               are present in the config;
-  assets    — the static assets block keeps the shell asset-first:
-              run_worker_first is the ShellPolicy bypass patterns plus
-              /index.html (never true — that invokes the Worker for every
-              static request and makes the shell billable), not_found_handling
-              stays "none", and the asset directory's _headers mirrors
-              ShellPolicy (scripts/shell_policy.py, CHIGA-D-157);
+  assets    — the static assets block keeps the shell on Cloudflare's asset
+              store: not_found_handling is "single-page-application" (every
+              client route answers index.html without invoking the Worker),
+              run_worker_first is the ShellPolicy bypass patterns only (never
+              true — that invokes the Worker for every static request and
+              makes the shell billable), the asset directory's _headers mirrors
+              ShellPolicy and _redirects keeps /index.html a direct 200
+              (scripts/shell_policy.py, CHIGA-D-157/159);
   artifacts — the Worker bundle exists and its uncompressed size is checked
               against the configured Cloudflare Worker limit (64 MiB
               uncompressed on Workers Free and Paid; there is no compressed
@@ -152,10 +154,12 @@ def main() -> int:
         blockers.extend(shell_policy.assets_blockers(config))
         assets_dir = (config_path.parent / str(assets["directory"])).resolve()
         blockers.extend(shell_policy.headers_blockers(assets_dir))
+        blockers.extend(shell_policy.redirects_blockers(assets_dir))
         notes.append(
-            "static shell is asset-first: run_worker_first is the ShellPolicy "
-            "bypass prefixes plus /index.html, public/_headers mirrors "
-            "ShellPolicy (CHIGA-D-157)")
+            "static shell is served by the asset store with SPA fallback: "
+            "run_worker_first is the ShellPolicy bypass prefixes only, "
+            "public/_headers mirrors ShellPolicy, public/_redirects keeps "
+            "/index.html a direct 200 (CHIGA-D-157/159)")
 
     # --- artifacts --------------------------------------------------------
     raw = 0

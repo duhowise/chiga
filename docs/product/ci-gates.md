@@ -874,11 +874,13 @@ versa (the three rider phone tabs are drawn by the shell), every
 `hasGrant(ctx, '…')` permission must exist in `AccessCatalog`, and every
 request-body key posted by a screen must be a property of some `*Request` DTO
 in `Chiga.Core`. The same audit checks the static shell boundary
-(`scripts/shell_policy.py`): `assets.run_worker_first` is the `/index.html` +
-`ShellPolicy` bypass pattern list (never `true`, which invokes the Worker for
-every static asset request and makes the shell billable), `not_found_handling`
-stays `"none"`, and `public/_headers` carries the same CSP, security headers,
-cache policy and content types as `ShellPolicy` (CHIGA-D-157).
+(`scripts/shell_policy.py`): `assets.not_found_handling` is
+`"single-page-application"`, `assets.run_worker_first` is the `ShellPolicy`
+bypass pattern list only (never `true`, which invokes the Worker for every
+static asset request and makes the shell billable), `public/_headers` carries
+the same CSP, security headers, cache policy (exact icon rules) and content
+types as `ShellPolicy`, and `public/_redirects` keeps `/index.html` a direct
+200 (CHIGA-D-157/159).
 `node scripts/run-ui-tests.mjs` runs `tests/ui/*.test.mjs`
 with the built-in `node:test` runner: `tests/ui/harness.mjs` loads the real
 `screens.js` into jsdom with a stubbed `fetch` and checks the rendered DOM

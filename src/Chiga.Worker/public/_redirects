@@ -1,0 +1,5 @@
+# Keep the shell document a direct 200 (CHIGA-D-159). Cloudflare's default
+# auto-trailing-slash HTML handling would 307 /index.html to /, and the service
+# worker precache cannot store a redirected response. Proxying renders / at the
+# /index.html URL with a 200 and no Location header.
+/index.html / 200

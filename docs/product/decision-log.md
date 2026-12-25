@@ -190,9 +190,12 @@ it passes.
   extension paths are served by ASSETS; `/api`, `/bff`, `/connect`,
   `/.well-known` and `/health` go only to the API Router; missing files and
   unknown owned paths are 404, never shell HTML. (Delivery mechanism superseded
-  by CHIGA-D-157: the static shell is served asset-first from Cloudflare's
-  asset store with the same policy mirrored in `public/_headers`; the routing
-  guarantees above are unchanged.)
+  by CHIGA-D-157 and CHIGA-D-159: the static shell is served by Cloudflare's
+  asset store — static files directly and client routes through the
+  single-page-application fallback with `public/_headers` mirroring the policy
+  and `public/_redirects` keeping `/index.html` a direct 200; no page load
+  invokes the Worker, and a missing path now answers the shell document
+  instead of 404.)
 - **Shell asset set:** `public/index.html`, `app.css`, `app.js`,
   `manifest.webmanifest`, `sw.js`, and the approved 192/512/Apple icons. The
   manifest names `Chiga` / `Chiga`, description `Factory management and
@@ -7010,7 +7013,9 @@ remaining CLI/API until those routes are auth-gated.
     wildcard (`/api`, `/bff`, `/connect`, `/.well-known`, `/health`,
     `/passport` and `/*`; CHIGA-D-158 later removed the three retired
     identity-server prefixes). `not_found_handling` stays `"none"` so a missing
-    file with an extension is still a 404, never shell HTML. Every other path
+    file with an extension is still a 404, never shell HTML (CHIGA-D-159 later
+    switched it to `single-page-application` so client routes no longer invoke
+    the Worker, and moved `/index.html` to `public/_redirects`). Every other path
     keeps the asset-first default: `/`, `/app.js`, `/screens.js`, `/app.css`,
     `/sw.js`, `/manifest.webmanifest` and `/icons/*` are served by the asset
     store without invoking the Worker (no `x-request-id`), and extension-less
@@ -7121,3 +7126,66 @@ remaining CLI/API until those routes are auth-gated.
   '/health', '/passport'];` with no `/bff`, `/connect` or `.well-known`
   occurrence; `/` and `/screens.js` still served from the asset store without
   `x-request-id`; `/health` 200.
+
+## CHIGA-D-159 · The single-page-application fallback serves the shell: no page load invokes the Worker
+
+- **Date:** 2026-12-25
+- **Status:** accepted — operator directive ("proceed" after the Cloudflare limits
+  research; "is there any other approach for the frontend (not wasm) to
+  deliver the PWA without exhausting the processor limits everytime?")
+- **Context:** after CHIGA-D-157 static files were asset-store served, but the
+  shell document for client routes (`/login`, `/roles`, `/owner/overview`,
+  `/platform`, `/setup`) and `/index.html` still invoked the Worker, so every
+  page load ran the WASM module. Cloudflare docs (2026-12-25): Workers Free
+  allows 10 ms CPU per HTTP request and 100,000 requests/day (over-quota error
+  1027); static asset requests are free and unlimited and do not invoke the
+  Worker; SPA routing (`not_found_handling: "single-page-application"`) answers
+  navigation requests with `index.html` without invoking the Worker; Workers
+  Paid ($5/month minimum, 10M requests + 30M CPU-ms included, 30 s default /
+  5 min max CPU per invocation) raises the limits for the API itself if ever
+  needed.
+- **Decision:** move the shell document onto the asset store's SPA fallback.
+  - `wrangler.jsonc` and `wrangler.production.jsonc`:
+    `assets.not_found_handling` becomes `"single-page-application"` and
+    `assets.run_worker_first` drops `/index.html`, staying exactly the
+    `ShellPolicy.BypassPrefixes` patterns (`/api`, `/health`, `/passport` and
+    their `/*`). Every client route (and any other unmatched path) now answers
+    `index.html` with `200`, the `_headers` CSP/security/cache policy and no
+    `x-request-id` — zero Worker invocations for the frontend; only API,
+    `/health` and `/passport` reach the Worker.
+  - `public/_redirects`: `/index.html / 200` proxies `/index.html` to `/` with
+    a 200. Cloudflare's default auto-trailing-slash HTML handling would 307
+    `/index.html` to `/`, and the service worker precache cannot store a
+    redirected response (CHIGA-D-008); the proxy keeps the direct 200 so
+    `sw.js` (still v17, precache unchanged) stores a clean response. The
+    no-redirect behaviour was verified in `wrangler dev` before adopting it.
+  - `public/_headers`: the immutable `Cache-Control` rule now names the three
+    shipped icon files (`/icons/icon-192.png`, `/icons/icon-512.png`,
+    `/icons/apple-touch-icon.png`) instead of `/icons/*`, so the SPA fallback
+    for a missing `/icons/*` path keeps the `/*` no-cache policy rather than
+    being cached immutable; each rule still detaches `Cache-Control` first.
+  - `scripts/shell_policy.py` checks the new contract:
+    `not_found_handling` `"single-page-application"`, `run_worker_first` =
+    bypass prefixes only (no `/index.html`, no extras), `_headers` `/*` policy
+    plus one exact immutable rule per shipped icon file (no `/icons/*` rule),
+    and the `_redirects` `/index.html / 200` proxy; wired into
+    `ui-contract.py` and `preflight-deploy.py` as before.
+  - `scripts/smoke-access.mjs` step 14 rewrites the app-origin assertions:
+    `/` and `/index.html` are asset-store 200s (no redirect, no
+    `x-request-id`), static files carry the `_headers` types/cache, all client
+    routes (including `/platform`, `/setup` and the retired identity-server
+    prefixes) are asset-store shell documents without `x-request-id`,
+    `/missing.js` and `/icons/missing.png` answer the shell document with the
+    no-cache policy, and `/api`, `/health`, `/passport` still run the Worker.
+  - Deliberate trade-offs (recorded against CHIGA-D-008): a missing path with
+    an extension (`/missing.js`, `/icons/missing.png`) now returns the shell
+    document `200` instead of a Worker `404`; a non-GET request to a shell path
+    (`POST /login`) is a `405` from the asset layer; shell responses no longer
+    carry `x-request-id`. The Worker's `ServeShellAsync` shell fallback stays
+    in `Worker.cs` as defense-in-depth but no current route reaches it. No C#
+    change: `ShellPolicy`, tests, the DOs and the API are untouched.
+  - Not changed: the PWA client code, `sw.js` (`v17`), the manifest, cookies,
+    CSP, `/passport/*` and the API routes. If API/DO invocations (not the
+    frontend) later hit the Free 10 ms CPU limit, the answer is Workers Paid
+    ($5/mo), not a frontend change.
+- **Evidence:** _to fill after the gates run_.

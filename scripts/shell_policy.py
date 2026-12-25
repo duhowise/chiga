@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
-"""Parity check: Chiga.Core.ShellPolicy ↔ Cloudflare assets config / _headers.
+"""Parity check: Chiga.Core.ShellPolicy ↔ Cloudflare assets config / _headers / _redirects.
 
 `Chiga.Core/ShellPolicy.cs` is the single source for the app origin boundary:
 the bypass prefixes (API, health, public passport), the cache policy and the
-security headers. The Worker applies them to every response it
-generates. Since CHIGA-D-157 the static shell is served by Cloudflare's asset
-store instead of the Worker, so two static files must carry the same policy:
+security headers. The Worker applies them to every response it generates.
+Since CHIGA-D-157 the static shell is served by Cloudflare's asset store
+instead of the Worker, so three static files must carry the same policy:
 
-  assets  — src/Chiga.Worker/wrangler.jsonc and wrangler.production.jsonc set
-            assets.not_found_handling: "none" (a missing file stays a 404, never
-            shell HTML) and assets.run_worker_first as a pattern list — never
-            true, which invokes the Worker for every static asset and makes the
-            shell billable. The list is exactly /index.html (Worker-served so it
-            never redirects into the service worker precache) plus each bypass
-            prefix and its wildcard; any other rule would route static shell
-            files into the Worker.
+  assets    — src/Chiga.Worker/wrangler.jsonc and wrangler.production.jsonc set
+              assets.not_found_handling: "single-page-application" (every client
+              route answers index.html from the asset store without invoking
+              the Worker, CHIGA-D-159) and assets.run_worker_first as a pattern
+              list — never true, which invokes the Worker for every static
+              asset request and makes the shell billable. The list is exactly
+              each bypass prefix and its wildcard; any other rule would route
+              shell requests into the Worker.
 
-  headers — src/Chiga.Worker/public/_headers carries the same CSP and security
-            headers as ShellPolicy.SecurityHeaders, the same Cache-Control
-            policy (no-cache for the shell, immortal for /icons/*) and the
-            explicit content types the Worker used to force. Custom headers in
-            _headers do not apply to Worker-generated responses, which keep
-            using Worker.WithOriginHeaders.
+  headers   — src/Chiga.Worker/public/_headers carries the same CSP and security
+              headers as ShellPolicy.SecurityHeaders, the same Cache-Control
+              policy (no-cache for the shell and the SPA fallback, immutable for
+              each shipped icon file) and the explicit content types the Worker
+              used to force. Custom headers in _headers do not apply to
+              Worker-generated responses, which keep using
+              Worker.WithOriginHeaders.
+
+  redirects — src/Chiga.Worker/public/_redirects proxies /index.html to / with a
+              200: Cloudflare's default auto-trailing-slash HTML handling would
+              307 /index.html to /, and the service worker precache cannot store
+              a redirected response (CHIGA-D-008/159).
 
 Import from scripts/preflight-deploy.py (deploy blocker) and
 scripts/ui-contract.py (local ui gate). Exit 0 when every check passes.
@@ -41,11 +47,6 @@ WRANGLER_CONFIGS = (
     WORKER_DIR / "wrangler.jsonc",
     WORKER_DIR / "wrangler.production.jsonc",
 )
-
-# The Worker owns /index.html so it never redirects to / (Cloudflare's default
-# auto-trailing-slash HTML handling would 307 it, and a redirected response
-# breaks the service worker precache — CHIGA-D-008 / CHIGA-D-157).
-SHELL_DOCUMENT_PATTERN = "/index.html"
 
 # The Worker forced these content types on static files (Worker.WithOriginHeaders)
 # before the asset store answered them; _headers keeps them identical.
@@ -170,8 +171,8 @@ def load_jsonc(path: Path) -> dict:
 
 
 def assets_blockers(config: dict, policy: dict | None = None) -> list[str]:
-    """Refuse any assets config that makes static shell requests billable or
-    lets a missing file fall back to HTML."""
+    """Refuse any assets config that lets the shell invoke the Worker or stops
+    the single-page-application fallback from answering client routes."""
     policy = policy or read_policy()
     blockers: list[str] = []
     assets = config.get("assets")
@@ -184,10 +185,11 @@ def assets_blockers(config: dict, policy: dict | None = None) -> list[str]:
         blockers.append(
             f"assets.binding is {assets.get('binding')!r}, expected 'ASSETS'"
         )
-    if assets.get("not_found_handling") != "none":
+    if assets.get("not_found_handling") != "single-page-application":
         blockers.append(
-            "assets.not_found_handling must stay 'none' so a missing file with "
-            "an extension is a 404, never the shell HTML (CHIGA-D-008)"
+            "assets.not_found_handling must be 'single-page-application' so every "
+            "client route answers index.html from the asset store without "
+            "invoking the Worker (CHIGA-D-159)"
         )
 
     rules = assets.get("run_worker_first")
@@ -212,7 +214,7 @@ def assets_blockers(config: dict, policy: dict | None = None) -> list[str]:
         elif rule.startswith("!/"):
             blockers.append(
                 f"assets.run_worker_first negative rule {rule!r} is not expected — "
-                "the shell assets are already asset-first"
+                "only the bypass prefixes should reach the Worker"
             )
         elif not rule.startswith("/"):
             blockers.append(
@@ -221,7 +223,7 @@ def assets_blockers(config: dict, policy: dict | None = None) -> list[str]:
         else:
             positives.append(rule)
 
-    expected = {SHELL_DOCUMENT_PATTERN}
+    expected: set[str] = set()
     for prefix in policy["bypass"]:
         expected.add(prefix)
         expected.add(prefix + "/*")
@@ -229,13 +231,13 @@ def assets_blockers(config: dict, policy: dict | None = None) -> list[str]:
     for rule in sorted(expected - set(positives)):
         blockers.append(
             f"assets.run_worker_first lacks {rule!r} — that path would be "
-            "answered by the asset default instead of its Worker handler"
+            "answered by the SPA fallback instead of its Worker handler"
         )
     for rule in sorted(set(positives) - expected):
         blockers.append(
             f"assets.run_worker_first rule {rule!r} is not a ShellPolicy bypass "
-            "prefix or /index.html — it would make matching static shell "
-            "requests invoke the Worker (billable)"
+            "prefix — it would make matching shell requests invoke the Worker "
+            "(billable) or shadow the SPA fallback"
         )
     if len(positives) != len(set(positives)):
         blockers.append("assets.run_worker_first has duplicate rules")
@@ -315,16 +317,36 @@ def headers_blockers(public_dir: Path, policy: dict | None = None) -> list[str]:
             f"/* Cache-Control is {broad.get('cache-control')!r}, expected {CACHE_MUTABLE!r}"
         )
 
-    icons, icons_detach = _merged(rules, "/icons/*")
-    if "cache-control" not in icons_detach:
+    icons_dir = public_dir / "icons"
+    icon_files = sorted(
+        path.name for path in icons_dir.iterdir() if path.is_file()
+    ) if icons_dir.is_dir() else []
+    if not icon_files:
+        blockers.append("public/icons holds no icon files to pin the immutable rule to")
+    if any(rule["pattern"] == "/icons/*" for rule in rules):
         blockers.append(
-            "/icons/* must detach Cache-Control (! Cache-Control) before setting "
-            "the immutable value — otherwise the /* no-cache value is joined"
+            "/icons/* rule must list the shipped icon files exactly — the SPA "
+            "fallback for a missing /icons/* path would inherit immutable caching"
         )
-    if icons.get("cache-control") != CACHE_IMMUTABLE:
-        blockers.append(
-            f"/icons/* Cache-Control is {icons.get('cache-control')!r}, expected {CACHE_IMMUTABLE!r}"
-        )
+    for name in icon_files:
+        icon_path = f"/icons/{name}"
+        icons, icons_detach = _merged(rules, icon_path)
+        if "cache-control" not in icons_detach:
+            blockers.append(
+                f"{icon_path} must detach Cache-Control (! Cache-Control) before setting "
+                "the immutable value — otherwise the /* no-cache value is joined"
+            )
+        if icons.get("cache-control") != CACHE_IMMUTABLE:
+            blockers.append(
+                f"{icon_path} Cache-Control is {icons.get('cache-control')!r}, expected {CACHE_IMMUTABLE!r}"
+            )
+    for rule in rules:
+        pattern = rule["pattern"]
+        if pattern.startswith("/icons/") and "*" not in pattern:
+            if not (public_dir / pattern.lstrip("/")).exists():
+                blockers.append(
+                    f"{pattern} is listed in _headers but the file does not exist"
+                )
 
     for request_path, content_type in CONTENT_TYPES:
         rule, _ = _merged(rules, request_path)
@@ -343,6 +365,45 @@ def headers_blockers(public_dir: Path, policy: dict | None = None) -> list[str]:
     return blockers
 
 
+def redirects_blockers(public_dir: Path) -> list[str]:
+    """Refuse a missing or redirecting /index.html rule in _redirects."""
+    path = public_dir / "_redirects"
+    if not path.exists():
+        return [
+            f"{path} is missing — /index.html would 307 to / under auto-trailing-slash "
+            "HTML handling and the service worker precache cannot store a redirected "
+            "response (CHIGA-D-159)"
+        ]
+    blockers: list[str] = []
+    found = False
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            blockers.append(f"line {number} is not a `source target [status]` rule")
+            continue
+        source, target = parts[0], parts[1]
+        status = parts[2] if len(parts) > 2 else "302"
+        if source != "/index.html":
+            continue
+        if target == "/" and status == "200":
+            found = True
+        else:
+            blockers.append(
+                f"line {number}: /index.html resolves to {target!r} with status {status} — "
+                "it must be a 200 proxy to / so the shell document is a direct 200"
+            )
+    if not found:
+        blockers.append(
+            "no `/index.html / 200` proxy rule — auto-trailing-slash would 307 "
+            "/index.html to / and the service worker precache cannot store a "
+            "redirected response (CHIGA-D-159)"
+        )
+    return blockers
+
+
 def check_repo() -> tuple[int, int, list[str]]:
     """Run every check: (bypass prefixes, security headers, findings)."""
     policy = read_policy()
@@ -357,6 +418,8 @@ def check_repo() -> tuple[int, int, list[str]]:
             findings.append(f"{config_path.name}: {blocker}")
     for blocker in headers_blockers(PUBLIC_DIR, policy):
         findings.append(f"public/_headers: {blocker}")
+    for blocker in redirects_blockers(PUBLIC_DIR):
+        findings.append(f"public/_redirects: {blocker}")
     return len(policy["bypass"]), len(policy["security_headers"]), findings
 
 

@@ -16,10 +16,12 @@ It reads the real sources and refuses three classes of drift:
   bodies  — every request body key posted by `screens.js` is a property of some
             `*Request` DTO in `Chiga.Core` (camelCase), so no made-up field.
   shell   — the static shell boundary: wrangler.jsonc / wrangler.production.jsonc
-            keep assets asset-first (run_worker_first is the ShellPolicy bypass
-            prefixes, never true) and public/_headers mirrors ShellPolicy's CSP,
-            security headers, cache policy and content types (scripts/shell_policy.py,
-            CHIGA-D-157).
+            keep the shell on the asset store's single-page-application fallback
+            (run_worker_first is the ShellPolicy bypass prefixes only, never
+            true), public/_headers mirrors ShellPolicy's CSP, security headers,
+            cache policy (exact icon rules) and content types, and
+            public/_redirects keeps /index.html a direct 200
+            (scripts/shell_policy.py, CHIGA-D-157/159).
 
 Exit code 0 means every check passed.
 """

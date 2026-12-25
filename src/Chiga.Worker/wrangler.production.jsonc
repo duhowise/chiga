@@ -35,16 +35,16 @@
   // </render:strip>
   // The static shell is served by Cloudflare's asset store, not the Worker:
   // static asset requests are free and unlimited and never invoke the Worker
-  // (CHIGA-D-157). Only /index.html (Worker-served so it never redirects) and
-  // the ShellPolicy bypass prefixes (/api, /health, /passport; CHIGA-D-158
-  // removed the retired identity-server prefixes) run the Worker first; every
-  // other path keeps the asset-first default. Mirrors wrangler.jsonc.
+  // (CHIGA-D-157). Every client route answers index.html from the
+  // single-page-application fallback with the public/_headers policy, so no
+  // page load invokes the Worker (CHIGA-D-159); only the ShellPolicy bypass
+  // prefixes (/api, /health, /passport) run the Worker first. Mirrors
+  // wrangler.jsonc.
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "not_found_handling": "none",
+    "not_found_handling": "single-page-application",
     "run_worker_first": [
-      "/index.html",
       "/api",
       "/api/*",
       "/health",
