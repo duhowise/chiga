@@ -6864,3 +6864,31 @@ remaining CLI/API until those routes are auth-gated.
     backup-gated, typed-confirmation, two-operator *Wipe shop*.
 - **Gate TU-G0:** go = build phase 1 (shop-side invitations + first-login
   password) first; no-go = revise this design only.
+
+## CHIGA-D-155 · Workflow actions moved to their Node 24 majors
+
+- **Date:** 2026-12-24
+- **Status:** accepted
+- **Context:** GitHub Actions started forcing Node 20-targeting actions onto
+  Node 24 and warned on every run: `actions/checkout@v4`,
+  `actions/setup-dotnet@v4`, `actions/cache/restore@v4`,
+  `actions/cache/save@v4`, `actions/upload-artifact@v4` (CI), plus
+  `actions/download-artifact@v4` and `actions/setup-node@v4` (Deploy).
+- **Decision:** bump each to the current major whose `action.yml` declares
+  `runs.using: node24`: `actions/checkout@v7`, `actions/setup-dotnet@v6`,
+  `actions/cache/restore@v6` and `actions/cache/save@v6`,
+  `actions/upload-artifact@v7`, `actions/download-artifact@v8` and
+  `actions/setup-node@v7`. Every input and output the workflows use was checked
+  against the new `action.yml` (`ref`; `dotnet-version`, `cache`,
+  `cache-dependency-path`; `path`, `key`, `restore-keys`, `cache-hit`; `name`,
+  `path`, `retention-days`, `if-no-files-found`; `run-id`, `github-token`,
+  `repository`; `node-version`). Behaviour notes from the release notes:
+  checkout v7 refuses a fork-PR checkout under `workflow_run` — Deploy's job
+  `if` requires `workflow_run.event == 'push'` on `main`, so it cannot hit
+  that; download-artifact v8 fails on a digest mismatch by default (only
+  corruption trips it) and both artifact v7/v8 keep zipped directories by
+  default (`archive` / `skip-decompress` untouched); setup-dotnet v5+ dropped
+  only old .NET versions (`10.0.x` unaffected); setup-node v6 limits
+  automatic caching to npm (no `cache` input used here). Not changed: the
+  cache key, artifact names, retention, and the Deploy job conditions.
+- **Evidence:** _to fill after the gates run_.

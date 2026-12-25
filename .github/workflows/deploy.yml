@@ -66,7 +66,7 @@ jobs:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       MAIL_FROM: ${{ secrets.MAIL_FROM }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
@@ -74,7 +74,7 @@ jobs:
       # triggered this deploy; only a manual dispatch compiles the Worker.
       - name: Download the tested Worker bundle from CI
         if: github.event_name == 'workflow_run'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: worker-bundle
           path: src/Chiga.Worker/build/worker
@@ -88,12 +88,12 @@ jobs:
         if: github.event_name == 'workflow_run'
         run: find src/Chiga.Worker/build/worker -type f -exec touch {} +
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         if: github.event_name == 'workflow_dispatch'
         with:
           dotnet-version: '10.0.x'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -221,7 +221,7 @@ jobs:
 
       - name: Upload the deploy log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: deploy-log
           path: src/Chiga.Worker/deploy.log

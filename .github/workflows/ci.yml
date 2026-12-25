@@ -38,7 +38,7 @@ jobs:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Add an 8 GB swap file for the NetWasm Release compile
         run: |
@@ -50,7 +50,7 @@ jobs:
           sudo swapon /mnt/swapfile
           free -h
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
           cache: true
@@ -85,7 +85,7 @@ jobs:
 
       - name: Restore the Worker Release build cache
         id: worker-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             src/Chiga.Core/bin/Release
@@ -125,7 +125,7 @@ jobs:
 
       - name: Save the Worker Release build cache
         if: success() && github.event_name == 'push' && steps.worker-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           key: ${{ steps.worker-key.outputs.key }}
           path: |
@@ -139,7 +139,7 @@ jobs:
       # to `wrangler deploy` instead of compiling the Worker a second time.
       - name: Upload the tested Worker bundle
         if: success() && github.event_name == 'push'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: worker-bundle
           path: src/Chiga.Worker/build/worker
