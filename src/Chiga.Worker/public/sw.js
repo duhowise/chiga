@@ -2,10 +2,10 @@
  *
  * Caches the static shell assets only, and only as the offline fallback: every
  * request tries the network first so a renamed or rebuilt shell replaces the
- * cached copy without waiting for a cache version bump. Every /api, /bff,
- * /connect, /.well-known and /health request bypasses the worker and goes
- * straight to the network; no ledger, customer or auth response is ever
- * written to Cache Storage.
+ * cached copy without waiting for a cache version bump. Every /api, /health
+ * and /passport request bypasses the worker and goes straight to the network;
+ * no ledger, customer, auth or public passport response is ever written to
+ * Cache Storage (CHIGA-D-158).
  *
  * A new worker takes over as soon as it is installed (`skipWaiting`), clears
  * the previous shell caches and claims its windows. Signed-out access windows
@@ -14,7 +14,7 @@
  * and are never reloaded mid-form.
  */
 const CACHE_PREFIX = 'chiga-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v16';
+const CACHE_NAME = CACHE_PREFIX + 'v17';
 
 const PRECACHE = [
     '/',
@@ -30,7 +30,7 @@ const PRECACHE = [
 
 const ACCESS_PATHS = ['/platform', '/login', '/setup'];
 
-const BYPASS_PREFIXES = ['/api', '/bff', '/connect', '/.well-known', '/health'];
+const BYPASS_PREFIXES = ['/api', '/health', '/passport'];
 
 function isBypass(pathname) {
     return BYPASS_PREFIXES.some(

@@ -1044,11 +1044,22 @@ async function main() {
   assertWorkerServed(originHealth, '/health');
   assertEqual(JSON.parse(originHealth.body).status, 'ok', '/health body');
 
-  for (const bypass of ['/connect/authorize', '/.well-known/openid-configuration', '/bff/user']) {
-    const owned = await originProbe(bypass, { 'sec-fetch-mode': 'navigate', accept: 'text/html' });
-    assertEqual(owned.status, 404, `${bypass} is not the shell (bypass prefix)`);
-    assertWorkerServed(owned, bypass);
-    assert(!owned.body.includes(shellBody), `${bypass} never falls back to the shell HTML`);
+  const passportBypass = await originProbe('/passport/tema/B-0001-A', {
+    'sec-fetch-mode': 'navigate',
+    accept: 'text/html',
+  });
+  assertEqual(passportBypass.status, 404, 'unknown passport is not the shell (bypass prefix)');
+  assertWorkerServed(passportBypass, '/passport/*');
+  assertEqual(JSON.parse(passportBypass.body).error, 'Passport · not found', 'passport bypass refusal');
+
+  // The retired identity-server prefixes are gone (CHIGA-D-158): the Worker
+  // Router never handled them, so they are ordinary unknown client routes and
+  // answer the shell document like any other extension-less path.
+  for (const retired of ['/bff/user', '/connect/authorize', '/.well-known/openid-configuration']) {
+    const clientRoute = await originProbe(retired, { 'sec-fetch-mode': 'navigate', accept: 'text/html' });
+    assertEqual(clientRoute.status, 200, `${retired} is an ordinary client route`);
+    assertWorkerServed(clientRoute, retired);
+    assert(clientRoute.body.includes(shellBody), `${retired} answers the shell document`);
   }
   console.log('PASS app origin · asset-store shell, _headers policy, Worker owns /index.html, client routes, 404s and bypass prefixes');
 

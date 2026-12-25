@@ -2,8 +2,8 @@
 """Parity check: Chiga.Core.ShellPolicy ↔ Cloudflare assets config / _headers.
 
 `Chiga.Core/ShellPolicy.cs` is the single source for the app origin boundary:
-the bypass prefixes (API, auth, callbacks, health, passport), the cache policy
-and the security headers. The Worker applies them to every response it
+the bypass prefixes (API, health, public passport), the cache policy and the
+security headers. The Worker applies them to every response it
 generates. Since CHIGA-D-157 the static shell is served by Cloudflare's asset
 store instead of the Worker, so two static files must carry the same policy:
 

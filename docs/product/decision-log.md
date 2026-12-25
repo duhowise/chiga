@@ -6984,7 +6984,8 @@ remaining CLI/API until those routes are auth-gated.
     HTML handling would 307 it and a redirected response breaks the service
     worker precache) plus every `ShellPolicy.BypassPrefixes` entry and its
     wildcard (`/api`, `/bff`, `/connect`, `/.well-known`, `/health`,
-    `/passport` and `/*`). `not_found_handling` stays `"none"` so a missing
+    `/passport` and `/*`; CHIGA-D-158 later removed the three retired
+    identity-server prefixes). `not_found_handling` stays `"none"` so a missing
     file with an extension is still a 404, never shell HTML. Every other path
     keeps the asset-first default: `/`, `/app.js`, `/screens.js`, `/app.css`,
     `/sw.js`, `/manifest.webmanifest` and `/icons/*` are served by the asset
@@ -7014,4 +7015,40 @@ remaining CLI/API until those routes are auth-gated.
     (Workers Logs still record the Worker's own requests); HSTS now rides on
     asset responses even in local `wrangler dev` over HTTP, where browsers
     ignore it.
+- **Evidence:** _to fill after the gates run_.
+
+## CHIGA-D-158 · Drop the retired identity-server bypass prefixes
+
+- **Date:** 2026-12-25
+- **Status:** accepted — operator directive ("if there any unused routes left
+  over by the identity server, we can remove them")
+- **Context:** W0-04 (CHIGA-D-008) reserved `/bff`, `/connect` and
+  `/.well-known` in `ShellPolicy.BypassPrefixes`, the service worker bypass
+  list and (since CHIGA-D-157) `assets.run_worker_first` for an identity
+  server / BFF that never shipped. The Worker Router has only `/api/*`,
+  `GET /health`, `GET /passport/:tenant/:batchCode` and the `/index.html`
+  shell path; neither `Worker.cs`, `Chiga.Core`, the PWA (`app.js`,
+  `screens.js`) nor any smoke calls those three prefixes — every request to
+  them answered `404 Route not found`.
+- **Decision:** remove the three prefixes everywhere they were still listed:
+  `ShellPolicy.BypassPrefixes` is now `/api`, `/health`, `/passport`; the
+  service worker's `BYPASS_PREFIXES` and the `run_worker_first` patterns in
+  `wrangler.jsonc` / `wrangler.production.jsonc` match it;
+  `ShellPolicyTests` replaces the three bypass cases with one fact that they
+  are ordinary client routes; `scripts/smoke-access.mjs` asserts `/bff/user`,
+  `/connect/authorize` and `/.well-known/openid-configuration` now answer the
+  shell document from the Worker and checks the `/passport` bypass instead;
+  `scripts/shell_policy.py` still derives the expected patterns from
+  `ShellPolicy.cs`. `/passport` was missing from the service worker's bypass
+  list — added here so a passport navigation can never overwrite the cached
+  shell document. `CACHE_NAME` bumps to `v17`.
+  - Kept: `GET /api/v1/tenants/:tenant/connect` and
+    `GET /api/v1/tenants/:tenant/telemetry/connect` (tenant DO WebSocket
+    connections, unrelated to the retired prefix).
+  - Effect: `/bff/*`, `/connect/*` and `/.well-known/*` are ordinary unknown
+    client routes now — a `GET`/`HEAD` answers the shell document `200` from
+    the Worker (the client router shows its not-found view) and any other
+    method is a Router `404`; no static asset or Worker-first pattern matches
+    them any more, so they also stop counting against the Worker-first
+    routes.
 - **Evidence:** _to fill after the gates run_.

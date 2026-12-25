@@ -16,7 +16,7 @@
 | `EVENTS` | Queue producer + consumer | queue `chiga-events`; max batch 10, timeout 1s |
 | `PASSPORTS` | KV namespace | `chiga-passports`; public passport cache keys `passport:v1:<tenant>:<batchCode>`, TTL 300 s (W6-01) |
 | `OPS` | KV namespace | `chiga-ops`; tenant registry `ops:tenant:<tenant>` written on onboarding, read by the cron fanout and the watchdog (W6-02); the value is a `TenantRegistryRecord { name, plan, suspended, suspendedReason, suspendedAt, suspendedBy, updatedAt, updatedBy, pendingSync, lifecycle, lifecycleSince, lifecycleReason, lifecycleInvoice, graceEndsOn, closeOn, createdAt, ownerName, ownerEmail }` JSON — the platform tenant list and detail read it instead of calling each tenant DO (CHIGA-D-151), and platform `edit` writes it in the Worker and queues a `tenant.admin.sync` `TenantEventEnvelope` (`pendingSync` holds the merged `TenantAdminUpdateRequest` still to apply) instead of waiting on a tenant DO (CHIGA-D-152); lifecycle moves are applied in the tenant store and the registry is refreshed from its answer (CHIGA-D-156); a legacy `"1"` value reads as a fallback row, and a record without `lifecycle` reads `suspended` when its suspension flag is set and `active` otherwise |
-| `ASSETS` | Static Assets | directory `./public`, `not_found_handling: "none"`, selective `run_worker_first` (CHIGA-D-157): `/index.html` plus each `ShellPolicy` bypass prefix and its wildcard (`/api`, `/bff`, `/connect`, `/.well-known`, `/health`, `/passport` and `/*`). Static files (`/`, `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, `/icons/*`) are served asset-first by Cloudflare's asset store without invoking the Worker (free and unlimited) with the `ShellPolicy` headers, cache policy and content types from `public/_headers`; `/index.html` stays a Worker 200 so it never redirects; extension-less client routes fall through to the Worker shell document; bypass prefixes run the Worker first |
+| `ASSETS` | Static Assets | directory `./public`, `not_found_handling: "none"`, selective `run_worker_first` (CHIGA-D-157): `/index.html` plus each `ShellPolicy` bypass prefix and its wildcard (`/api`, `/health`, `/passport` and `/*`; the retired identity-server prefixes `/bff`, `/connect` and `/.well-known` were removed from the bypass set by CHIGA-D-158). Static files (`/`, `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, `/icons/*`) are served asset-first by Cloudflare's asset store without invoking the Worker (free and unlimited) with the `ShellPolicy` headers, cache policy and content types from `public/_headers`; `/index.html` stays a Worker 200 so it never redirects; extension-less client routes fall through to the Worker shell document; bypass prefixes run the Worker first |
 | triggers | Cron | `0 6 * * *` |
 | WebSocket | Worker/DO fetch | `GET /api/v1/tenants/:tenant/connect` with `Upgrade: websocket` |
 
@@ -2840,8 +2840,10 @@ owner-email refusal returns the wizard to step 2 (CHIGA-D-140).
 Since CHIGA-D-157 the Worker is no longer the first answer for the static
 shell: `assets.not_found_handling` stays `"none"` and `assets.run_worker_first`
 is the selective pattern list — `/index.html` plus every `ShellPolicy` bypass
-prefix and its wildcard (`/api`, `/bff`, `/connect`, `/.well-known`, `/health`,
-`/passport` and `/*`). Cloudflare's asset store answers matching static files
+prefix and its wildcard (`/api`, `/health`, `/passport` and `/*`; the retired
+identity-server prefixes `/bff`, `/connect` and `/.well-known` were removed by
+CHIGA-D-158 and are ordinary client routes now). Cloudflare's asset store
+answers matching static files
 directly (free and unlimited, no Worker invocation, no `x-request-id`) with
 the headers from `public/_headers`; every other path keeps the asset-first
 default and falls through to the Worker:
@@ -2853,7 +2855,7 @@ default and falls through to the Worker:
 | `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, `/icons/*` | static file from the asset store, never the Worker; content types and cache policy from `_headers` |
 | `/login`, `/roles`, other extensionless routes | Worker shell document `200 text/html` (ASSETS `/` + `WithOriginHeaders`) |
 | missing file with an extension (`/missing.js`) | Worker `404` plain, never the shell HTML |
-| `/api`, `/bff`, `/connect`, `/.well-known`, `/health`, `/passport` | Worker first (`run_worker_first`); API Router only; unknown paths are `404`, never the shell |
+| `/api`, `/health`, `/passport` | Worker first (`run_worker_first`); API Router only; unknown paths are `404`, never the shell |
 
 `scripts/shell_policy.py` reads `ShellPolicy.cs` and refuses drift in both
 Wrangler configs and `public/_headers` (`ui` gate and `preflight-deploy.py`);
@@ -2864,7 +2866,7 @@ headers:
 
 | Path | `Cache-Control` |
 | --- | --- |
-| `/api`, `/bff`, `/connect`, `/.well-known`, `/health`, `/passport` | `no-store` |
+| `/api`, `/health`, `/passport` | `no-store` |
 | `/`, `/index.html`, `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest` | `no-cache, must-revalidate` |
 | `/icons/*` | `public, max-age=31536000, immutable` |
 
@@ -2888,9 +2890,11 @@ headers and stale `ETag`/`Last-Modified` validators on mutable shell assets,
 adds the origin headers and returns a streaming response.
 
 `sw.js` precaches the nine static shell entries (`/`, `/index.html`, `/app.js`, `/screens.js`,
-`/app.css`, `/manifest.webmanifest`, three icons). `/api`, `/bff`, `/connect`,
-`/.well-known`, `/health` and `/passport` bypass the worker entirely and are
-never cached. Navigations and static fetches try the network first and fall
+`/app.css`, `/manifest.webmanifest`, three icons). `/api`, `/health` and
+`/passport` bypass the worker entirely and are never cached (the retired
+identity-server prefixes `/bff`, `/connect` and `/.well-known` were removed
+from both lists by CHIGA-D-158, and `/passport` joined the service worker's
+list there so a passport navigation can never overwrite the cached shell). Navigations and static fetches try the network first and fall
 back to the cached shell only when offline, so a rebuilt shell replaces a
 cached one without waiting for a cache bump. A new worker takes over as soon as
 it installs (`skipWaiting`), deletes the older `chiga-shell-*` caches on

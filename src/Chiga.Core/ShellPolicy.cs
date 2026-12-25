@@ -26,13 +26,12 @@ public static class ShellPolicy
     public const string ShellDocumentPath = "/index.html";
 
     // Another handler owns these prefixes; the shell never answers them and the
-    // service worker never caches them.
+    // service worker never caches them. The retired identity-server prefixes
+    // (/bff, /connect, /.well-known) were removed in CHIGA-D-158 — the Worker
+    // Router has only /api/*, /health and /passport.
     private static readonly string[] BypassPrefixes =
     {
         "/api",
-        "/bff",
-        "/connect",
-        "/.well-known",
         "/health",
         "/passport",
     };

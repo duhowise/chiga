@@ -18,3 +18,11 @@ test('service worker activates a new shell, refreshes access windows and fetches
     assert.match(source, /void client\.navigate\(client\.url\)\.catch\(\(\) => \{\}\);/);
     assert.match(source, /const response = await fetch\(request\);/);
 });
+
+test('service worker bypasses only the API, health and public passport paths', () => {
+    // The retired identity-server prefixes (/bff, /connect, /.well-known) are
+    // gone (CHIGA-D-158); the public passport page joined the bypass list so a
+    // passport navigation can never overwrite the cached shell document.
+    assert.match(source, /const BYPASS_PREFIXES = \['\/api', '\/health', '\/passport'\];/);
+    assert.doesNotMatch(source, /\/bff|\/connect|\.well-known/);
+});

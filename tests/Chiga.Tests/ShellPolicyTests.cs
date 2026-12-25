@@ -8,9 +8,6 @@ public class ShellPolicyTests
     [Theory]
     [InlineData("/api")]
     [InlineData("/api/v1/tenants/ashaiman/health")]
-    [InlineData("/bff/user")]
-    [InlineData("/connect/authorize")]
-    [InlineData("/.well-known/openid-configuration")]
     [InlineData("/health")]
     [InlineData("/health/ready")]
     [InlineData("/passport/adom-nsuo/B-0412-A")]
@@ -71,7 +68,22 @@ public class ShellPolicyTests
         Assert.True(ShellPolicy.IsStaticAssetPath("/v1.0/app.js"));
         Assert.False(ShellPolicy.IsBypassPath("/healthcheck"));
         Assert.False(ShellPolicy.IsBypassPath("/apiary"));
-        Assert.False(ShellPolicy.IsBypassPath("/.well-knownness"));
+        Assert.False(ShellPolicy.IsBypassPath("/passportx"));
+    }
+
+    [Fact]
+    public void Retired_Identity_Server_Prefixes_Are_Ordinary_Client_Routes()
+    {
+        // The identity server never shipped (CHIGA-D-158): /bff, /connect and
+        // /.well-known are no longer bypassed — they answer the shell document
+        // like any other unknown client route, and never cache as API responses.
+        foreach (var path in new[] { "/bff/user", "/connect/authorize", "/.well-known/openid-configuration" })
+        {
+            Assert.False(ShellPolicy.IsBypassPath(path));
+            Assert.True(ShellPolicy.ServesShellDocument(path));
+            Assert.False(ShellPolicy.IsStaticAssetPath(path));
+            Assert.Equal("no-cache, must-revalidate", ShellPolicy.CacheControlFor(path));
+        }
     }
 
     [Fact]
