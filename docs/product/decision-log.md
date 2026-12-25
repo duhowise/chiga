@@ -6960,7 +6960,31 @@ remaining CLI/API until those routes are auth-gated.
     platform route and `amountLabel` stays empty), the cron that enters grace
     and closes at `closeOn`, BO-01 settings versions and the `Audit trail`
     screen, BO-03/04/06/07/08/09.
-- **Evidence:** _to fill after the gates run_.
+- **Evidence:** commits `0cff1d2` + `27cd88d` (D-157) + `15366f8` (D-158)
+  shipped together — push `27cd88d..15366f8` → CI `51757651527` success
+  (cold build, 08:46:22→09:39:08 UTC, 52m24s: Worker build 44m24.9s +
+  `postopt` 47,885,291 → 24,772,692 bytes; xUnit 205/205; `failed: none`; 0
+  check-run annotations; cache saved
+  `worker-release-v2-Linux-11.0.101-e83cdfc0…`) → Deploy `51764418957`
+  success (09:39:10→09:39:56 UTC, 46 s: `PREFLIGHT PASS`, Total Upload
+  24,394.54 KiB / gzip 4,399.75 KiB, verify `Deployed:
+  https://chiga-worker.duhowise.workers.dev`, health ok, platform sign-in
+  HTTP 200, ops health `Degraded | tenants: 3 | checks: ['Worker', 'Cron',
+  'Health check', 'SSL certificate']`). Local: Release build #2
+  07:37:37→08:11:34 (exit 0, 33m56.8s), then build #3 08:46:25→09:15:57
+  (29m31.4s, 0 warnings/0 errors) after D-158; `sh scripts/ci.sh local`
+  36/36 at `27cd88d` and 36/36 at `15366f8`; xUnit 207 at `0cff1d2` → 205
+  after D-158 merged three bypass theory cases into one fact; jsdom 41 →
+  42; UI contract PASS `297 worker routes · 135 static + 53 templated client
+  paths · 5 dynamic call sites · 72 rail items · 53 SCREENS entries · 19
+  phone tab screens across 5 roles · 31 hasGrant · 141 body keys vs 284
+  *Request fields`; copy audit `1358 state words · 187 refusal literals · 0
+  findings`. Live probes: `GET /api/v1/tenants/probe-shop/status` → `401
+  Session · signed out`; `GET /api/v1/ops/approvals`, `GET
+  /api/v1/ops/audit`, `GET /api/v1/ops/tenants` → `401 Platform · signed
+  out`; `/screens.js` carries `renderPlatformTenants`, `Refresh all`,
+  `Approve`, `Set role`; `/sw.js` `CACHE_NAME = CACHE_PREFIX + 'v17'`;
+  `/health` 200.
 
 ## CHIGA-D-157 · The static shell is served by Cloudflare's asset store, not the Worker
 
@@ -7015,7 +7039,33 @@ remaining CLI/API until those routes are auth-gated.
     (Workers Logs still record the Worker's own requests); HSTS now rides on
     asset responses even in local `wrangler dev` over HTTP, where browsers
     ignore it.
-- **Evidence:** _to fill after the gates run_.
+- **Evidence:** commit `27cd88d`; shipped with D-158 in the same CI/Deploy —
+  CI `51757651527` success (cold 52m24s; xUnit 205/205; `failed: none`; 0
+  annotations), Deploy `51764418957` success 46 s (preflight PASS — log note
+  `static shell is asset-first: run_worker_first is the ShellPolicy bypass
+  prefixes plus /index.html, public/_headers mirrors ShellPolicy`; Total
+  Upload 24,394.54 KiB / gzip 4,399.75 KiB; verify health ok + platform
+  sign-in 200). Local gates 36/36 at `27cd88d` (`shell 6 bypass prefixes in
+  run_worker_first · 6 headers mirrored in public/_headers`; the same line
+  reads `3 bypass prefixes` after D-158). `wrangler dev` probes at `27cd88d`:
+  `/`, `/app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`
+  and `/icons/*` answered by the asset store (`cf-cache-status` present, no
+  `x-request-id`) with the `_headers` CSP, `Cache-Control` and content types
+  (icons `public, max-age=31536000, immutable`); `/index.html` Worker 200 (no
+  307); `/login`, `/roles`, `/owner/overview` Worker shell 200; `/missing.js`
+  404; `/api/*`, `/health`, `/passport/*` Worker. Live after deploy:
+  `GET /` → 200, no `x-request-id`, CSP exact, `Cache-Control: no-cache,
+  must-revalidate`; `GET /index.html` → 200 with `x-request-id` (Worker);
+  `GET /app.js`, `/screens.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`,
+  `/icons/icon-192.png` → 200 from the asset store with
+  `text/javascript; charset=utf-8` / `application/manifest+json;
+  charset=utf-8` / `image/png`, no `x-request-id`, immutable icon;
+  `/api/v1/public/platform-notice` 200, `/health` 200,
+  `/passport/probe-shop/NOPE-0000-A` `404 Passport · not found` (all with
+  `x-request-id`, `no-store`). One production nuance: the asset store sends
+  `Content-Type: text/html` (no charset) for `/`; the shell document's
+  `<meta charset="UTF-8">` covers it (local `wrangler dev` said
+  `text/html; charset=utf-8`).
 
 ## CHIGA-D-158 · Drop the retired identity-server bypass prefixes
 
@@ -7051,4 +7101,23 @@ remaining CLI/API until those routes are auth-gated.
     method is a Router `404`; no static asset or Worker-first pattern matches
     them any more, so they also stop counting against the Worker-first
     routes.
-- **Evidence:** _to fill after the gates run_.
+- **Evidence:** commit `15366f8`; CI `51757651527` success (cold 52m24s;
+  xUnit 205/205 — the three removed bypass cases became one fact; 0
+  annotations; cache saved for the new key), Deploy `51764418957` success
+  46 s (`PREFLIGHT PASS`, verify health ok + platform sign-in 200). Local:
+  Release build #3 08:46:25→09:15:57 UTC (exit 0, 29m31.4s, 0 warnings/0
+  errors); `sh scripts/ci.sh local` 36/36 (`shell 3 bypass prefixes in
+  run_worker_first · 6 headers mirrored in public/_headers`; `PASS app
+  origin · asset-store shell, _headers policy, Worker owns /index.html,
+  client routes, 404s and bypass prefixes`). Live after deploy:
+  `GET /bff/user`, `/connect/authorize`, `/.well-known/openid-configuration`
+  → `200` shell document from the Worker with `x-request-id` and
+  `Cache-Control: no-cache, must-revalidate` (no longer bypass `404`);
+  `/passport/probe-shop/NOPE-0000-A` → `404 Passport · not found` with
+  `x-request-id`, `no-store`; `/api/v1/tenants/probe-shop/status` → `401
+  Session · signed out`; `/api/v1/ops/approvals`, `/api/v1/ops/audit`,
+  `/api/v1/ops/tenants` → `401 Platform · signed out`; `/sw.js` contains
+  `CACHE_NAME = CACHE_PREFIX + 'v17'` and `const BYPASS_PREFIXES = ['/api',
+  '/health', '/passport'];` with no `/bff`, `/connect` or `.well-known`
+  occurrence; `/` and `/screens.js` still served from the asset store without
+  `x-request-id`; `/health` 200.
