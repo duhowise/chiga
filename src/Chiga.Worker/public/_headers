@@ -1,0 +1,39 @@
+# App-origin header rules for the static shell (CHIGA-D-157).
+#
+# Since CHIGA-D-157 the shell is served by Cloudflare's asset store, not the
+# Worker, so Worker.WithOriginHeaders no longer wraps these responses. This
+# file mirrors Chiga.Core.ShellPolicy and is checked against it by
+# scripts/shell_policy.py (ui gate and preflight-deploy.py). Cloudflare does
+# not apply these rules to Worker-generated responses — API, /health, /passport
+# and the non-navigation shell fallback keep using WithOriginHeaders.
+#
+# Rules merge in UTF-8 byte order: /* sorts before /icons/*, so the icon rule
+# detaches Cache-Control before setting the immutable value.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: geolocation=(), microphone=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Cache-Control: no-cache, must-revalidate
+
+/icons/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
+
+/sw.js
+  Content-Type: text/javascript; charset=utf-8
+
+/app.js
+  Content-Type: text/javascript; charset=utf-8
+
+/screens.js
+  Content-Type: text/javascript; charset=utf-8
+
+/app.css
+  Content-Type: text/css; charset=utf-8

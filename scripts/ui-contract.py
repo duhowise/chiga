@@ -15,6 +15,11 @@ It reads the real sources and refuses three classes of drift:
             `AccessCatalog` (a typo would silently hide a card);
   bodies  — every request body key posted by `screens.js` is a property of some
             `*Request` DTO in `Chiga.Core` (camelCase), so no made-up field.
+  shell   — the static shell boundary: wrangler.jsonc / wrangler.production.jsonc
+            keep assets asset-first (run_worker_first is the ShellPolicy bypass
+            prefixes, never true) and public/_headers mirrors ShellPolicy's CSP,
+            security headers, cache policy and content types (scripts/shell_policy.py,
+            CHIGA-D-157).
 
 Exit code 0 means every check passed.
 """
@@ -23,6 +28,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shell_policy  # noqa: E402  (scripts/ is the sibling module directory)
 WORKER = ROOT / 'src/Chiga.Worker/Worker.cs'
 SCREENS = ROOT / 'src/Chiga.Worker/public/screens.js'
 APP = ROOT / 'src/Chiga.Worker/public/app.js'
@@ -265,6 +272,13 @@ def main():
     for key in unknown_keys:
         failures.append('unknown request body key')
         print(f'  FAIL body key is not a *Request property: {key}')
+
+    bypasses, mirrored, shell_findings = shell_policy.check_repo()
+    print(f'shell   {bypasses} bypass prefixes in run_worker_first · '
+          f'{mirrored} headers mirrored in public/_headers')
+    for finding in shell_findings:
+        failures.append('shell policy drift')
+        print(f'  FAIL {finding}')
 
     if failures:
         print(f'\nUI CONTRACT FAIL — {len(failures)} finding(s)')

@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // Local workerd smoke for W0-03: bootstrap, cookie sessions, CSRF, the
-// 401/403 permission matrix, roles, grants, members, sign-out and revocation.
+// 401/403 permission matrix, roles, grants, members, sign-out and revocation,
+// and the app origin boundary: the static shell is served by the asset store
+// with the ShellPolicy headers from public/_headers, /index.html stays a 200
+// from the Worker, client routes fall back to the shell, missing files stay
+// 404 and the bypass prefixes still run the Worker (CHIGA-D-157).
 //
 // Usage:
 //   node scripts/smoke-access.mjs
@@ -936,7 +940,119 @@ async function main() {
   await assertForgotThrottle('nobody@ashaiman.water', 'unknown');
   console.log('PASS forgot throttle · 429 for a real and an unknown login');
 
-  console.log('SMOKE PASS — bootstrap, cookie session, CSRF, 401/403 matrix, roles, grants, members, logout, revoke, email verification and password reset');
+  // 14. The app origin is asset-first (CHIGA-D-157): static files are served by
+  // Cloudflare's asset store (no Worker x-request-id), carrying the ShellPolicy
+  // headers from public/_headers; the Worker still owns /index.html, the shell
+  // fallback for client routes, missing-file 404s and every bypass prefix.
+  async function originProbe(path, headers = {}) {
+    const response = await fetch(base + path, { headers, redirect: 'manual' });
+    return {
+      status: response.status,
+      headers: response.headers,
+      body: await response.text(),
+    };
+  }
+  const originCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    + "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; "
+    + "manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+    + "frame-ancestors 'none'";
+  function assertOriginSecurity(response, label) {
+    assertEqual(response.headers.get('content-security-policy'), originCsp, `${label} CSP`);
+    assertEqual(response.headers.get('x-content-type-options'), 'nosniff', `${label} nosniff`);
+    assertEqual(response.headers.get('referrer-policy'), 'no-referrer', `${label} referrer policy`);
+    assertEqual(response.headers.get('x-frame-options'), 'DENY', `${label} frame options`);
+    assertEqual(
+      response.headers.get('permissions-policy'),
+      'geolocation=(), microphone=()',
+      `${label} permissions policy`,
+    );
+  }
+  function assertAssetServed(response, label) {
+    assertEqual(response.headers.get('x-request-id'), null, `${label} must be served by the asset store`);
+  }
+  function assertWorkerServed(response, label) {
+    assert(response.headers.get('x-request-id') !== null, `${label} must be served by the Worker`);
+  }
+  const shellBody = '<div id="root"></div>';
+
+  const rootDocument = await originProbe('/');
+  assertEqual(rootDocument.status, 200, 'app origin / status');
+  assertOriginSecurity(rootDocument, 'app origin /');
+  assertAssetServed(rootDocument, 'app origin /');
+  assertEqual(rootDocument.headers.get('content-type'), 'text/html; charset=utf-8', '/ content-type');
+  assertEqual(rootDocument.headers.get('cache-control'), 'no-cache, must-revalidate', '/ cache');
+  assert(rootDocument.body.includes(shellBody), '/ carries the shell document');
+
+  const indexDocument = await originProbe('/index.html');
+  assertEqual(indexDocument.status, 200, '/index.html is a direct 200, never a redirect');
+  assertWorkerServed(indexDocument, '/index.html');
+  assertOriginSecurity(indexDocument, '/index.html');
+  assertEqual(indexDocument.headers.get('content-type'), 'text/html; charset=utf-8', '/index.html content-type');
+  assertEqual(indexDocument.headers.get('cache-control'), 'no-cache, must-revalidate', '/index.html cache');
+  assert(indexDocument.body.includes(shellBody), '/index.html carries the shell document');
+
+  const staticAssets = [
+    ['/app.js', 'text/javascript; charset=utf-8', 100000],
+    ['/screens.js', 'text/javascript; charset=utf-8', 400000],
+    ['/app.css', 'text/css; charset=utf-8', 30000],
+    ['/sw.js', 'text/javascript; charset=utf-8', 1000],
+    ['/manifest.webmanifest', 'application/manifest+json; charset=utf-8', 300],
+  ];
+  for (const [assetPath, contentType, minLength] of staticAssets) {
+    const asset = await originProbe(assetPath);
+    assertEqual(asset.status, 200, `${assetPath} status`);
+    assertAssetServed(asset, assetPath);
+    assertOriginSecurity(asset, assetPath);
+    assertEqual(asset.headers.get('content-type'), contentType, `${assetPath} content-type`);
+    assertEqual(asset.headers.get('cache-control'), 'no-cache, must-revalidate', `${assetPath} cache`);
+    assert(asset.body.length >= minLength, `${assetPath} body length ${asset.body.length}`);
+  }
+
+  const icon = await originProbe('/icons/icon-192.png');
+  assertEqual(icon.status, 200, 'icon status');
+  assertAssetServed(icon, '/icons/icon-192.png');
+  assertOriginSecurity(icon, '/icons/icon-192.png');
+  assertEqual(icon.headers.get('content-type'), 'image/png', 'icon content-type');
+  assertEqual(icon.headers.get('cache-control'), 'public, max-age=31536000, immutable', 'icon cache');
+
+  for (const clientRoute of ['/login', '/roles', '/owner/overview']) {
+    const shellRoute = await originProbe(clientRoute, { 'sec-fetch-mode': 'navigate', accept: 'text/html' });
+    assertEqual(shellRoute.status, 200, `${clientRoute} shell status`);
+    assertWorkerServed(shellRoute, clientRoute);
+    assertOriginSecurity(shellRoute, clientRoute);
+    assertEqual(shellRoute.headers.get('content-type'), 'text/html; charset=utf-8', `${clientRoute} content-type`);
+    assertEqual(shellRoute.headers.get('cache-control'), 'no-cache, must-revalidate', `${clientRoute} cache`);
+    assert(shellRoute.body.includes(shellBody), `${clientRoute} carries the shell document`);
+  }
+
+  for (const missingHeaders of [{}, { 'sec-fetch-mode': 'navigate', accept: 'text/html' }]) {
+    const missing = await originProbe('/missing.js', missingHeaders);
+    assertEqual(missing.status, 404, 'missing file with an extension stays a 404');
+    assertWorkerServed(missing, 'missing file');
+    assert(!missing.body.includes(shellBody), 'missing file is never the shell HTML');
+  }
+
+  const originApi = await originProbe('/api/v1/public/platform-notice');
+  assertEqual(originApi.status, 200, 'public notice status');
+  assertWorkerServed(originApi, '/api/v1/public/platform-notice');
+  assertOriginSecurity(originApi, '/api/v1/public/platform-notice');
+  assertEqual(originApi.headers.get('cache-control'), 'no-store', 'public notice cache');
+  assertEqual(JSON.parse(originApi.body).maintenance, false, 'public notice body');
+
+  const originHealth = await originProbe('/health');
+  assertEqual(originHealth.status, 200, '/health status');
+  assertWorkerServed(originHealth, '/health');
+  assertEqual(JSON.parse(originHealth.body).status, 'ok', '/health body');
+
+  for (const bypass of ['/connect/authorize', '/.well-known/openid-configuration', '/bff/user']) {
+    const owned = await originProbe(bypass, { 'sec-fetch-mode': 'navigate', accept: 'text/html' });
+    assertEqual(owned.status, 404, `${bypass} is not the shell (bypass prefix)`);
+    assertWorkerServed(owned, bypass);
+    assert(!owned.body.includes(shellBody), `${bypass} never falls back to the shell HTML`);
+  }
+  console.log('PASS app origin · asset-store shell, _headers policy, Worker owns /index.html, client routes, 404s and bypass prefixes');
+
+  console.log('SMOKE PASS — bootstrap, cookie session, CSRF, 401/403 matrix, roles, grants, members, logout, revoke, email verification, password reset and the app origin boundary');
   return 0;
 }
 

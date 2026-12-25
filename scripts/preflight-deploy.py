@@ -8,6 +8,12 @@ Checks the things a local test run cannot see:
               enable the local fixture routes;
   bindings  — the Durable Object, R2 bucket, queue, KV namespaces and cron
               are present in the config;
+  assets    — the static assets block keeps the shell asset-first:
+              run_worker_first is the ShellPolicy bypass patterns plus
+              /index.html (never true — that invokes the Worker for every
+              static request and makes the shell billable), not_found_handling
+              stays "none", and the asset directory's _headers mirrors
+              ShellPolicy (scripts/shell_policy.py, CHIGA-D-157);
   artifacts — the Worker bundle exists and its uncompressed size is checked
               against the configured Cloudflare Worker limit (64 MiB
               uncompressed on Workers Free and Paid; there is no compressed
@@ -36,6 +42,9 @@ import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shell_policy  # noqa: E402  (scripts/ is the sibling module directory)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = ROOT / "src" / "Chiga.Worker" / "wrangler.jsonc"
@@ -133,6 +142,20 @@ def main() -> int:
         blockers.append("queues.consumers is missing the EVENTS consumer")
     if not (config.get("triggers") or {}).get("crons"):
         blockers.append("triggers.crons is missing the daily cron")
+
+    assets = config.get("assets")
+    if not isinstance(assets, dict) or not assets.get("directory"):
+        blockers.append(
+            "assets is missing directory/binding — the static shell cannot "
+            "deploy")
+    else:
+        blockers.extend(shell_policy.assets_blockers(config))
+        assets_dir = (config_path.parent / str(assets["directory"])).resolve()
+        blockers.extend(shell_policy.headers_blockers(assets_dir))
+        notes.append(
+            "static shell is asset-first: run_worker_first is the ShellPolicy "
+            "bypass prefixes plus /index.html, public/_headers mirrors "
+            "ShellPolicy (CHIGA-D-157)")
 
     # --- artifacts --------------------------------------------------------
     raw = 0

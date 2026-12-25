@@ -189,7 +189,10 @@ it passes.
   shell document fetched from ASSETS `/` (so `/index.html` never redirects);
   extension paths are served by ASSETS; `/api`, `/bff`, `/connect`,
   `/.well-known` and `/health` go only to the API Router; missing files and
-  unknown owned paths are 404, never shell HTML.
+  unknown owned paths are 404, never shell HTML. (Delivery mechanism superseded
+  by CHIGA-D-157: the static shell is served asset-first from Cloudflare's
+  asset store with the same policy mirrored in `public/_headers`; the routing
+  guarantees above are unchanged.)
 - **Shell asset set:** `public/index.html`, `app.css`, `app.js`,
   `manifest.webmanifest`, `sw.js`, and the approved 192/512/Apple icons. The
   manifest names `Chiga` / `Chiga`, description `Factory management and
@@ -6957,4 +6960,58 @@ remaining CLI/API until those routes are auth-gated.
     platform route and `amountLabel` stays empty), the cron that enters grace
     and closes at `closeOn`, BO-01 settings versions and the `Audit trail`
     screen, BO-03/04/06/07/08/09.
+- **Evidence:** _to fill after the gates run_.
+
+## CHIGA-D-157 · The static shell is served by Cloudflare's asset store, not the Worker
+
+- **Date:** 2026-12-25
+- **Status:** accepted — operator directive ("Fix the actual cost on Cloudflare")
+- **Context:** the operator asked whether moving the frontend to Vercel and
+  keeping only the backend on Workers was reasonable, and asked for the Vercel
+  free offering. Vercel Hobby is personal/non-commercial only (Terms §4),
+  forbids Proxies/VPNs under its Fair Use Guidelines, and would put the shell
+  cross-site from the Worker's `__Host-` same-origin cookies; Pro is
+  $20/user/month. On Cloudflare, static asset requests are free and unlimited
+  when they do not invoke the Worker, but `assets.run_worker_first: true`
+  (CHIGA-D-008) invoked the WASM Worker for every shell file — a PWA launch
+  pushed ~660 KB of JS/CSS/icons through the Worker and counted against the
+  Workers Free request and CPU budget.
+- **Decision:** stay on one origin and one vendor; make the asset store the
+  first answer for the shell.
+  - `wrangler.jsonc` and `wrangler.production.jsonc`: `assets.run_worker_first`
+    changes from `true` to the selective pattern list — `/index.html` (the
+    Worker keeps serving it as a direct 200; Cloudflare's auto-trailing-slash
+    HTML handling would 307 it and a redirected response breaks the service
+    worker precache) plus every `ShellPolicy.BypassPrefixes` entry and its
+    wildcard (`/api`, `/bff`, `/connect`, `/.well-known`, `/health`,
+    `/passport` and `/*`). `not_found_handling` stays `"none"` so a missing
+    file with an extension is still a 404, never shell HTML. Every other path
+    keeps the asset-first default: `/`, `/app.js`, `/screens.js`, `/app.css`,
+    `/sw.js`, `/manifest.webmanifest` and `/icons/*` are served by the asset
+    store without invoking the Worker (no `x-request-id`), and extension-less
+    client routes fall through to the Worker, which answers the shell document
+    from ASSETS as before.
+  - `public/_headers` mirrors `Chiga.Core.ShellPolicy` on asset responses (the
+    Worker's `WithOriginHeaders` no longer wraps them): the CSP, the four
+    security headers, HSTS, `Cache-Control: no-cache, must-revalidate` for the
+    shell and `public, max-age=31536000, immutable` for `/icons/*` (detaching
+    the broad rule first, since rules merge in UTF-8 order), and the explicit
+    content types for the manifest, `sw.js`, `app.js`, `screens.js` and
+    `app.css`. Worker-generated responses (API, `/health`, `/passport`, the
+    extension-less shell fallback, `/index.html`) keep using
+    `WithOriginHeaders`.
+  - `scripts/shell_policy.py` reads `ShellPolicy.cs` and refuses drift:
+    `scripts/ui-contract.py` runs it in the `ui` gate (new `shell` line) and
+    `scripts/preflight-deploy.py` blocks a deploy whose assets block or
+    `_headers` drifts. `scripts/smoke-access.mjs` asserts the app-origin
+    boundary on `workerd`: asset-store responses carry the `_headers` CSP and
+    cache policy with no `x-request-id`, `/index.html` is a Worker 200, client
+    routes fall back to the shell, missing files stay 404, and the bypass
+    prefixes still run the Worker.
+  - Not changed: the Worker's `ShellPolicy`, `ServeShellAsync` contract, the
+    bypass list, `sw.js` (still precaches `/index.html`, now a direct 200), and
+    every API/DO route. `x-request-id` is absent from asset-store responses
+    (Workers Logs still record the Worker's own requests); HSTS now rides on
+    asset responses even in local `wrangler dev` over HTTP, where browsers
+    ignore it.
 - **Evidence:** _to fill after the gates run_.
